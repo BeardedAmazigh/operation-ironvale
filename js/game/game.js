@@ -653,7 +653,8 @@ class Game {
         <div class="g-board" hidden></div>
         <canvas class="g-minimap" width="180" height="180"></canvas>
         <div class="g-tankview"><canvas width="150" height="150"></canvas><div class="g-kit"></div></div>
-        <div class="g-xhair"><svg viewBox="-60 -60 120 120"><circle class="g-disp" r="20"/><circle class="g-reload" r="26" transform="rotate(-90)"/><path class="g-tick" d="M-6 0H-2M2 0H6M0 -6V-2M0 2V6"/></svg><span class="g-xinfo"></span><span class="g-xtime"></span><span class="g-xmag"></span></div>
+        <div class="g-lockon" hidden><i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i><b class="g-lockd"><span></span></b></div>
+        <div class="g-xhair"><svg viewBox="-60 -60 120 120"><circle class="g-disp" r="20"/><circle class="g-reload" r="26" transform="rotate(-90)"/><path class="g-tick" d="M-6 0H-2M2 0H6M0 -6V-2M0 2V6"/><path class="g-lockdia" d="M0 -6L6 0L0 6L-6 0Z"/></svg><span class="g-xlock">LOCK</span><span class="g-xinfo"></span><span class="g-xtime"></span><span class="g-xmag"></span></div>
         <div class="g-dot"></div>
         <div class="g-msgs"></div>
         <div class="g-bars"></div>
@@ -673,6 +674,7 @@ class Game {
           <div class="g-stick"><i></i></div>
           <button class="g-fire" type="button">FIRE</button>
           <button class="g-scopebtn" type="button">SCOPE</button>
+          <button class="g-lockbtn" type="button">LOCK</button>
           <button class="g-repairbtn" type="button">REPAIR</button>
           <button class="g-reloadbtn" type="button" hidden>RELOAD</button>
         </div>
@@ -683,7 +685,7 @@ class Game {
     this.ui = {
       countA: $('.g-count.ally'), countE: $('.g-count.foe'), timer: $('.g-timer'), capA: $('.g-capbar .a'), capE: $('.g-capbar .e'), capTxt: $('.g-captxt'),
       rosterA: $('.g-roster.ally'), rosterE: $('.g-roster.foe'), spec: $('.g-spec'), dlog: $('.g-dlog'), board: $('.g-board'), lamp: $('.g-lamp'), camo: $('.g-camo'), tankview: $('.g-tankview canvas'), kit: $('.g-kit'), mini: $('.g-minimap'), xhair: $('.g-xhair'), disp: $('.g-disp'), reload: $('.g-reload'),
-      xinfo: $('.g-xinfo'), xtime: $('.g-xtime'), xmag: $('.g-xmag'), msgs: $('.g-msgs'), bars: $('.g-bars'), dmgdir: $('.g-dmgdir'), flash: $('.g-flash'), scope: $('.g-scope'), zoom: $('.g-zoom'),
+      xinfo: $('.g-xinfo'), lockon: $('.g-lockon'), lockd: $('.g-lockd span'), xtime: $('.g-xtime'), xmag: $('.g-xmag'), msgs: $('.g-msgs'), bars: $('.g-bars'), dmgdir: $('.g-dmgdir'), flash: $('.g-flash'), scope: $('.g-scope'), zoom: $('.g-zoom'),
       hp: $('.g-hp i'), hpTxt: $('.g-hp b'), speed: $('.g-speed b'), ammo: [...shell.querySelectorAll('.g-ammo button')], rl: $('.g-rl span'), mag: $('.g-mag'), pips: $('.g-pips'), acbar: $('.g-acbar i'), magTxt: $('.g-mag small'),
       menu: $('.g-menu'), banner: $('.g-banner'), stick: $('.g-stick'), knob: $('.g-stick i'),
     };
@@ -846,6 +848,7 @@ class Game {
 
   // ---------------------------------------------------------------- flow
   start() {
+    this.unlockTarget();
     if (SPECS[this.selectedKey].cls === 'spg' && !this.battleConfig.artillery) this.selectedKey = `${this.selNation}_medium`;   // never ignore the setting
     this.audio.init();
     this.audio.click();
@@ -903,6 +906,7 @@ class Game {
   }
   pause(rerender = false) {
     if (this.state !== 'playing' && !(rerender && this.state === 'paused')) return;
+    this.unlockTarget();
     this.state = 'paused';
     this.controls.clear();
     this.audio.stopEngine();
@@ -987,7 +991,7 @@ class Game {
     return this.touch
       ? '<p>Left stick: drive and turn · Drag on the right: aim the turret · FIRE: shoot · AP/HE: switch ammo · SCOPE: sniper view</p>'
       : `<table><tr><td>${this.controls.primary('forward')} / ${this.controls.primary('back')}</td><td>Forward / reverse</td></tr><tr><td>${this.controls.primary('left')} / ${this.controls.primary('right')}</td><td>Turn (on the spot when stopped)</td></tr>
-        <tr><td>Mouse</td><td>Aim turret and gun</td></tr><tr><td>Left click</td><td>Fire</td></tr><tr><td>${this.controls.primary('ap')} / ${this.controls.primary('he')}</td><td>Armour piercing / high explosive</td></tr>
+        <tr><td>Mouse</td><td>Aim turret and gun</td></tr><tr><td>Right click</td><td>Auto-aim: lock the gun on the enemy under the reticle (aims at the tank's centre, no weak spots); right click again to release</td></tr><tr><td>Left click</td><td>Fire</td></tr><tr><td>${this.controls.primary('ap')} / ${this.controls.primary('he')}</td><td>Armour piercing / high explosive</td></tr>
         <tr><td>${this.controls.primary('sniper')} · wheel</td><td>Sniper view · zoom</td></tr><tr><td>${this.controls.primary('sniper')} (artillery)</td><td>Artillery view: the mouse moves the aim point over the map, the wheel sets the height; the line is the real shell path (red: blocked or out of range)</td></tr><tr><td>${this.controls.primary('reload')}</td><td>Reload the magazine early (autoloaders, autocannon)</td></tr><tr><td>${this.controls.primary('repair')}</td><td>Repair kit (fixes a broken track, 30 s cooldown)</td></tr><tr><td>Click (when destroyed)</td><td>Watch the next ally</td></tr><tr><td>${this.controls.primary('board')} (hold)</td><td>Scoreboard</td></tr><tr><td>${this.controls.primary('mute')}</td><td>Mute</td></tr><tr><td>Esc · ${this.controls.primary('pause')}</td><td>Pause</td></tr></table>
         <p>Tank destroyers have a fixed casemate: the gun only swings ±12°, so turn the hull to aim. They hit hardest, aim best and hide best, but reload slowly and have weak sides. A hit on a tank's front or rear wheel knocks its track off and immobilises it until repaired (automatically after 15 s, or instantly with the repair kit).</p>
         <p>Spotting: you see enemies inside your view range minus their camouflage, if nothing blocks the line of sight; allies share what they spot. Scouts see furthest and hide best, heavies the least. Standing in a bush (+28%) or beside a tree you knocked down (+18%) boosts camo; moving lowers it for heavier tanks; firing cuts it sharply for 4 s. The SPOTTED! lamp means the enemy can see you.</p>
@@ -1125,6 +1129,7 @@ class Game {
       this.look(e.movementX, e.movementY);
     });
     on(this.shell, 'mousedown', (e) => {
+      if (this.state === 'playing' && !this.touch && e.button === 2) { this.toggleLock(); return; }   // auto-aim
       if (this.state !== 'playing' || this.touch || e.button !== 0) return;
       if (!document.pointerLockElement) this.lockPointer();
       this.trigger = true;                       // held: automatic weapons keep firing (see updatePlayer)
@@ -1173,6 +1178,7 @@ class Game {
       const fb = this.shell.querySelector('.g-fire');
       on(fb, 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); fb.setPointerCapture?.(e.pointerId); this.trigger = true; this.playerFire(); });
       for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) on(fb, ev, () => { this.trigger = false; });
+      on(this.shell.querySelector('.g-lockbtn'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.toggleLock(); });
       on(this.shell.querySelector('.g-reloadbtn'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.playerReload(); });
       on(this.shell.querySelector('.g-repairbtn'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.playerRepair(); });
       on(this.shell.querySelector('.g-scopebtn'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (this.player?.spec.arty) this.setSniper(!this.artyView); else if (!this.sniper) this.setSniper(true); else if (this.zoom < ZOOMS.length - 1) this.setZoom(this.zoom + 1); else this.setSniper(false); });
@@ -1390,11 +1396,7 @@ class Game {
    */
   artyExplode(p, s, direct) {
     const dist = p.distanceTo(this.camera.position), R = s.ammo.splash, k = Math.min(2.2, R / 6);
-    this.fx.explosion(p, 0.85 * k);
-    for (let i = 0; i < 10 * k; i++) {                    // dust column and falling debris
-      const a = Math.random() * 6.283, sp = 2 + Math.random() * 4;
-      this.fx.smoke.emit({ x: p.x, y: p.y + 0.5, z: p.z, vx: Math.cos(a) * sp, vy: 6 + Math.random() * 10 * k, vz: Math.sin(a) * sp, life: 3 + Math.random() * 2, s0: 1.5 * k, s1: 6 * k, c0: [0.42, 0.37, 0.3], c1: [0.6, 0.57, 0.52], a0: 0.7, a1: 0, drag: 1.5, grav: 3 });
-    }
+    this.fx.mushroom(p, R, this.quality < 1);           // cosmetic: the cartoon paper mushroom cloud
     this.fx.sparks(p, Math.round(14 * k), null, [1, 0.7, 0.35]);
     this.fx.decals.add(this.world, p.x, p.z, 1, 0, 3.2 * k * 1.6, 3.2 * k * 1.6, [0.06, 0.05, 0.045], 0.8, 120);
     this.audio.explosion(dist, k);
@@ -1604,6 +1606,7 @@ class Game {
     p.input.steer = st;
     p.input.carReverse = c.carReverse;
     p.input.aim = this.aimPoint;
+    if (this.lock) this.updateLock(dt);
     // artillery: aiming outside the gun's traverse swings the hull toward the aim point
     if (p.spec.arty && p.spec.traverse && p.arcNeed && st === 0) p.input.steer = p.arcNeed > 0 ? -1 : 1;
     if (this.trigger && p.weapon.type === 'autocannon' && p.reloadLeft === 0) this.playerFire();
@@ -1671,6 +1674,97 @@ class Game {
     const tp = this.world.raycastTerrain(cam.position.clone().addScaledVector(dir, this.ray.near), far);
     if (tp && (!best || tp.distanceTo(cam.position) < best.distanceTo(cam.position))) best = tp;
     this.aimPoint = best || far;
+  }
+
+  // ---------------------------------------------------------------- auto-aim (right mouse button)
+  /**
+   * Auto-aim keeps the gun on the geometric centre of one enemy tank: no weak spots, no armour logic, no lead.
+   * Whether a target may be locked is decided here (alive, enemy, spotted by the shooter's team, in range):
+   * in multiplayer the authoritative game would run this same check; shots are settled by the shell physics.
+   */
+  canLock(shooter, T) {
+    if (!T || !T.alive || T.team === shooter.team || !this.vehicles.includes(T)) return false;
+    if (!(T.spottedBy[shooter.team] > this.time)) return false;
+    const lim = MAP / 2;
+    return T.pos.distanceTo(shooter.pos) < 700 && Math.abs(T.pos.x) < lim && Math.abs(T.pos.z) < lim;
+  }
+  /** The enemy under the reticle: the tank the camera centre points at, else the closest spotted one within ~40 px, in clear view. */
+  lockCandidate() {
+    const p = this.player, cam = this.camera, ray = this.ray;
+    const dir = new THREE.Vector3(); cam.getWorldDirection(dir);
+    ray.set(cam.position, dir); ray.near = this.artyView ? 0 : this.sniper ? 0 : this.camDist * 0.8; ray.far = 800;
+    const hit = ray.intersectObjects(this.proxies.filter((o) => o.userData.vehicle.team !== p.team && o.userData.vehicle.alive), false)[0];
+    if (hit) {
+      const T = hit.object.userData.vehicle, bh = ray.intersectObjects(this.world.blockers, false)[0];
+      const tp = this.world.raycastTerrain(cam.position.clone().addScaledVector(dir, ray.near), hit.point);
+      if ((!bh || bh.distance > hit.distance) && !tp && this.canLock(p, T)) return T;
+    }
+    // otherwise the spotted enemy nearest to the screen centre or to the gun reticle, within ~50 px
+    const w = this.shell.clientWidth, h = this.shell.clientHeight, xr = this.xhairAt || [w / 2, h / 2];
+    let best = null, bd = Math.max(50, h * 0.07);
+    for (const T of this.vehicles) {
+      if (!this.canLock(p, T)) continue;
+      const sp = T.center.project(cam);
+      if (sp.z > 1) continue;
+      const sx = (sp.x * 0.5 + 0.5) * w, sy = (-sp.y * 0.5 + 0.5) * h;
+      const d = Math.min(Math.hypot(sx - w / 2, sy - h / 2), Math.hypot(sx - xr[0], sy - xr[1]));
+      if (d < bd && this.sightLine(p, T)) { bd = d; best = T; }
+    }
+    return best;
+  }
+  toggleLock() {
+    if (this.state !== 'playing' || !this.player.alive) return;
+    const T = this.lockCandidate();
+    if (this.lock && (!T || T === this.lock.target)) { this.unlockTarget(); this.audio.tone({ type: 'triangle', f0: 700, f1: 420, dur: 0.07, gain: 0.1 }); return; }
+    if (!T) return;
+    this.lock = { target: T, blockedT: 0, lostT: 0, checkT: 0, blocked: false };
+    this.audio.tone({ type: 'square', f0: 1250, f1: 1250, dur: 0.05, gain: 0.07 });
+  }
+  unlockTarget(reason) {
+    if (!this.lock) return;
+    this.lock = null;
+    if (this.ui?.lockon) this.ui.lockon.hidden = true;
+    this.shell?.classList.remove('locked');
+    if (reason && this.state === 'playing') this.msg(reason, 'nopen');
+  }
+  /** Every frame while locked: aim at the target's centre, or drop the lock when it stops being valid. */
+  updateLock(dt) {
+    const L = this.lock, p = this.player, T = L.target;
+    if (!p.alive) return this.unlockTarget();
+    if (!T.alive || !this.vehicles.includes(T)) return this.unlockTarget(T.alive ? 'TARGET LOST' : '');
+    if (!this.canLock(p, T) && T.spottedBy[p.team] > this.time) return this.unlockTarget('TARGET LOST');   // out of range or out of bounds
+    L.lostT = T.spottedBy[p.team] > this.time ? 0 : L.lostT + dt;          // unseen by the team for 1 s: lost
+    if (L.lostT > 1) return this.unlockTarget('TARGET LOST');
+    if ((L.checkT -= dt) <= 0) { L.checkT = 0.2; L.blocked = !this.sightLine(p, T); }
+    L.blockedT = L.blocked ? L.blockedT + dt : 0;                           // behind solid cover for 2 s: dropped
+    if (L.blockedT > 2) return this.unlockTarget('LOCK BLOCKED');
+    const c = T.center;                                                     // general centre of the tank, nothing smarter
+    p.input.aim = c;
+    if (this.artyView && this.artyTarget) this.artyTarget.set(c.x, c.y, c.z);
+  }
+  /** Lock indicator: corner brackets around the target on screen, a diamond with the range above it. */
+  drawLock() {
+    const el = this.ui.lockon, L = this.lock;
+    this.shell.classList.toggle('locked', !!L);
+    if (!L) { if (!el.hidden) el.hidden = true; return; }
+    const T = L.target, cam = this.camera, w = this.shell.clientWidth, h = this.shell.clientHeight, d = T.spec.dims;
+    const f = T.forward(), r = T.right();
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, behind = false;
+    for (const sl of [-0.5, 0.5]) for (const sw of [-0.5, 0.5]) for (const hy of [0.2, d.H + d.th]) {
+      const q = T.pos.clone().addScaledVector(f, sl * d.L).addScaledVector(r, sw * d.W); q.y += hy;
+      const sp = q.project(cam);
+      if (sp.z > 1) behind = true;
+      const sx = (sp.x * 0.5 + 0.5) * w, sy = (-sp.y * 0.5 + 0.5) * h;
+      x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
+    }
+    el.hidden = behind;
+    if (behind) return;
+    const pad = 6;
+    el.style.transform = `translate(${(x0 - pad).toFixed(1)}px, ${(y0 - pad).toFixed(1)}px)`;
+    el.style.width = `${Math.max(18, x1 - x0 + pad * 2).toFixed(1)}px`; el.style.height = `${Math.max(14, y1 - y0 + pad * 2).toFixed(1)}px`;
+    el.classList.toggle('blocked', L.blocked);
+    const txt = `${Math.round(T.pos.distanceTo(this.player.pos))} m${L.blocked ? ' · BLOCKED' : ''}`;
+    if (this.ui.lockd.textContent !== txt) this.ui.lockd.textContent = txt;
   }
 
   /** Top surface under (x, z) for the artillery aim point: a tank's hull or roof, a building, or the ground. */
@@ -1818,6 +1912,8 @@ class Game {
   }
   updateHud() {
     const p = this.player, cam = this.camera, w = this.shell.clientWidth, h = this.shell.clientHeight;
+    if (this.lock && (this.state !== 'playing' || !p.alive)) this.unlockTarget();
+    this.drawLock();
     // artillery: re-simulate the shot every other frame and draw it
     const arty = !!p.spec.arty && p.alive && this.state === 'playing';
     if (arty && ((this.frameN || 0) % 2 === 0 || !this.plan)) this.plan = this.artyPlan();
@@ -1842,6 +1938,7 @@ class Game {
     const r = (Math.tan(Math.atan(p.dispersion / 100)) / Math.tan(((cam.fov / 2) * Math.PI) / 180)) * (h / 2);
     const R = Math.max(8, Math.min(55, r));
     this.ui.xhair.style.transform = `translate(${x}px, ${y}px)`;
+    this.xhairAt = [x, y];
     this.ui.disp.setAttribute('r', R.toFixed(1));
     this.ui.reload.setAttribute('r', (R + 6).toFixed(1));
     const circ = 2 * Math.PI * (R + 6);

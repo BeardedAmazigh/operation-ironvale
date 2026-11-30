@@ -93,6 +93,26 @@ html.g-playing, html.g-playing body { overflow: hidden; }
 .g-xinfo b.aim { color: #ffd23f; font-size: 11px; letter-spacing: 1px; }
 .g-ammo button[hidden] { display: none; }
 .g-shell.artyview .g-tick { display: none; }
+/* auto-aim: corner brackets around the locked tank, a diamond with its range, LOCK beside the reticle */
+.g-lockon { position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform; --lc: #ffae1a; }
+.g-lockon[hidden] { display: none; }
+.g-lockon i { position: absolute; width: 12px; height: 12px; border: 0 solid var(--lc); filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 2px rgba(0, 0, 0, 0.8)); }
+.g-lockon .tl { left: 0; top: 0; border-left-width: 3px; border-top-width: 3px; }
+.g-lockon .tr { right: 0; top: 0; border-right-width: 3px; border-top-width: 3px; }
+.g-lockon .bl { left: 0; bottom: 0; border-left-width: 3px; border-bottom-width: 3px; }
+.g-lockon .br { right: 0; bottom: 0; border-right-width: 3px; border-bottom-width: 3px; }
+.g-lockd { position: absolute; left: 50%; top: -20px; transform: translateX(-50%); display: flex; align-items: center; gap: 5px; white-space: nowrap;
+  font: 700 11px/1 var(--head); letter-spacing: 1px; color: var(--lc); text-shadow: 0 1px 2px #000, 0 0 3px #000; }
+.g-lockd::before { content: ''; width: 8px; height: 8px; background: var(--lc); transform: rotate(45deg); box-shadow: 0 0 0 1.5px #000; }
+.g-lockon.blocked { --lc: rgba(255, 210, 160, 0.75); }
+.g-lockon.blocked i { border-style: dashed; }
+.g-lockdia { display: none; fill: none; stroke: #ffae1a; stroke-width: 2; }
+.g-xlock { display: none; position: absolute; left: 0; top: 0; transform: translate(-50%, 22px); font: 700 10px/1 var(--head); letter-spacing: 2px; color: #ffae1a; text-shadow: 0 1px 2px #000; }
+.g-shell.locked .g-tick { display: none; }
+.g-shell.locked .g-lockdia, .g-shell.locked .g-xlock { display: block; }
+.g-lockbtn { position: absolute; right: calc(122px + env(safe-area-inset-right)); bottom: calc(244px + env(safe-area-inset-bottom)); width: 60px; height: 40px;
+  border: 1px solid rgba(255, 174, 26, 0.5); background: rgba(10, 11, 9, 0.5); color: #ffae1a; font: 700 10px var(--head); letter-spacing: 1.2px; }
+.g-shell.locked .g-lockbtn { background: rgba(255, 174, 26, 0.3); color: #fff; }
 .g-xtime, .g-xmag { position: absolute; left: 0; top: 0; white-space: nowrap; font-weight: 700; text-shadow: 0 1px 3px #000, 0 0 2px #000; pointer-events: none; }
 .g-xtime { font: 700 15px/1 var(--head); letter-spacing: 0.5px; color: var(--pri); font-variant-numeric: tabular-nums; }
 .g-xtime.mag { color: #ff8a4a; }

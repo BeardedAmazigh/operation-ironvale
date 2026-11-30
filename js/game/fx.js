@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { paperMaterial, paperize } from './paper.js';
 
 function radial(stops, size = 64) {
   const c = document.createElement('canvas');
@@ -116,6 +117,109 @@ class Decals {
     const g = this.mesh.geometry;
     g.attributes.color.needsUpdate = true;
     if (this.dirty) { g.attributes.position.needsUpdate = true; this.dirty = false; }
+  }
+}
+
+
+// ---------------------------------------------------------------- artillery mushroom clouds
+/**
+ * Cartoon mushroom clouds of layered cut paper for artillery impacts (purely cosmetic).
+ * Every puff of every cloud is one instance of a single faceted, ink-outlined paper blob: one draw call
+ * for all clouds on screen. Colours step in flat paper tiers, warm at the base, smoky at the cap.
+ * Stages: flash + ground ring -> stem rises -> cap rolls out -> peak (puffs bob) -> darken, swell, pop away.
+ * Pool: MAX clouds at once; a new impact reuses the oldest. Phones use half the puffs.
+ */
+const MUSH_MAX = 6, MUSH_LIFE = 3.6;
+const TIER = ['#ffd24a', '#ff9a2a', '#ea6a26', '#c4602f', '#8f6a54', '#5c524e', '#47403e'].map((c) => new THREE.Color(c));
+const SOOT = new THREE.Color('#2e2a29');
+const ease = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : 1 - (1 - x) ** 3);
+const easeBack = (x) => { if (x <= 0) return 0; if (x >= 1) return 1; const c = 1.9; return 1 + (c + 1) * (x - 1) ** 3 + c * (x - 1) ** 2; };
+
+/** Puff layout in units of the blast radius: [kind, angle/index, x, y, z, size, colour tier, birth time]. */
+function mushroomLayout(lite) {
+  const P = [], rnd = (() => { let s = 9; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
+  const ring = (n, r, y, size, tier, tb, kind) => { for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + rnd() * 0.4; P.push({ kind, a, r, y: y + (rnd() - 0.5) * 0.12, size: size * (0.85 + rnd() * 0.3), tier, tb: tb + rnd() * 0.08, spin: rnd() * 6 }); } };
+  const k = lite ? 0.5 : 1;
+  ring(Math.round(12 * k), 1.25, 0.12, 0.34, 4, 0.02, 'base');            // ground surge, dusty
+  ring(Math.round(5 * k + 1), 0.25, 0.25, 0.42, 0, 0.0, 'core');           // fireball at the root
+  for (let i = 0; i < Math.round(8 * k + 1); i++) P.push({ kind: 'stem', a: rnd() * 6.28, r: 0.1 + rnd() * 0.08, y: 0.35 + i * (1.3 / Math.round(8 * k + 1)), size: 0.36 + rnd() * 0.1, tier: i < 2 ? 1 : i < 5 ? 2 : 3, tb: 0.08 + i * 0.07, spin: rnd() * 6 });
+  ring(Math.round(12 * k), 0.85, 1.72, 0.52, 3, 0.45, 'cap');              // rolling rim of the cap
+  ring(Math.round(7 * k), 0.45, 2.02, 0.58, 5, 0.6, 'cap');                // upper cap
+  P.push({ kind: 'cap', a: 0, r: 0, y: 2.18, size: 0.7, tier: 6, tb: 0.7, spin: 1 });
+  ring(Math.round(6 * k), 0.62, 1.55, 0.4, 2, 0.5, 'cap');                 // glowing underside
+  return P;
+}
+
+class MushroomClouds {
+  constructor(scene, lite) {
+    this.layout = mushroomLayout(lite);
+    const per = this.layout.length;
+    // hand-cut blob: a faceted ball with jittered corners, inked by the paper shader
+    let g = new THREE.IcosahedronGeometry(1, 1);
+    const pos = g.attributes.position, seen = new Map();
+    for (let i = 0; i < pos.count; i++) {
+      const key = `${pos.getX(i).toFixed(3)},${pos.getY(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`;
+      if (!seen.has(key)) seen.set(key, 0.82 + Math.abs(Math.sin(i * 12.9898) * 43758.5453 % 1) * 0.3);
+      const f = seen.get(key);
+      pos.setXYZ(i, pos.getX(i) * f, pos.getY(i) * f * 0.92, pos.getZ(i) * f);
+    }
+    g = g.toNonIndexed(); g.computeVertexNormals();
+    g = paperize(g, { lines: true, strokes: true });
+    const mat = paperMaterial(0xffffff, { vertexColors: false, ink: 0.9, grain: 1.2, emissive: 0xffffff, emissiveIntensity: 0.42 });
+    // self-lit in each puff's own colour (keeps the paper tiers saturated at night instead of washing them out)
+    const pc = mat.onBeforeCompile;
+    mat.onBeforeCompile = (sh, r) => { pc(sh, r); sh.fragmentShader = sh.fragmentShader.replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive * vColor;'); };
+    mat.customProgramCacheKey = () => 'mushroom-paper';
+    this.mesh = new THREE.InstancedMesh(g, mat, MUSH_MAX * per);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MUSH_MAX * per * 3), 3);
+    this.mesh.frustumCulled = false; this.mesh.castShadow = false; this.mesh.receiveShadow = false;
+    this.mesh.renderOrder = 3;
+    this.per = per;
+    this.clouds = [];
+    this.zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < MUSH_MAX * per; i++) this.mesh.setMatrixAt(i, this.zero);
+    scene.add(this.mesh);
+    this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.e = new THREE.Euler(); this.v = new THREE.Vector3(); this.sv = new THREE.Vector3(); this.c = new THREE.Color();
+  }
+  spawn(p, radius) {
+    let slot = this.clouds.length < MUSH_MAX ? this.clouds.length : this.clouds.reduce((o, c, i, a) => (c.t > a[o].t ? i : o), 0);
+    const cl = { p: p.clone(), S: radius * 0.85, t: 0, seed: Math.random() * 6, slot };
+    if (slot === this.clouds.length) this.clouds.push(cl); else this.clouds[slot] = cl;
+  }
+  update(dt) {
+    if (!this.clouds.length) return;
+    const L = this.layout, per = this.per, m = this.m, mesh = this.mesh;
+    for (let ci = this.clouds.length - 1; ci >= 0; ci--) {
+      const cl = this.clouds[ci], t = (cl.t += dt), S = cl.S, base = cl.slot * per;
+      if (t > MUSH_LIFE) { for (let i = 0; i < per; i++) mesh.setMatrixAt(base + i, this.zero); this.clouds[ci] = { ...cl, dead: true, t: 1e9 }; continue; }
+      const rise = ease((t - 0.08) / 0.75), capOut = easeBack((t - 0.45) / 0.9), swell = 1 + 0.25 * ease((t - 2.2) / 1.4), dark = ease((t - 1.9) / 1.6);
+      for (let i = 0; i < per; i++) {
+        const d = L[i];
+        let x = Math.cos(d.a + cl.seed) * d.r, z = Math.sin(d.a + cl.seed) * d.r, y = d.y, sz = d.size * easeBack((t - d.tb) / 0.35);
+        if (d.kind === 'base') { const k = ease(t / 0.55); x *= 0.3 + 0.7 * k; z *= 0.3 + 0.7 * k; sz *= 1.2 - 0.5 * ease((t - 0.6) / 1.5); }
+        else if (d.kind === 'core') { sz *= 1.25 - 0.6 * ease((t - 0.3) / 1); }
+        else if (d.kind === 'stem') { y = 0.2 + (d.y - 0.2) * rise; }
+        else { y = 0.35 + (d.y - 0.35) * rise; x *= 0.35 + 0.65 * capOut; z *= 0.35 + 0.65 * capOut; }
+        // peak: puffs roll and bob a little; dissipation: everything swells, darkens, then pops away one by one
+        const bob = 1 + 0.05 * Math.sin(t * 3.1 + d.spin * 2);
+        const pop = 1 - easeBack((t - (2.55 + (d.spin / 6) * 0.75)) / 0.4);
+        sz *= bob * swell * Math.max(0, pop);
+        y += 0.15 * dark * (d.kind === 'base' ? 0 : 1);
+        this.v.set(cl.p.x + x * S * swell, cl.p.y + y * S, cl.p.z + z * S * swell);
+        this.e.set(0, d.spin + t * 0.25, 0); this.q.setFromEuler(this.e);
+        this.sv.set(sz * S, sz * S * (d.kind === 'cap' ? 0.8 : 1), sz * S);
+        m.compose(this.v, this.q, this.sv);
+        mesh.setMatrixAt(base + i, m);
+        // flat paper colour tiers; the fireball fades from yellow to orange, then everything sinks to soot
+        const tier = d.kind === 'core' ? Math.min(2, Math.floor(t * 2.2)) : d.tier;
+        this.c.copy(TIER[tier]).lerp(SOOT, dark * (0.35 + 0.1 * tier));
+        mesh.setColorAt(base + i, this.c);
+      }
+    }
+    if (this.clouds.every((c) => c.dead)) this.clouds.length = 0;
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.instanceColor.needsUpdate = true;
   }
 }
 
@@ -251,7 +355,24 @@ export class Effects {
     if (Math.random() < 0.45 * intensity) this.smoke.emit({ x: p.x + (Math.random() - 0.5), y: p.y + 1.2, z: p.z + (Math.random() - 0.5), vx: (Math.random() - 0.5) + 0.6, vy: 2.2 + Math.random() * 1.5, vz: (Math.random() - 0.5), life: 4 + Math.random() * 3, s0: 1.5, s1: 8, c0: [0.12, 0.11, 0.1], c1: [0.3, 0.29, 0.28], a0: 0.7, a1: 0, drag: 0.3 });
   }
 
+  /** Artillery impact: the paper mushroom cloud, a flash and a ground ring, a few paper chips and dust. */
+  mushroom(p, radius, lite = false) {
+    if (!this.mush) this.mush = new MushroomClouds(this.scene, lite);
+    this.mush.spawn(p, radius);
+    const k = radius / 9;
+    this.glow.emit({ x: p.x, y: p.y + 1, z: p.z, life: 0.16, s0: 14 * k, s1: 22 * k, c0: [1, 0.95, 0.75], a0: 1, a1: 0 });            // flash
+    for (let i = 0; i < 18; i++) {
+      const a = Math.random() * 6.283, sp = (8 + Math.random() * 10) * k;
+      this.glow.emit({ x: p.x, y: p.y + 0.5, z: p.z, vx: Math.cos(a) * sp, vy: 2 + Math.random() * 3, vz: Math.sin(a) * sp, life: 0.25 + Math.random() * 0.2, s0: 3 * k, s1: 1, c0: [1, 0.8, 0.4], c1: [1, 0.35, 0.05], a0: 1, a1: 0, drag: 4 });
+    }
+    for (let i = 0; i < (lite ? 8 : 16); i++) {                       // paper chips and dirt flung out
+      const a = Math.random() * 6.283, sp = 4 + Math.random() * 9 * k;
+      this.smoke.emit({ x: p.x, y: p.y + 0.6, z: p.z, vx: Math.cos(a) * sp, vy: 5 + Math.random() * 9, vz: Math.sin(a) * sp, life: 1.3 + Math.random() * 0.6, s0: 0.5, s1: 0.35, c0: [0.3, 0.26, 0.22], a0: 0.95, a1: 0.6, grav: 14, drag: 0.6 });
+    }
+  }
+
   update(dt) {
+    this.mush?.update(dt);
     this.smoke.update(dt);
     this.glow.update(dt);
     this.decals.update(dt);
