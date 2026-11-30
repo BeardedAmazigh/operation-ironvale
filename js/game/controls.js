@@ -17,10 +17,11 @@ export const ACTIONS = [
   ['board', 'Scoreboard (hold)'],
   ['reload', 'Reload magazine (autoloaders, autocannon)'],
   ['repair', 'Use repair kit'],
+  ['siege', 'Siege mode (Swedish tank destroyer)'],
 ];
 const DEFAULTS = {
   forward: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
-  ap: ['Digit1', 'Numpad1'], he: ['Digit2', 'Numpad2'], sp: ['Digit3', 'Numpad3'], sniper: ['ShiftLeft', 'ShiftRight'], mute: ['KeyM'], pause: ['KeyP', 'Escape'], board: ['Tab'], reload: ['KeyR'], repair: ['Digit4', 'Numpad4'],
+  ap: ['Digit1', 'Numpad1'], he: ['Digit2', 'Numpad2'], sp: ['Digit3', 'Numpad3'], sniper: ['ShiftLeft', 'ShiftRight'], mute: ['KeyM'], pause: ['KeyP', 'Escape'], board: ['Tab'], reload: ['KeyR'], repair: ['Digit4', 'Numpad4'], siege: ['KeyX'],
 };
 // Labels for physical positions that differ from QWERTY
 const PRESETS = {

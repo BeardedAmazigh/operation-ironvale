@@ -225,7 +225,56 @@ export const NATIONS = {
     },
   },
 };
-export const NATION_KEYS = ['ussr', 'usa', 'germany', 'france'];
+NATIONS.sweden = {
+  paper: { body: '#2b9496', track: '#3d4848' },
+  name: 'Sweden', style: 'Posture', color: '#2ec4c0',
+  blurb: 'Hydropneumatic suspension: the medium and heavy kneel and tilt automatically below 15 km/h for the best gun depression; the tank destroyer has a hull-fixed gun aimed by its suspension and a Siege mode (X) for pinpoint accuracy. Thin but extremely sloped armour. The light tank carries a 10-shell autoloader.',
+  names: { light: 'Sparv', medium: 'Varg', heavy: 'Fjäll', td: 'Udd' },
+  alpha: { light: 110, medium: 250, heavy: 420, td: 480 },
+  // gun depression of the gun itself; the suspension adds more (see hydro below)
+  depression: { light: 10, medium: 8, heavy: 7, td: 0 },
+  // average guns; only the tank destroyer is the most accurate in the game
+  mods: { view: 1, disp: 1, aimTime: 1, bloom: 1, dmg: 1, dpm: 1, pen: 1.03, speed: 1.05, camo: 1.05, hp: 0.95 },
+  classMods: { td: { disp: 0.85, aimTime: 0.9, bloom: 0.9 } },
+  armor: { light: 0.8, heavy: { ufp: 0.95, lfp: 0.8, side: 0.85, rear: 0.85, tfront: 1.1, tside: 0.9, mantlet: 1.05 } },
+  mobility: { light: { maxF: 1.04, turretSpeed: 1.1 }, heavy: { maxF: 0.97 }, td: { maxF: 1.1, accel: 1.1 } },
+  massMul: 0.9,
+  special: { key: 'SP', label: 'APFSDS', kind: 'apcr', dmg: 1, pen: 1.26, speed: 1.4, count: 8, hint: 'Fin-stabilised dart: the fastest shell, high penetration, loses some over distance' },
+  shape: { turret: 'swe', pike: false, ufp: 26, td: { turret: 'casemate' }, dims: { H: 0.92 } },
+  camo: { pattern: 'bands', valley: ['#2b9496', '#1b6367', '#3d4848'], desert: ['#2b9496', '#1b6367', '#3d4848'], snow: ['#2b9496', '#1b6367', '#3d4848'] },
+  weapon: {
+    // sequential autoloader: hold the trigger for one shell a second, release to stop
+    light: { type: 'autoloader', mag: 10, intra: 1, reload: 15, pen: 150, hold: true },
+  },
+  /** Per-class finishing touches: silhouettes, plate thickness/slope and the suspension systems. */
+  perClass: {
+    light(s) {
+      Object.assign(s.dims, { L: s.dims.L * 0.96, tl: s.dims.tl * 1.12, tx: -0.35 });
+    },
+    medium(s) {
+      // very low, long wedge; flat turret far back; extremely sloped thin glacis (bounces, but weak lower plate and sides)
+      Object.assign(s.dims, { L: s.dims.L * 1.07, H: s.dims.H * 0.86, ufp: 12, tx: -1.05, th: s.dims.th * 0.78, tw: s.dims.tw * 1.06, tl: s.dims.tl * 1.08 });
+      Object.assign(s.armor, { ufp: 50, lfp: 32, side: 38, rear: 28, roof: 18, tfront: 175, tside: 80, trear: 40, mantlet: 175 });
+      s.hydro = { mode: 'auto', on: 15, off: 17, time: 0.8, down: 4, up: 3 };
+    },
+    heavy(s) {
+      Object.assign(s.dims, { L: s.dims.L * 1.05, pike: true, ufp: 30, tl: s.dims.tl * 1.16, tx: -0.25 });
+      s.hydro = { mode: 'auto', on: 15, off: 17, time: 1.4, down: 3, up: 2 };
+    },
+    td(s) {
+      // hull-fixed gun: horizontal aim by turning the hull, vertical by the suspension. Very low wedge, thin glacis at 11 deg
+      Object.assign(s.dims, { L: s.dims.L * 1.03, H: 1.02, ufp: 11, tl: 1.3, tw: 1.7, th: 0.4, blade: true });
+      s.elev = [0, 0];   // the gun never moves in the hull: the suspension pitches the whole vehicle
+      s.dims.tx = s.dims.L * 0.05 - 0.2 - 0.55 * s.dims.tl;
+      Object.assign(s.armor, { ufp: 45, lfp: 30, side: 35, rear: 25, roof: 20, tfront: 190, tside: 60, trear: 30, mantlet: 210 });
+      s.traverse = 0.004; s.turretSpeed = 1; s.fixedGun = true;
+      s.hydro = { mode: 'siege', time: 2, travel: { down: 5, up: 8 }, siege: { down: 11, up: 14 }, siegeSpeed: 0.12, siegeYaw: 0.45, siegeDisp: 0.7, siegeAim: 0.6 };
+    },
+  },
+};
+export const NATION_KEYS = ['ussr', 'usa', 'germany', 'france', 'sweden'];
+/** Nations that field artillery (Sweden has none). */
+export const ARTY_NATIONS = ['ussr', 'usa', 'germany', 'france'];
 
 // The reward tank: unlocked by winning on every map
 export const REWARD = {
@@ -234,7 +283,7 @@ export const REWARD = {
 };
 
 function build(nk, ck) {
-  const N = NATIONS[nk], C = CLASSES[ck], s = clone(C), m = N.mods;
+  const N = NATIONS[nk], C = CLASSES[ck], s = clone(C), m = { ...N.mods, ...N.classMods?.[ck] };
   s.key = `${nk}_${ck}`; s.cls = ck; s.nation = nk;
   s.name = N.names[ck]; s.label = `${N.name} · ${C.label}`;
   // fire power
@@ -282,8 +331,15 @@ function build(nk, ck) {
   if (nk === 'germany') s.dims.skirts = true;
   s.camoScheme = N.camo;
   s.paper = N.paper;
+  N.perClass?.[ck]?.(s);
   applyCaliber(s, C.dims);
   applyWeapon(s, N.weapon?.[ck]);
+  if (s.hydro) {   // suspension angles to radians; the garage shows the total depression it reaches
+    const H = s.hydro, r = (o) => ({ down: o.down * D2R, up: o.up * D2R });
+    if (H.mode === 'auto') Object.assign(H, r(H));
+    else { H.travel = r(H.travel); H.siege = r(H.siege); }
+    s.depTotal = -s.elev[0] + (H.mode === 'auto' ? H.down : H.siege.down);
+  }
   return s;
 }
 
@@ -306,7 +362,7 @@ function reward() {
 
 export const SPECS = {};
 for (const nk of NATION_KEYS) for (const ck of CLASS_KEYS) SPECS[`${nk}_${ck}`] = build(nk, ck);
-for (const nk of NATION_KEYS) SPECS[`${nk}_spg`] = artillery(nk);
+for (const nk of ARTY_NATIONS) SPECS[`${nk}_spg`] = artillery(nk);
 SPECS.strider = reward();
 // accuracy lost when firing on the move (m per 100 m at 40 km/h and above, added to the aiming circle): grows with the gun's
 // damage, so autocannons and small guns stay fair on the move and big guns scatter. Artillery is never fired on the move.

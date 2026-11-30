@@ -9,7 +9,7 @@ import { nightEnvironment, makeGradePass, aoSafe, NIGHT } from './lighting.js';
 import { THEMES, THEME_KEYS } from './themes.js';
 import { World, MAP, SPAWN_PLAYER, SPAWN_ENEMY, CAP, CAP_R } from './world.js';
 import { Vehicle, SPECS } from './vehicle.js';
-import { NATIONS, NATION_KEYS, CLASS_KEYS, CLASSES, SHELLS } from './nations.js';
+import { NATIONS, NATION_KEYS, ARTY_NATIONS, CLASS_KEYS, CLASSES, SHELLS } from './nations.js';
 import { Effects } from './fx.js';
 import { GameAudio } from './audio.js';
 import { Controls, ACTIONS, LAYOUT_NAMES } from './controls.js';
@@ -369,7 +369,13 @@ class AI {
       }
     }
     // stuck detection: not moving, or driving without getting closer to the goal for a while
-    if (Math.abs(throttle) > 0.3 && Math.abs(v.speed) < 0.4) this.stuck += dt; else this.stuck = Math.max(0, this.stuck - dt);
+    // Swedish tank destroyer: siege mode while holding a firing spot, travel mode before moving off
+    if (v.spec.hydro?.mode === 'siege') {
+      const h = v.hydro;
+      if (Math.abs(throttle) > 0.25 || this.unstick > 0) { this.stillT = 0; if (h.want && h.k >= 1) v.toggleSiege(); }
+      else { this.stillT = (this.stillT || 0) + dt; if (!h.want && h.k <= 0 && this.stillT > 1.2 && T && this.los) v.toggleSiege(); }
+    }
+    if (Math.abs(throttle) > 0.3 && Math.abs(v.speed) < 0.4 && !v.hydro?.busy) this.stuck += dt; else this.stuck = Math.max(0, this.stuck - dt);
     if (target && !this.detour) {
       const d = Math.hypot(target.x - v.pos.x, target.z - v.pos.z);
       this.progressT += dt;
@@ -684,6 +690,7 @@ class Game {
           <div class="g-hp"><span>HULL</span><div><i></i></div><b></b></div>
           <div class="g-speed"><b>0</b><span>km/h</span></div>
           <div class="g-ammo"><button data-ammo="AP" class="on"><kbd>1</kbd><span>AP</span><small>270 mm</small></button><button data-ammo="HE"><kbd>2</kbd><span>HE</span><small>splash</small></button><button data-ammo="SP" class="sp"><kbd>3</kbd><span>SP</span><small></small></button></div>
+          <div class="g-susp" hidden><span></span><b></b><i><em></em></i></div>
           <div class="g-rl"><span>READY</span><div class="g-mag" hidden><div class="g-pips"></div><div class="g-acbar"><i></i></div><small></small></div></div>
         </div>
         <button class="g-pausebtn" type="button" aria-label="Pause">❚❚</button>
@@ -695,6 +702,7 @@ class Game {
           <button class="g-lockbtn" type="button">LOCK</button>
           <button class="g-repairbtn" type="button">REPAIR</button>
           <button class="g-reloadbtn" type="button" hidden>RELOAD</button>
+          <button class="g-siegebtn" type="button" hidden>SIEGE</button>
         </div>
       </div>
       <div class="g-menu" hidden></div>`;
@@ -706,6 +714,7 @@ class Game {
       xinfo: $('.g-xinfo'), lockon: $('.g-lockon'), lockd: $('.g-lockd span'), xtime: $('.g-xtime'), xmag: $('.g-xmag'), msgs: $('.g-msgs'), bars: $('.g-bars'), dmgdir: $('.g-dmgdir'), flash: $('.g-flash'), scope: $('.g-scope'), zoom: $('.g-zoom'),
       hp: $('.g-hp i'), hpTxt: $('.g-hp b'), speed: $('.g-speed b'), ammo: [...shell.querySelectorAll('.g-ammo button')], rl: $('.g-rl span'), mag: $('.g-mag'), pips: $('.g-pips'), acbar: $('.g-acbar i'), magTxt: $('.g-mag small'),
       tsides: [0, 1].map((t) => { const e = $(`.g-tside.${t ? 'foe' : 'ally'}`); return { fill: e.querySelector('.g-thp .f'), ghost: e.querySelector('.g-thp .g'), txt: e.querySelector('.g-thp b'), icons: e.querySelector('.g-ticons') }; }),
+      susp: $('.g-susp'), suspL: $('.g-susp span'), suspS: $('.g-susp b'), suspBar: $('.g-susp em'), siegeBtn: $('.g-siegebtn'),
       menu: $('.g-menu'), banner: $('.g-banner'), stick: $('.g-stick'), knob: $('.g-stick i'),
     };
     this.ui.ammo.forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); this.setAmmo(b.dataset.ammo); }));
@@ -730,7 +739,7 @@ class Game {
     const view = norm((s) => s.view);
     const bar = (l, v) => `<span class="g-pbar"><em>${l}</em><i style="--w:${Math.min(100, v * 100).toFixed(0)}%"></i></span>`;
     const card = (sp, extra = '', locked = false) => `<button type="button" class="g-pcard ${sp.key === this.selectedKey ? 'on' : ''} ${locked ? 'locked' : ''} ${sp.reward ? 'reward' : ''}" data-k="${sp.key}" role="radio" aria-checked="${sp.key === this.selectedKey}" ${locked ? 'aria-disabled="true"' : ''}>
-        <b>${sp.name}</b><small>${sp.reward ? 'Reward tank' : CLASSES[sp.cls].label} · ${sp.hp} HP · −${Math.round((-sp.elev[0] * 180) / Math.PI)}°<br>${gunLine(sp)}</small>
+        <b>${sp.name}</b><small>${sp.reward ? 'Reward tank' : CLASSES[sp.cls].label} · ${sp.hp} HP · −${Math.round(((sp.depTotal ?? -sp.elev[0]) * 180) / Math.PI)}°${sp.hydro ? (sp.hydro.mode === 'siege' ? ' siege' : ' kneeling') : ''}<br>${gunLine(sp)}</small>
         ${extra || `${bar('Armour', armour(sp))}${bar('Firepower', fire(sp))}${bar('Accuracy', acc(sp))}${bar('Mobility', mob(sp))}${bar('View', view(sp))}`}</button>`;
     const nat = this.welcome.querySelector('.g-nations');
     nat.innerHTML = NATION_KEYS.map((k) => { const N = NATIONS[k]; return `<button type="button" class="g-ncard ${k === this.selNation ? 'on' : ''}" data-n="${k}" style="--nc:${N.color}" role="tab" aria-selected="${k === this.selNation}"><b>${N.name}</b><small>${N.style}</small></button>`; }).join('');
@@ -742,7 +751,7 @@ class Game {
     const el = this.welcome.querySelector('.g-pick');
     const artyOn = this.battleConfig.artillery, spg = SPECS[`${this.selNation}_spg`];
     el.innerHTML = CLASS_KEYS.map((ck) => card(SPECS[`${this.selNation}_${ck}`])).join('')
-      + card(spg, artyOn ? '' : '<span class="g-lock">Artillery is off: turn it on below</span>', !artyOn)
+      + (spg ? card(spg, artyOn ? '' : '<span class="g-lock">Artillery is off: turn it on below</span>', !artyOn) : '')
       + card(SPECS.strider, unlocked ? '' : lockInfo, !unlocked);
     const opt = this.welcome.querySelector('.g-artyopt');
     opt.innerHTML = `<button type="button" class="g-artybtn ${artyOn ? 'on' : ''}" role="switch" aria-checked="${artyOn}"><span>Artillery in battles</span><b>${artyOn ? 'ON' : 'OFF'}</b></button>
@@ -756,7 +765,7 @@ class Game {
       const cls = SPECS[this.selectedKey].reward ? null : SPECS[this.selectedKey].cls;
       this.selNation = b.dataset.n;
       store.set('game:nation', this.selNation);
-      if (cls && !(cls === 'spg' && !this.battleConfig.artillery)) this.pickTank(`${this.selNation}_${cls}`); else this.drawPicker();
+      if (cls && SPECS[`${this.selNation}_${cls}`] && !(cls === 'spg' && !this.battleConfig.artillery)) this.pickTank(`${this.selNation}_${cls}`); else if (cls === 'spg') this.pickTank(`${this.selNation}_medium`); else this.drawPicker();
     }));
     el.querySelectorAll('[data-k]').forEach((b) => b.addEventListener('click', () => {
       if (b.classList.contains('locked')) { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); return; }
@@ -890,7 +899,7 @@ class Game {
     const COMP = battleComposition(this.battleConfig);
     const mine = COMP.indexOf(this.player.spec.cls);
     const pickNation = () => NATION_KEYS[Math.floor(Math.random() * NATION_KEYS.length)];
-    const lineups = [COMP.filter((_, i) => i !== mine), COMP.slice()].map((l) => l.map((c) => `${pickNation()}_${c}`));
+    const lineups = [COMP.filter((_, i) => i !== mine), COMP.slice()].map((l) => l.map((c) => `${c === 'spg' ? ARTY_NATIONS[Math.floor(Math.random() * ARTY_NATIONS.length)] : pickNation()}_${c}`));
     const slots = [[[-60, 6], [-36, -8], [-18, 16], [18, 16], [36, -8], [60, 6], [22, 42]], [[-60, 6], [-36, -8], [-14, 14], [16, 14], [38, -8], [62, 6], [0, 24], [-22, 44]]];
     for (const team of [0, 1]) {
       const sp = team === 0 ? SPAWN_PLAYER : SPAWN_ENEMY, dir = team === 0 ? 1 : -1;
@@ -1013,7 +1022,7 @@ class Game {
       ? '<p>Left stick: drive and turn · Drag on the right: aim the turret · FIRE: shoot · AP/HE: switch ammo · SCOPE: sniper view</p>'
       : `<table><tr><td>${this.controls.primary('forward')} / ${this.controls.primary('back')}</td><td>Forward / reverse</td></tr><tr><td>${this.controls.primary('left')} / ${this.controls.primary('right')}</td><td>Turn (on the spot when stopped)</td></tr>
         <tr><td>Mouse</td><td>Aim turret and gun</td></tr><tr><td>Right click</td><td>Auto-aim: lock the gun on the enemy under the reticle (aims at the tank's centre, no weak spots); right click again to release</td></tr><tr><td>Left click</td><td>Fire</td></tr><tr><td>${this.controls.primary('ap')} / ${this.controls.primary('he')}</td><td>Armour piercing / high explosive</td></tr>
-        <tr><td>${this.controls.primary('sniper')} · wheel</td><td>Sniper view · zoom</td></tr><tr><td>${this.controls.primary('sniper')} (artillery)</td><td>Artillery view: the mouse moves the aim point over the map, the wheel sets the height; the line is the real shell path (red: blocked or out of range)</td></tr><tr><td>${this.controls.primary('reload')}</td><td>Reload the magazine early (autoloaders, autocannon)</td></tr><tr><td>${this.controls.primary('repair')}</td><td>Repair kit (fixes a broken track, 30 s cooldown)</td></tr><tr><td>Click (when destroyed)</td><td>Watch the next ally</td></tr><tr><td>${this.controls.primary('board')} (hold)</td><td>Scoreboard</td></tr><tr><td>${this.controls.primary('mute')}</td><td>Mute</td></tr><tr><td>Esc · ${this.controls.primary('pause')}</td><td>Pause</td></tr></table>
+        <tr><td>${this.controls.primary('sniper')} · wheel</td><td>Sniper view · zoom</td></tr><tr><td>${this.controls.primary('sniper')} (artillery)</td><td>Artillery view: the mouse moves the aim point over the map, the wheel sets the height; the line is the real shell path (red: blocked or out of range)</td></tr><tr><td>${this.controls.primary('reload')}</td><td>Reload the magazine early (autoloaders, autocannon)</td></tr><tr><td>${this.controls.primary('repair')}</td><td>Repair kit (fixes a broken track, 30 s cooldown)</td></tr><tr><td>${this.controls.primary('siege')}</td><td>Siege mode on/off (Swedish tank destroyer: much better accuracy and gun angles, crawling speed; 2 s to switch, no moving or firing meanwhile)</td></tr><tr><td>Click (when destroyed)</td><td>Watch the next ally</td></tr><tr><td>${this.controls.primary('board')} (hold)</td><td>Scoreboard</td></tr><tr><td>${this.controls.primary('mute')}</td><td>Mute</td></tr><tr><td>Esc · ${this.controls.primary('pause')}</td><td>Pause</td></tr></table>
         <p>Tank destroyers have a fixed casemate: the gun only swings ±12°, so turn the hull to aim. They hit hardest, aim best and hide best, but reload slowly and have weak sides. A hit on a tank's front or rear wheel knocks its track off and immobilises it until repaired (automatically after 15 s, or instantly with the repair kit).</p>
         <p>Spotting: you see enemies inside your view range minus their camouflage, if nothing blocks the line of sight; allies share what they spot. Scouts see furthest and hide best, heavies the least. Standing in a bush (+28%) or beside a tree you knocked down (+18%) boosts camo; moving lowers it for heavier tanks; firing cuts it sharply for 4 s. The SPOTTED! lamp means the enemy can see you.</p>
         <p>Win by destroying all 7 enemies or by holding the flag circle until the capture bar fills (more tanks inside = faster, up to 3; enemies inside freeze it; damaging a capturer knocks it back). AP penetrates armour; angled plates are effectively thicker and steep hits ricochet. Lower plates, sides and rear are weaker. HE barely penetrates but its blast damages tanks behind cover. The reticle turns green where your shell should penetrate.</p>`;
@@ -1138,6 +1147,7 @@ class Game {
       if (acts.includes('board')) this.showBoard(true);
       if (acts.includes('repair')) this.playerRepair();
       if (acts.includes('reload')) this.playerReload();
+      if (acts.includes('siege')) this.playerSiege();
     }, true);
     on(window, 'keyup', (e) => { this.controls.release(e); if (this.controls.actionsFor(e).includes('board')) this.showBoard(false); });
     on(window, 'blur', () => this.controls.clear());
@@ -1154,6 +1164,7 @@ class Game {
       if (this.state !== 'playing' || this.touch || e.button !== 0) return;
       if (!document.pointerLockElement) this.lockPointer();
       this.trigger = true;                       // held: automatic weapons keep firing (see updatePlayer)
+      this.holdArmed = true;
       this.playerFire();
     });
     on(window, 'mouseup', (e) => { if (e.button === 0) this.trigger = false; });
@@ -1197,10 +1208,11 @@ class Game {
       on(this.shell, 'pointermove', (e) => { if (e.pointerId !== aimId) return; this.look((e.clientX - lx) * 1.6, (e.clientY - ly) * 1.6); lx = e.clientX; ly = e.clientY; });
       on(this.shell, 'pointerup', (e) => { if (e.pointerId === aimId) aimId = null; });
       const fb = this.shell.querySelector('.g-fire');
-      on(fb, 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); fb.setPointerCapture?.(e.pointerId); this.trigger = true; this.playerFire(); });
+      on(fb, 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); fb.setPointerCapture?.(e.pointerId); this.trigger = true; this.holdArmed = true; this.playerFire(); });
       for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) on(fb, ev, () => { this.trigger = false; });
       on(this.shell.querySelector('.g-lockbtn'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.toggleLock(); });
       on(this.shell.querySelector('.g-reloadbtn'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.playerReload(); });
+      on(this.shell.querySelector('.g-siegebtn'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.playerSiege(); });
       on(this.shell.querySelector('.g-repairbtn'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.playerRepair(); });
       on(this.shell.querySelector('.g-scopebtn'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (this.player?.spec.arty) this.setSniper(!this.artyView); else if (!this.sniper) this.setSniper(true); else if (this.zoom < ZOOMS.length - 1) this.setZoom(this.zoom + 1); else this.setSniper(false); });
     }
@@ -1214,6 +1226,15 @@ class Game {
     this.ui.knob.style.transform = `translate(${x * 34}px, ${y * 34}px)`;
   }
   /** R: refill the magazine early (autoloaders and autocannon; a single-shot gun always reloads by itself). */
+  /** X: Swedish tank destroyer siege mode on/off. */
+  playerSiege() {
+    const p = this.player;
+    if (this.state !== 'playing' || !p.alive) return;
+    if (p.spec.hydro?.mode !== 'siege') { this.msg('SIEGE MODE: SWEDISH TANK DESTROYER ONLY', 'nopen'); return; }
+    p.toggleSiege();
+    this.audio.tone({ type: 'sawtooth', f0: p.hydro.want ? 90 : 160, f1: p.hydro.want ? 160 : 90, dur: p.spec.hydro.time * 0.6, gain: 0.05 });
+    this.msg(p.hydro.want ? `DEPLOYING SIEGE MODE · ${p.spec.hydro.time} s` : `RETRACTING TO TRAVEL MODE · ${p.spec.hydro.time} s`, 'saved');
+  }
   playerReload() {
     const p = this.player;
     if (this.state !== 'playing' || !p.alive || !p.magazine) return;
@@ -1250,6 +1271,8 @@ class Game {
   playerFire() {
     if (this.state === 'playing' && !this.player.alive) { this.nextSpectate(); return; }
     if (this.state !== 'playing' || !this.player.alive) return;
+    const p = this.player;
+    if (p.hydro?.busy && p.spec.hydro.mode === 'siege') { if (this.time > (this.busyMsgT || 0)) { this.busyMsgT = this.time + 1.2; this.msg(p.hydro.want ? 'DEPLOYING SIEGE MODE · CAN\'T FIRE' : 'RETRACTING · CAN\'T FIRE', 'nopen'); } return; }
     if (this.fire(this.player)) this.stats.shots++;
   }
 
@@ -1347,7 +1370,7 @@ class Game {
 
     // hits on the drive sprocket or idler knock the track off
     if (zone === 'track') {
-      const lp = v.body.worldToLocal(p.clone()), [tx0, tx1, R] = v.trackEnds;
+      const lp = v.gear.worldToLocal(p.clone()), [tx0, tx1, R] = v.trackEnds;
       if (lp.x > tx1 - R * 1.4 || lp.x < tx0 + R * 1.4) {
         const side = lp.z > 0 ? 1 : 0, was = v.tracksBroken[side];
         v.breakTrack(side);
@@ -1631,6 +1654,13 @@ class Game {
     // artillery: aiming outside the gun's traverse swings the hull toward the aim point
     if (p.spec.arty && p.spec.traverse && p.arcNeed && st === 0) p.input.steer = p.arcNeed > 0 ? -1 : 1;
     if (this.trigger && p.weapon.type === 'autocannon' && p.reloadLeft === 0) this.playerFire();
+    // sequential autoloader: holding the trigger fires the next shell as soon as it is rammed (a new press after a full reload)
+    if (this.trigger && p.weapon.hold && this.holdArmed && p.reloadLeft === 0 && p.magLeft > 0 && !p.magReloading) this.playerFire();
+    if (p.weapon.hold && p.magLeft <= 0) this.holdArmed = false;
+    // mode change: tell the player why the tank won't move
+    if (p.hydro?.busy && p.spec.hydro.mode === 'siege' && (c.isDown('forward') || c.isDown('back') || c.isDown('left') || c.isDown('right')) && this.time > (this.busyMsgT || 0)) {
+      this.busyMsgT = this.time + 1.2; this.msg(p.hydro.want ? 'DEPLOYING SIEGE MODE · CAN\'T MOVE' : 'RETRACTING · CAN\'T MOVE', 'nopen');
+    }
   }
 
   updateCamera(dt) {
@@ -1917,6 +1947,20 @@ class Game {
   }
 
   /** Magazine HUD: shell pips (autoloader) or a round counter and bar (autocannon), with reload progress. */
+  /** Suspension (medium/heavy) or siege mode (tank destroyer) indicator. */
+  updateSuspHud(p) {
+    const ui = this.ui, H = p.spec.hydro;
+    if (ui.susp.dataset.k !== p.key) {
+      ui.susp.dataset.k = p.key; ui.susp.hidden = !H; ui.siegeBtn.hidden = H?.mode !== 'siege';
+      ui.suspL.textContent = H?.mode === 'siege' ? 'MODE' : 'SUSPENSION';
+    }
+    if (!H) return;
+    const h = p.hydro, names = H.mode === 'siege' ? { off: 'TRAVEL', deploying: 'DEPLOYING', on: 'SIEGE', retracting: 'RETRACTING' } : { off: 'NORMAL', deploying: 'DEPLOYING', on: 'ACTIVE', retracting: 'RETRACTING' };
+    if (ui.susp.dataset.s !== h.state) { ui.susp.dataset.s = h.state; ui.suspS.textContent = names[h.state]; }
+    ui.suspBar.style.width = `${Math.round(h.k * 100)}%`;
+    const deg = Math.round((-h.posture * 180) / Math.PI);
+    ui.susp.title = `Hull pitch ${deg > 0 ? '−' : '+'}${Math.abs(deg)}°`;
+  }
   updateMagHud(p) {
     const W = p.weapon, ui = this.ui;
     if (ui.mag.dataset.k !== p.key) { ui.mag.dataset.k = p.key; ui.mag.hidden = !p.magazine; this.shell.querySelector('.g-reloadbtn').hidden = !p.magazine; ui.mag.dataset.t = W.type; ui.pips.innerHTML = W.type === 'autoloader' ? '<i></i>'.repeat(W.mag) : ''; }
@@ -2038,6 +2082,7 @@ class Game {
     }
     if (!ready) this.ui.rl.textContent = !p.magazine ? `RELOADING ${p.reloadLeft.toFixed(1)}s` : p.magReloading ? `MAG RELOAD ${p.reloadLeft.toFixed(1)}s` : `NEXT SHELL ${p.reloadLeft.toFixed(1)}s`;
     this.updateMagHud(p);
+    this.updateSuspHud(p);
     const hpPct = p.hp / p.spec.hp;
     this.ui.hp.style.width = `${hpPct * 100}%`;
     this.ui.hp.style.background = hpPct > 0.5 ? 'var(--lime)' : hpPct > 0.25 ? 'var(--pri)' : '#ff4d3a';

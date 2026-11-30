@@ -524,3 +524,16 @@ html.g-playing .home-link, html.g-playing .brand-tag { display: none; }
   .g-lamp { top: calc(96px + env(safe-area-inset-top)); }
 }
 .g-shell.is-arty .g-lockbtn { display: none; }
+/* Sweden: suspension / siege mode indicator and button; five nations in the garage */
+.g-nations { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 560px) { .g-nations { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.g-susp { display: grid; gap: 3px; min-width: 88px; font: 700 10px/1 var(--head); letter-spacing: 1.2px; color: var(--dim); }
+.g-susp[hidden] { display: none; }
+.g-susp b { font-size: 13px; letter-spacing: 1.5px; color: #9fe8e4; }
+.g-susp i { display: block; height: 4px; background: rgba(255, 255, 255, 0.12); }
+.g-susp em { display: block; height: 100%; width: 0; background: #2ec4c0; box-shadow: 0 0 8px rgba(46, 196, 192, 0.6); }
+.g-susp[data-s="on"] b { color: #2ef0e8; }
+.g-susp[data-s="deploying"] b, .g-susp[data-s="retracting"] b { color: var(--pri); animation: blink 0.5s infinite alternate; }
+.g-siegebtn { position: absolute; right: calc(122px + env(safe-area-inset-right)); bottom: calc(240px + env(safe-area-inset-bottom)); width: 60px; height: 40px;
+  border: 1px solid rgba(46, 196, 192, 0.6); background: rgba(10, 11, 9, 0.5); color: #fff; font: 700 10px var(--head); letter-spacing: 1.2px; }
+.g-siegebtn[hidden] { display: none; }

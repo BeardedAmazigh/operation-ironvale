@@ -144,6 +144,11 @@ export function decalMaterial(nation, number) {
   } else if (nation === 'france') { // painted roundel: blue, white, red rings in muted paper tones
     for (const [r, col] of [[46, 'rgba(58,84,128,0.95)'], [31, ink], [16, 'rgba(160,62,54,0.95)']]) { g.fillStyle = col; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill(); }
     g.fillStyle = ink;
+  } else if (nation === 'sweden') { // three small crowns in a ring
+    g.beginPath(); g.arc(cx, cy, 48, 0, Math.PI * 2); g.stroke();
+    for (const [x, y] of [[cx - 18, cy - 14], [cx + 18, cy - 14], [cx, cy + 18]]) {
+      g.beginPath(); g.moveTo(x - 13, y + 8); g.lineTo(x - 13, y - 6); g.lineTo(x - 6, y + 1); g.lineTo(x, y - 9); g.lineTo(x + 6, y + 1); g.lineTo(x + 13, y - 6); g.lineTo(x + 13, y + 8); g.closePath(); g.fill();
+    }
   } else { // reward: a flame-like chevron
     g.beginPath(); g.moveTo(cx - 40, cy + 30); g.lineTo(cx, cy - 40); g.lineTo(cx + 40, cy + 30); g.lineTo(cx, cy + 6); g.closePath(); g.stroke();
   }

@@ -18,6 +18,8 @@ const TURRETS = {
   osc: [[-0.6, -0.34], [-0.28, -0.46], [0.12, -0.5], [0.4, -0.4], [0.55, -0.16], [0.55, 0.16], [0.4, 0.4], [0.12, 0.5], [-0.28, 0.46], [-0.6, 0.34]],
   // French artillery: angular modern turret with a long bustle that houses the three-shell autoloader
   spgfr: [[-0.7, -0.38], [-0.3, -0.5], [0.22, -0.5], [0.5, -0.3], [0.55, -0.12], [0.55, 0.12], [0.5, 0.3], [0.22, 0.5], [-0.3, 0.5], [-0.7, 0.38]],
+  // Swedish: low faceted turret with a long bustle (the light tank's 10-shell magazine lives in it)
+  swe: [[-0.74, -0.34], [-0.36, -0.47], [0.16, -0.5], [0.46, -0.34], [0.58, -0.12], [0.58, 0.12], [0.46, 0.34], [0.16, 0.5], [-0.36, 0.47], [-0.74, 0.34]],
   slab: [[-0.55, -0.5], [0.44, -0.5], [0.52, -0.43], [0.52, 0.43], [0.44, 0.5], [-0.55, 0.5]],
 };
 const BEVEL = { round: [0.14, 0.12, 4], cast: [0.15, 0.13, 4], dome: [0.24, 0.2, 5] };
@@ -126,6 +128,9 @@ function buildModel(spec, team) {
   const markMat = team === 0 ? M.markAlly : M.mark;
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
+  // hydropneumatic tanks: tracks, wheels and fenders in their own group, so the hull can kneel and tilt over them
+  const gear = spec.hydro ? new THREE.Group() : null, rg = gear || body;
+  if (gear) root.add(gear);
   const proxies = [], visuals = [];
   /** Add a visual part. opts: { lines, strokes } for the paper shader (defaults: on for paper materials). */
   const add = (geo, mat, parent, pos, opts = {}) => {
@@ -225,31 +230,31 @@ function buildModel(spec, team) {
   [-1, 1].forEach((s) => {
     const zc = s * (d.W / 2 - tw / 2), fw = tw + 0.12, fz = s * (d.W / 2 - fw / 2 + 0.06);
     const fl = span + R * 1.4;
-    add(chamferBox(fl, 0.1, fw, 0.035), paint, body, [(tx0 + tx1) / 2 + R * 0.2, trackTop + 0.04, fz]);
+    add(chamferBox(fl, 0.1, fw, 0.035), paint, rg, [(tx0 + tx1) / 2 + R * 0.2, trackTop + 0.04, fz]);
     // bent front mudguard and rear flap
-    const fg = add(chamferBox(0.5, 0.05, fw, 0.02), paint, body, [tx1 + R * 0.75, trackTop - 0.02, fz]); fg.rotation.z = -0.4;
-    add(chamferBox(0.06, 0.32, fw, 0.02), paint, body, [tx0 - R * 0.55, trackTop - 0.1, fz]);
+    const fg = add(chamferBox(0.5, 0.05, fw, 0.02), paint, rg, [tx1 + R * 0.75, trackTop - 0.02, fz]); fg.rotation.z = -0.4;
+    add(chamferBox(0.06, 0.32, fw, 0.02), paint, rg, [tx0 - R * 0.55, trackTop - 0.1, fz]);
     // toolbox and a pioneer tool on the fender
-    add(chamferBox(L * 0.16, 0.26, fw * 0.62, 0.03), N.shade, body, [-L * 0.27, trackTop + 0.21, s * (d.W / 2 - fw * 0.36 + 0.06)]);
-    add(chamferBox(L * 0.2, 0.05, 0.1, 0.012), M.steel, body, [L * 0.04, trackTop + 0.11, s * (d.W / 2 + 0.0)]);
-    add(chamferBox(0.16, 0.05, 0.16, 0.012), M.dark, body, [L * 0.04 + L * 0.1 + 0.06, trackTop + 0.11, s * (d.W / 2 + 0.0)]);
+    add(chamferBox(L * 0.16, 0.26, fw * 0.62, 0.03), N.shade, rg, [-L * 0.27, trackTop + 0.21, s * (d.W / 2 - fw * 0.36 + 0.06)]);
+    add(chamferBox(L * 0.2, 0.05, 0.1, 0.012), M.steel, rg, [L * 0.04, trackTop + 0.11, s * (d.W / 2 + 0.0)]);
+    add(chamferBox(0.16, 0.05, 0.16, 0.012), M.dark, rg, [L * 0.04 + L * 0.1 + 0.06, trackTop + 0.11, s * (d.W / 2 + 0.0)]);
     if (spec.nation === 'ussr') for (const xx of [-L * 0.4, -L * 0.3 - 0.1]) { // external fuel drums
-      add(cylX(0.2, 0.2, 0.55, 10), N.shade, body, [xx + 0.95, trackTop + 0.28, s * (d.W / 2 - 0.26)], smooth);
-      for (const e of [-0.2, 0.2]) add(cylX(0.215, 0.215, 0.04, 10), paint, body, [xx + 0.95 + e, trackTop + 0.28, s * (d.W / 2 - 0.26)], smooth);
+      add(cylX(0.2, 0.2, 0.55, 10), N.shade, rg, [xx + 0.95, trackTop + 0.28, s * (d.W / 2 - 0.26)], smooth);
+      for (const e of [-0.2, 0.2]) add(cylX(0.215, 0.215, 0.04, 10), paint, rg, [xx + 0.95 + e, trackTop + 0.28, s * (d.W / 2 - 0.26)], smooth);
     }
     // headlight: housing, warm lens and a guard
     const hx = tx1 + R * 0.15, hy = trackTop + 0.24, hzz = s * (d.W / 2 - tw * 0.55);
-    if (spec.reward) add(chamferBox(0.08, 0.06, 0.4, 0.01), M.eye, body, [hx + 0.12, hy - 0.06, hzz], smooth);
+    if (spec.reward) add(chamferBox(0.08, 0.06, 0.4, 0.01), M.eye, rg, [hx + 0.12, hy - 0.06, hzz], smooth);
     else {
-      add(cylX(0.16, 0.13, 0.26, 10), M.dark, body, [hx, hy, hzz], smooth);
-      add(cylX(0.135, 0.135, 0.03, 10), M.glass, body, [hx + 0.14, hy, hzz], smooth);
-      add(chamferBox(0.04, 0.3, 0.04, 0.01), M.steel, body, [hx + 0.16, hy - 0.02, hzz + s * 0.14]);
+      add(cylX(0.16, 0.13, 0.26, 10), M.dark, rg, [hx, hy, hzz], smooth);
+      add(cylX(0.135, 0.135, 0.03, 10), M.glass, rg, [hx + 0.14, hy, hzz], smooth);
+      add(chamferBox(0.04, 0.3, 0.04, 0.01), M.steel, rg, [hx + 0.16, hy - 0.02, hzz + s * 0.14]);
     }
-    add(chamferBox(0.06, 0.2, 0.06, 0.01), M.steel, body, [hx - 0.02, hy - 0.2, hzz]);
+    add(chamferBox(0.06, 0.2, 0.06, 0.01), M.steel, rg, [hx - 0.02, hy - 0.2, hzz]);
     // German side skirts
     if (d.skirts) {
       const segs = Math.max(4, Math.round(fl / 1.1)), sl = fl / segs;
-      for (let k = 0; k < segs; k++) add(chamferBox(sl - 0.05, 0.62, 0.07, 0.02), paint, body, [(tx0 + tx1) / 2 + R * 0.2 - fl / 2 + sl * (k + 0.5), trackTop - 0.28, s * (d.W / 2 + 0.07)]);
+      for (let k = 0; k < segs; k++) add(chamferBox(sl - 0.05, 0.62, 0.07, 0.02), paint, rg, [(tx0 + tx1) / 2 + R * 0.2 - fl / 2 + sl * (k + 0.5), trackTop - 0.28, s * (d.W / 2 + 0.07)]);
     }
   });
 
@@ -275,15 +280,15 @@ function buildModel(spec, team) {
     const tm = paperMaterial(N.track, { map: M.trackTex.clone(), ink: 0 });
     tm.map.repeat.set(1 / 1.2, 1); tm.map.needsUpdate = true;
     tracks.push(tm);
-    add(tg, tm, body, null, smooth);
+    add(tg, tm, rg, null, smooth);
     for (let i = 0; i < nW; i++) {
       const wx = tx0 + (span * (i + 0.5)) / nW;
       for (const off of [-tw * 0.23, tw * 0.23]) {
-        add(cylZ(rw, tw * 0.3, 14), N.trackPlain, body, [wx, wy, zc + off], smooth);              // tyre
-        add(cylZ(rw * 0.8, tw * 0.33, 14), paint, body, [wx, wy, zc + off], smooth);             // disc
+        add(cylZ(rw, tw * 0.3, 14), N.trackPlain, rg, [wx, wy, zc + off], smooth);              // tyre
+        add(cylZ(rw * 0.8, tw * 0.33, 14), paint, rg, [wx, wy, zc + off], smooth);             // disc
       }
-      add(cylZ(rw * 0.4, tw * 0.84, 8), N.shade, body, [wx, wy, zc], smooth);                   // hub
-      add(cylZ(rw * 0.18, tw * 0.92, 6), M.steel, body, [wx, wy, zc], smooth);                   // hub cap
+      add(cylZ(rw * 0.4, tw * 0.84, 8), N.shade, rg, [wx, wy, zc], smooth);                   // hub
+      add(cylZ(rw * 0.18, tw * 0.92, 6), M.steel, rg, [wx, wy, zc], smooth);                   // hub cap
     }
     // drive sprocket (rear) with teeth, idler (front), return rollers
     const gear = new THREE.Shape(), teeth = 11, ro = R - 0.015, ri = R - band - 0.01;
@@ -291,16 +296,30 @@ function buildModel(spec, team) {
     for (const off of [-tw * 0.32, tw * 0.32]) {
       const gg = new THREE.ExtrudeGeometry(gear, { depth: 0.08, bevelEnabled: false });
       gg.translate(0, 0, -0.04);
-      add(gg, N.shade, body, [tx0, R, zc + off], smooth);
+      add(gg, N.shade, rg, [tx0, R, zc + off], smooth);
     }
-    add(cylZ(R * 0.52, tw * 0.78, 10), paint, body, [tx0, R, zc], smooth);
-    add(cylZ(R * 0.22, tw * 0.9, 6), M.steel, body, [tx0, R, zc], smooth);
-    add(cylZ(R - band - 0.02, tw * 0.7, 14), paint, body, [tx1, R, zc], smooth);
-    add(cylZ(R * 0.28, tw * 0.85, 8), N.shade, body, [tx1, R, zc], smooth);
-    for (let k = 1; k <= 3; k++) add(cylZ(0.075, tw * 0.5, 8), N.shade, body, [tx0 + (span * k) / 4, 2 * R - band - 0.08, zc], smooth);
-    proxy(new THREE.BoxGeometry(span + 2 * R, 2 * R, tw), 'track', body, true).position.set((tx0 + tx1) / 2, R, zc);
+    add(cylZ(R * 0.52, tw * 0.78, 10), paint, rg, [tx0, R, zc], smooth);
+    add(cylZ(R * 0.22, tw * 0.9, 6), M.steel, rg, [tx0, R, zc], smooth);
+    add(cylZ(R - band - 0.02, tw * 0.7, 14), paint, rg, [tx1, R, zc], smooth);
+    add(cylZ(R * 0.28, tw * 0.85, 8), N.shade, rg, [tx1, R, zc], smooth);
+    for (let k = 1; k <= 3; k++) add(cylZ(0.075, tw * 0.5, 8), N.shade, rg, [tx0 + (span * k) / 4, 2 * R - band - 0.08, zc], smooth);
+    proxy(new THREE.BoxGeometry(span + 2 * R, 2 * R, tw), 'track', rg, true).position.set((tx0 + tx1) / 2, R, zc);
   });
 
+  // ---- hydropneumatic suspension: a housing between the tracks and stretching struts above them, visible when the
+  // hull lifts or tilts over its running gear
+  const struts = [];
+  if (gear) {
+    add(chamferBox(span - 0.2, H - 0.35, innerHalf * 2 - 0.08, 0.04), N.shade, gear, [(tx0 + tx1) / 2, 0.3 + (H - 0.35) / 2, 0]);
+    const sg = new THREE.Group(); gear.add(sg);
+    for (const sx of [-1, 1]) for (const fx of [-0.36, -0.06, 0.24]) {
+      const x = (tx0 + tx1) / 2 + fx * span * 1.1, z = sx * (d.W / 2 - tw * 0.5);
+      const g = new THREE.Group(); g.position.set(x, trackTop + 0.06, z); sg.add(g);
+      const rod = new THREE.Mesh(cylY(0.05, 0.05, 1, 8).translate(0, 0.5, 0), M.steel), cyl = new THREE.Mesh(cylY(0.09, 0.09, 1, 8).translate(0, 0.5, 0), M.dark);
+      for (const m of [rod, cyl]) { m.castShadow = true; g.add(m); }
+      struts.push({ x, rod, cyl, g });
+    }
+  }
   // ---- turret (tank destroyers: fixed casemate with a small traversing gun mount)
   const casemate = d.turret === 'casemate';   // fixed superstructure: tank destroyers and most artillery
   const turret = new THREE.Group();
@@ -481,6 +500,21 @@ function buildModel(spec, team) {
       }
     }
   }
+  // ---- Swedish fittings: the light tank's magazine bustle, the tank destroyer's dozer blade and ribbed glacis
+  if (spec.nation === 'sweden') {
+    if (spec.cls === 'light') {
+      const bl = d.tl * 0.34, bx = back + bl * 0.42;
+      add(chamferBox(bl, d.th * 0.5, d.tw * 0.66, 0.04), N.shade, oscTop, [bx, d.th * 0.52, 0]);
+      for (let k = 0; k < 5; k++) add(cylZ(0.07, d.tw * 0.68, 8), M.steel, oscTop, [bx - bl * 0.36 + k * bl * 0.18, d.th * 0.52, 0], smooth);   // shell bases in the magazine
+    }
+    if (d.blade) {
+      const bw = d.W * 0.9, bladeX = L / 2 + 0.12;
+      const bladeM = add(chamferBox(0.12, 0.55, bw, 0.03), N.shade, body, [bladeX, noseY - 0.18, 0]); bladeM.rotation.z = 0.25;
+      for (const sg of [-1, 1]) add(chamferBox(0.6, 0.08, 0.08, 0.015), M.steel, body, [bladeX - 0.3, noseY - 0.1, sg * bw * 0.35]);
+      // raised ribs across the thin, steep glacis (they make it read as one long sloped plate)
+      for (let k = 0; k < 4; k++) { const rb = add(chamferBox(0.08, 0.05, hz * 1.7, 0.012), N.shade, body, onGlacis(0.18 + k * 0.2, 0, 0.02)); rb.rotation.z = -glacisA; }
+    }
+  }
   // antenna with a base
   { const ax = back * 0.62, az = d.tw * 0.24, ab = seat(ax, az, 0.08), at = roofY(ax, az) + 0.1;
     add(cylY(0.07, 0.09, at - ab, 6), M.dark, oscTop, [ax, (at + ab) / 2, az], smooth);
@@ -515,7 +549,7 @@ function buildModel(spec, team) {
   add(cylX(gr * 1.12, gr * 1.22, gl * 0.66, 10), paint, barrel, [bo + gl * 0.63, ay0, 0], smooth);
   add(cylX(gr * 1.7, gr * 1.7, gl * 0.1, 10), N.shade, barrel, [bo + gl * 0.5, ay0, 0], smooth);         // bore evacuator
   for (const xx of [gl * 0.44, gl * 0.56]) add(cylX(gr * 1.78, gr * 1.78, 0.04, 10), paint, barrel, [bo + xx, ay0, 0], smooth);
-  if (spec.nation === 'usa' || d.turret === 'wedge') {
+  if (spec.nation === 'usa' || d.turret === 'wedge' || (spec.nation === 'sweden' && spec.cls !== 'light')) {
     add(cylX(gr * 1.4, gr * 1.4, gl * 0.06, 10), N.shade, barrel, [bo + gl * 0.97, ay0, 0], smooth);
   } else if (spec.nation === 'germany') { // double-baffle brake
     add(chamferBox(gr * 2.2, gr * 2.4, gr * 3.4, 0.02), N.shade, barrel, [bo + gl - gr * 2.2, ay0, 0]);
@@ -547,9 +581,10 @@ function buildModel(spec, team) {
 
   // fewer draw calls: merge the static parts of each moving group by material
   const merged = [...mergeGroup(barrel, [], H + d.th * 0.45), ...(osc ? mergeGroup(pivot, [], H) : []), ...mergeGroup(turret, [gun, pivot].filter(Boolean), H), ...mergeGroup(body, [turret], 0)];
+  if (gear) merged.push(...mergeGroup(gear, struts.length ? [struts[0].g.parent] : [], 0));
   if (casemate) merged.push(...mergeGroup(housing, [], H));
   const trackMeshes = tracks.map((tm) => merged.find((m) => m.material === tm));
-  return { root, body, turret, gun, barrel, muzzle: muzzles[0], muzzles, osc: pivot, proxies, visuals: merged, tracks, trackMeshes, wheels, paint, trackEnds: [tx0, tx1, R] };
+  return { root, body, gear: gear || body, struts, deckY: deck, turret, gun, barrel, muzzle: muzzles[0], muzzles, osc: pivot, proxies, visuals: merged, tracks, trackMeshes, wheels, paint, trackEnds: [tx0, tx1, R] };
 }
 
 const KEEP_ATTRS = ['position', 'normal', 'uv', 'faceUv', 'faceSize'];
@@ -642,6 +677,8 @@ export class Vehicle {
     this.recoil = 9;
     this.trackPhase = [0, 0];
     this.markDist = [0, 0];
+    // hydropneumatic suspension: k = deploy progress 0..1, posture = hull pitch it adds (rad, + nose up)
+    this.hydro = this.spec.hydro ? { want: false, k: 0, posture: 0, state: 'off', busy: false } : null;
     this.update(0.001);
   }
 
@@ -659,6 +696,13 @@ export class Vehicle {
     if (this.input.carReverse && (th < 0 || (th === 0 && this.speed < -1))) steer = -steer;
     const immobile = this.tracksBroken[0] || this.tracksBroken[1];
     if (immobile) { th = 0; steer = 0; if (this.game.time >= this.trackRepairAt) this.repairTracks(); }
+    // hull-fixed gun: with no steering input the hull turns onto the aim point (proportional, so it settles)
+    const hy = this.hydro, H = s.hydro, siegeK = hy && H.mode === 'siege' ? hy.k : 0;
+    if (s.fixedGun && this.alive && this.input.aim && Math.abs(steer) < 0.05 && this.hullYawErr !== undefined) {
+      const ymax = s.yaw * (1 + (H.siegeYaw - 1) * siegeK);
+      steer = Math.abs(this.hullYawErr) < 0.0015 ? 0 : Math.max(-1, Math.min(1, (-this.hullYawErr * 3.2) / ymax));
+    }
+    if (hy?.busy && H.mode === 'siege') { th = 0; steer = 0; }   // changing mode: the vehicle is locked in place
 
     // --- forward speed has inertia (engine, brakes, slope, ground)
     // ground under each end of both tracks, including low rocks the tracks ride up on
@@ -675,7 +719,8 @@ export class Vehicle {
     const belly = w.bumpAt(this.pos.x, this.pos.z, this.climb) - 0.45; // rock caught between the tracks scrapes the hull
     if (belly > 0 && belly + 0.45 > bump) bump = belly + 0.45;
     const slopeSin = (hf - hb) / (d.L * 0.9), sideSin = (hl - hr) / (d.W * 0.9);
-    let want = th > 0 ? th * s.maxF * gt[0] : th * s.maxR * gt[0];
+    const mobK = siegeK ? 1 + (H.siegeSpeed - 1) * siegeK : 1;   // siege mode: crawling speed only
+    let want = th > 0 ? th * s.maxF * mobK * gt[0] : th * s.maxR * mobK * gt[0];
     if (air) want = this.speed;                                 // tracks spin in the air: speed is just carried
     want *= 1 - 0.3 * Math.abs(steer);                         // turning bleeds speed
     const speeding = Math.abs(want) > Math.abs(this.speed) && Math.sign(want || 1) === Math.sign(this.speed || want || 1);
@@ -692,7 +737,7 @@ export class Vehicle {
     this.lastBump = bump;
 
     // --- steering: direct and linear; turns only while the key is held
-    const yawMax = s.yaw * gt[1] * (Math.abs(this.speed) > 2 ? 0.85 : 1);
+    const yawMax = s.yaw * gt[1] * (Math.abs(this.speed) > 2 ? 0.85 : 1) * (siegeK ? 1 + (H.siegeYaw - 1) * siegeK : 1);
     const yawTarget = air || this.flip ? 0 : steer * yawMax;
     this.yawRate += (yawTarget - this.yawRate) * Math.min(1, dt * 12);
     if (!steer && Math.abs(this.yawRate) < 0.02) this.yawRate = 0;
@@ -767,6 +812,7 @@ export class Vehicle {
 
     // --- turret and gun follow the aim point at limited speed
     if (this.alive && this.input.aim) this.aimAt(this.input.aim, dt);
+    if (hy) this.updateHydro(dt);
     this.turret.rotation.y = this.turretYaw;
     this.gun.rotation.z = this.gunPitch;
 
@@ -774,9 +820,11 @@ export class Vehicle {
     // plus a moving-fire penalty that grows with the gun (s.moveDisp, from its damage): small guns stay usable on the
     // move, big ones scatter; zero when the hull is still, so standing accuracy is unchanged
     const moving = Math.min(1.1, Math.abs(this.speed) / 11) + Math.min(0.6, Math.abs(this.yawRate) * 0.8);
-    const target = s.disp * (1 + (s.bloom || 1) * (0.11 * Math.abs(this.speed) + 1.1 * Math.abs(this.turretRate) + 0.6 * Math.abs(this.yawRate))) + (s.moveDisp || 0) * moving;
+    const sk = hy && H.mode === 'siege' && hy.k === 1 && hy.want;            // full siege mode: steadier gun
+    const disp0 = s.disp * (sk ? H.siegeDisp : 1), aimT = s.aimTime * (sk ? H.siegeAim : 1);
+    const target = disp0 * (1 + (s.bloom || 1) * (0.11 * Math.abs(this.speed) + 1.1 * (Math.abs(this.turretRate) + Math.abs(hy?.rate || 0)) + 0.6 * Math.abs(this.yawRate))) + (s.moveDisp || 0) * moving;
     if (target > this.dispersion) this.dispersion += (target - this.dispersion) * Math.min(1, dt * 10);
-    else this.dispersion += (target - this.dispersion) * (1 - Math.exp((-dt * 2.3) / s.aimTime));
+    else this.dispersion += (target - this.dispersion) * (1 - Math.exp((-dt * 2.3) / aimT));
     this.spare = 0;
     if (this.reloadLeft > 0) {
       const r = this.reloadLeft - dt;
@@ -963,6 +1011,62 @@ export class Vehicle {
     this.gunPitch += Math.max(-stepP, Math.min(stepP, pitch - this.gunPitch));
     this.aimError = Math.abs(wrapA(yaw - this.turretYaw)) + Math.abs(pitch - this.gunPitch);
     this.elevLimited = pitch === s.elev[0] || pitch === s.elev[1];
+    this.hullYawErr = yaw;
+    if (this.hydro) {
+      // the suspension pitches the hull so the gun stays inside its own limits, as close to level as it can:
+      // moving the posture by x moves the gun's hull-relative pitch by -x
+      const h = this.hydro, x = Math.max(rawPitch - s.elev[1], Math.min(rawPitch - s.elev[0], -h.posture));
+      h.target = h.posture + x;
+      this.elevNeed = 0; this.elevLimited = false;          // set by updateHydro once the posture range is known
+    }
+  }
+
+  /** Suspension state machine and hull posture (medium/heavy: automatic by speed; tank destroyer: siege mode). */
+  updateHydro(dt) {
+    const s = this.spec, H = s.hydro, h = this.hydro, kmh = Math.abs(this.speed) * 3.6;
+    if (H.mode === 'auto' && this.alive) {
+      if (!h.want && kmh < H.on) h.want = true;            // hysteresis: deploy below 15 km/h, retract above 17
+      else if (h.want && kmh > H.off) h.want = false;
+    }
+    if (!this.alive) h.want = false;
+    h.k = h.want ? Math.min(1, h.k + dt / H.time) : Math.max(0, h.k - dt / H.time);
+    h.busy = h.want ? h.k < 1 : h.k > 0;
+    h.state = h.k >= 1 ? 'on' : h.k <= 0 ? 'off' : h.want ? 'deploying' : 'retracting';
+    // posture range available now
+    let down, up;
+    if (H.mode === 'auto') { down = H.down * h.k; up = H.up * h.k; }
+    else { down = H.travel.down + (H.siege.down - H.travel.down) * h.k; up = H.travel.up + (H.siege.up - H.travel.up) * h.k; }
+    const want = Math.max(-down, Math.min(up, h.target ?? 0));
+    const rate = s.elevSpeed * (H.mode === 'auto' ? (s.cls === 'heavy' ? 0.45 : 0.6) : 0.8) * dt;
+    const before = h.posture;
+    h.posture += Math.max(-rate, Math.min(rate, want - h.posture));
+    h.rate = dt > 0 ? (h.posture - before) / dt : 0;
+    if (h.target !== undefined) {
+      const t = h.target;
+      this.elevNeed = t < -down - 0.004 ? -1 : t > up + 0.004 ? 1 : 0;
+      this.elevLimited = this.elevNeed !== 0 && (this.gunPitch <= s.elev[0] + 1e-4 || this.gunPitch >= s.elev[1] - 1e-4);
+      this.aimError = (this.aimError || 0) + Math.abs(want - h.posture);
+    }
+    // hull over the running gear: tilt about the middle, never dipping more than a hand's width at the low end,
+    // and kneel a little when deployed
+    const L2 = s.dims.L / 2, kneel = (H.mode === 'auto' ? 0.08 : 0.1) * h.k;
+    this.body.rotation.z = h.posture;
+    this.body.position.y = -kneel + Math.max(0, L2 * Math.abs(Math.sin(h.posture)) - 0.12);
+    // struts: from the fender up to the hull's deck at their station; hidden while the hull sits on them
+    const sn = Math.sin(h.posture), cs = Math.cos(h.posture);
+    for (const st of this.struts) {
+      const top = this.body.position.y + st.x * sn + this.deckY * cs, len = top - st.g.position.y;
+      const show = len > 0.05;
+      st.g.visible = show;
+      if (show) { st.rod.scale.y = len; st.cyl.scale.y = len * 0.55; }
+    }
+  }
+  /** Tank destroyer: X toggles siege mode (takes spec.hydro.time; no moving or firing meanwhile). */
+  toggleSiege() {
+    if (!this.alive || this.spec.hydro?.mode !== 'siege') return false;
+    this.hydro.want = !this.hydro.want;
+    this.hydro.busy = true;                 // from this instant: no firing until the change completes
+    return true;
   }
 
   /**
@@ -1029,6 +1133,7 @@ export class Vehicle {
   /** Returns a shell launch (origin + velocity) with dispersion applied, or null while reloading. */
   fire() {
     if (!this.alive || this.reloadLeft > 0 || this.flip) return null;
+    if (this.hydro?.busy && this.spec.hydro.mode === 'siege') return null;   // mid mode change
     const W = this.weapon, mag = this.magazine;
     if (mag && this.magLeft <= 0) { if (!this.magReloading) this.startMagReload(); return null; }
     const A = this.spec.arty;
