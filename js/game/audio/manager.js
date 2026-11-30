@@ -16,6 +16,7 @@ export class AudioManager {
     this.ctx = null;
     this.buffers = {};
     this.vol = { ...DEFAULT_VOL, ...store.get('ti:vol', {}) };
+    this.style = store.get('ti:sstyle', 'cartoon') === 'realistic' ? 'realistic' : 'cartoon';
     this.muted = (() => { try { return localStorage.getItem('ti:sound') === '0'; } catch { return false; } })();
     this.voices = [];
     this.engines = [];
@@ -47,18 +48,15 @@ export class AudioManager {
 
   async loadBank() {
     const B = this.buffers, jobs = [];
-    const job = (k, p) => jobs.push(p.then((b) => { B[k] = b; }).catch(() => {}));
+    const job = (k, p) => jobs.push(p.then((b) => { B[k] = b; }).catch((e) => console.warn(`sound ${k} failed to render`, e)));
     // weapons first: they are what you hear in the first seconds
-    for (const c of GUN_BUCKETS) { job(`gun${c}`, S.gun(c)); job(`gun${c}_far`, S.gun(c, { far: true })); }
-    for (const c of HOWITZER_BUCKETS) { job(`how${c}`, S.gun(c, { howitzer: true })); job(`how${c}_far`, S.gun(c, { far: true })); }
-    job('ac0', S.autocannon(0)); job('ac1', S.autocannon(1)); job('casings', S.casings());
+    this.styledJobs(this.style, job, 'weapons');
+    job('casings', S.casings());
     job('rammer', S.rammer()); job('rammerLight', S.rammer(true)); job('magLoad', S.magLoad()); job('acReload', S.acReload());
     for (const c of [80, 110, 145]) job(`breech${c}`, S.breech(c));
     await Promise.all(jobs.splice(0));
-    for (const t of [40, 110, 200]) job(`clang${t}`, S.clang(t));
-    job('pen', S.penetrate()); for (let v = 0; v < 3; v++) job(`rico${v}`, S.ricochet(v));
+    this.styledJobs(this.style, job, 'impacts');
     job('track', S.trackBreak()); for (let s = 0; s < 6; s++) job(`ground${s}`, S.groundHit(s));
-    for (const [k, sz] of [['expS', 0.6], ['expM', 1.1], ['expL', 1.7], ['expXL', 2.2]]) { job(k, S.explosion(sz)); job(`${k}_far`, S.explosion(sz, true)); }
     job('cookoff', S.cookoff()); job('flyby', S.flyby()); job('splinter', S.splinter()); job('treeFall', S.splinter(true)); job('crash', S.crash());
     job('hydro', S.hydro()); job('hydroLong', S.hydro(true));
     job('trackLoop', S.trackLoop()); job('servoT', S.servo(420)); job('servoE', S.servo(780)); job('fire', S.fireLoop());
@@ -67,6 +65,37 @@ export class AudioManager {
     await Promise.all(jobs);
     this.bankReady = true;
     if (this.ambKind) this.startAmbience(this.ambKind, this.reverbKind);
+  }
+
+  /**
+   * The sounds that differ between the two styles: 'cartoon' (default, playful, matches the paper art) and
+   * 'realistic' (heavy, saturated, World-of-Tanks-like). Everything else is shared.
+   */
+  styledJobs(style, job, part) {
+    const c = style !== 'realistic';
+    const gun = c ? S.gunCartoon : S.gun, ac = c ? S.autocannonCartoon : S.autocannon, exp = c ? S.explosionCartoon : S.explosion;
+    if (part !== 'impacts') {
+      for (const b of GUN_BUCKETS) { job(`gun${b}`, gun(b)); job(`gun${b}_far`, gun(b, { far: true })); }
+      for (const b of HOWITZER_BUCKETS) { job(`how${b}`, gun(b, { howitzer: true })); job(`how${b}_far`, gun(b, { far: true })); }
+      job('ac0', ac(0)); job('ac1', ac(1));
+    }
+    if (part !== 'weapons') {
+      for (const t of [40, 110, 200]) job(`clang${t}`, (c ? S.clangCartoon : S.clang)(t));
+      job('pen', (c ? S.penetrateCartoon : S.penetrate)());
+      for (let v = 0; v < 3; v++) job(`rico${v}`, (c ? S.ricochetCartoon : S.ricochet)(v));
+      for (const [k, sz] of [['expS', 0.6], ['expM', 1.1], ['expL', 1.7], ['expXL', 2.2]]) { job(k, exp(sz)); job(`${k}_far`, exp(sz, true)); }
+    }
+  }
+  /** Switch sound style: the new set renders in the background and replaces the old one in one go. */
+  async setStyle(style) {
+    this.style = style;
+    store.set('ti:sstyle', style);
+    if (!this.ctx) return;
+    await this.ready;
+    const fresh = {}, jobs = [];
+    this.styledJobs(style, (k, p) => jobs.push(p.then((b) => { fresh[k] = b; }).catch((e) => console.warn(`sound ${k} failed to render`, e))));
+    await Promise.all(jobs);
+    if (this.style === style) Object.assign(this.buffers, fresh);
   }
 
   // ---------------------------------------------------------------- volume, lifecycle

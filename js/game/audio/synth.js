@@ -39,7 +39,7 @@ function make(dur, sr, ch = 1) {
     },
     /** Metallic ring: inharmonic partials (struck plate / breech / bell). */
     metal({ t = 0, dur: d0 = 0.4, gain = 0.3, f = 800, partials = [1, 2.76, 5.4, 8.93], to = out }) {
-      partials.forEach((k, i) => R.tone({ t, dur: d0 / (1 + i * 0.6), gain: gain / (1 + i * 0.7), type: 'sine', f0: f * k * (1 + (Math.random() - 0.5) * 0.02), to }));
+      partials.filter((k) => f * k < ctx.sampleRate * 0.45).forEach((k, i) => R.tone({ t, dur: d0 / (1 + i * 0.6), gain: gain / (1 + i * 0.7), type: 'sine', f0: f * k * (1 + (Math.random() - 0.5) * 0.02), to }));
       R.noise({ t, dur: 0.03, gain: gain * 0.8, type: 'bandpass', f0: f * 3, q: 2, to });
     },
   };
@@ -243,6 +243,78 @@ export async function hydro(long = false) {
   return render(R);
 }
 
+// ---------------------------------------------------------------- cartoon style
+// The playful set (the default style, matching the paper art): pitch-swept booms, bell-like plate rings, whining
+// ricochets. The same game events and data drive both styles; only these recipes differ.
+export async function gunCartoon(cal, { far = false, howitzer = false } = {}) {
+  const k = Math.min(1, Math.max(0, (cal - 30) / 170));            // 0: 30 mm ... 1: 200 mm
+  const dur = far ? 1.6 + k * 1.4 : 0.9 + k * 0.9 + (howitzer ? 0.5 : 0);
+  const R = make(dur, far ? SR_DULL : SR_HI), D = R.drive(1.6);
+  if (!far) {
+    R.noise({ dur: 0.012 + k * 0.03, gain: 0.9 - k * 0.3, type: 'highpass', f0: 4200 - k * 2600, attack: 0.0008 });                   // crack
+    R.noise({ dur: 0.18 + k * 0.5, gain: 0.9, type: 'lowpass', f0: 9000 - k * 6500, f1: 520 - k * 380, q: 0.9, attack: 0.001, to: D });       // blast body
+    R.tone({ dur: 0.14 + k * 0.45, gain: 0.55 + k * 0.6, f0: 150 - k * 105, f1: 42 - k * 18, attack: 0.002, to: D });                       // thump
+    R.tone({ t: 0.01, dur: 0.1 + k * 0.25, gain: 0.25 + k * 0.3, type: 'triangle', f0: 95 - k * 50, f1: 30, attack: 0.004 });
+    // breech / recoil mechanics, heavier and later on big guns
+    R.metal({ t: 0.07 + k * 0.06, dur: 0.12 + k * 0.12, gain: 0.09, f: 900 - k * 500 });
+    R.noise({ t: 0.06 + k * 0.05, dur: 0.07, gain: 0.12, type: 'bandpass', f0: 1800 - k * 900, q: 3 });
+    if (howitzer) { // long rolling boom of a big howitzer charge
+      R.noise({ t: 0.08, dur: dur - 0.1, gain: 0.45, type: 'lowpass', f0: 380, f1: 60, attack: 0.05 });
+      R.tone({ t: 0.03, dur: 0.9, gain: 0.5, f0: 55, f1: 22, attack: 0.01 });
+    }
+  } else {
+    R.noise({ dur: 0.45 + k * 0.6, gain: 0.8, type: 'lowpass', f0: 1100 - k * 600, f1: 90, attack: 0.008 });
+    R.tone({ dur: 0.5 + k * 0.7, gain: 0.6 + k * 0.4, f0: 75 - k * 35, f1: 24, attack: 0.01 });
+    R.noise({ t: 0.25 + k * 0.2, dur: dur - 0.4 - k * 0.2, gain: 0.35, type: 'lowpass', f0: 420, f1: 60, attack: 0.15 });     // rolling echo off the terrain
+  }
+  return render(R);
+}
+
+export async function autocannonCartoon(barrel) {
+  const R = make(0.32, SR_HI), f = barrel ? 1.06 : 0.95;
+  R.noise({ dur: 0.01, gain: 0.85, type: 'highpass', f0: 4800 * f, attack: 0.0006 });
+  R.noise({ dur: 0.13, gain: 0.7, type: 'lowpass', f0: 7000 * f, f1: 700, attack: 0.0008 });
+  R.tone({ dur: 0.1, gain: 0.45, f0: 210 * f, f1: 80 });
+  R.metal({ t: 0.03, dur: 0.06, gain: 0.05, f: 2100 * f });
+  return render(R);
+}
+
+export async function clangCartoon(thick) {
+  const k = Math.min(1, thick / 250), R = make(1.0, SR_HI);
+  R.noise({ dur: 0.05, gain: 0.8, type: 'highpass', f0: 2500, attack: 0.0006 });
+  R.metal({ dur: 0.8 - k * 0.2, gain: 0.45, f: 640 - k * 330, partials: [1, 2.32, 4.25, 6.63, 9.1] });
+  R.tone({ dur: 0.25, gain: 0.35, f0: 160 - k * 60, f1: 70 });
+  return render(R);
+}
+
+export async function penetrateCartoon() {
+  const R = make(1.1, SR_LO);
+  R.noise({ dur: 0.08, gain: 0.7, type: 'bandpass', f0: 1500, q: 1 });
+  R.tone({ dur: 0.35, gain: 0.7, f0: 110, f1: 45 });
+  R.noise({ t: 0.03, dur: 0.5, gain: 0.6, type: 'lowpass', f0: 1200, f1: 180 });
+  for (let i = 0; i < 4; i++) R.metal({ t: 0.1 + i * rnd(0.06, 0.12), dur: 0.15, gain: 0.07, f: rnd(700, 1600), partials: [1, 2.6, 4.4] });
+  return render(R);
+}
+
+export async function ricochetCartoon(v) {
+  const R = make(0.9, SR_HI), f = [1, 1.25, 0.82][v % 3];
+  R.noise({ dur: 0.04, gain: 0.6, type: 'highpass', f0: 3000 });
+  R.metal({ dur: 0.18, gain: 0.18, f: 900 * f });
+  R.tone({ t: 0.02, dur: 0.55 + v * 0.1, gain: 0.22, f0: 3400 * f, f1: 600 * f, attack: 0.01 });
+  R.tone({ t: 0.03, dur: 0.45, gain: 0.1, type: 'triangle', f0: 2300 * f, f1: 450 * f, attack: 0.02 });
+  return render(R);
+}
+
+export async function explosionCartoon(size, far = false) {
+  const k = Math.min(1, size / 2.2), dur = far ? 2.4 : 1.4 + k * 1.6, R = make(dur, far ? SR_DULL : SR_LO);
+  if (!far) R.noise({ dur: 0.03, gain: 0.8, type: 'highpass', f0: 2500 - k * 1200, attack: 0.001 });
+  R.noise({ dur: dur * 0.8, gain: 1, type: 'lowpass', f0: far ? 700 : 3500 - k * 2200, f1: 70, attack: 0.004 });
+  R.tone({ dur: 0.5 + k * 0.9, gain: 0.8 + k * 0.4, f0: 70 - k * 30, f1: 20, attack: 0.006 });
+  R.noise({ t: 0.15, dur: dur - 0.2, gain: 0.4, type: 'lowpass', f0: 380, f1: 50, attack: 0.2 });                         // rumble
+  if (!far && k > 0.4) for (let i = 0; i < 10; i++) R.noise({ t: 0.5 + Math.random() * (dur - 0.7), dur: 0.05, gain: 0.08, type: 'bandpass', f0: rnd(800, 3000), q: 3 });   // falling debris
+  return render(R);
+}
+
 // ---------------------------------------------------------------- loops (engines' tracks, servos, ambience)
 function loopify(buf, xf = 0.25) {
   // crossfade the tail into the head so the loop has no click
@@ -255,7 +327,7 @@ function loopify(buf, xf = 0.25) {
 /** Track links rattling over the sprockets: a 1 s rhythmic loop; playbackRate follows speed. */
 export async function trackLoop() {
   const R = make(1.25, SR_LO);
-  for (let i = 0; i < 10; i++) { const t = i * 0.1 + rnd(-0.01, 0.01); R.noise({ t, dur: 0.05, gain: rnd(0.25, 0.4), type: 'bandpass', f0: rnd(1400, 2200), q: 4 }); R.metal({ t, dur: 0.05, gain: 0.04, f: rnd(1700, 2300), partials: [1, 2.5] }); }
+  for (let i = 0; i < 10; i++) { const t = Math.max(0, i * 0.1 + rnd(-0.01, 0.01)); R.noise({ t, dur: 0.05, gain: rnd(0.25, 0.4), type: 'bandpass', f0: rnd(1400, 2200), q: 4 }); R.metal({ t, dur: 0.05, gain: 0.04, f: rnd(1700, 2300), partials: [1, 2.5] }); }
   R.noise({ dur: 1.25, gain: 0.12, type: 'lowpass', f0: 300, attack: 0.01, curve: 'lin' });
   return loopify(await render(R), 0.15);
 }

@@ -952,6 +952,7 @@ class Game {
     this.menu(`<h3 class="stencil">Paused</h3>
       <div class="g-menu-btns"><button class="btn primary" data-act="resume">Resume</button><button class="btn" data-act="controls">Controls</button><button class="btn" data-act="restart">Restart</button><button class="btn" data-act="quit">Exit game</button></div>
       <label class="g-mute"><input type="checkbox" ${this.audio.muted ? '' : 'checked'}> Sound</label>
+      <div class="g-sstyle" role="radiogroup" aria-label="Sound style"><span>Sound style</span>${['cartoon', 'realistic'].map((k) => `<button type="button" class="${this.audio.style === k ? 'on' : ''}" data-sstyle="${k}" role="radio" aria-checked="${this.audio.style === k}">${k === 'cartoon' ? 'Cartoon' : 'Realistic'}</button>`).join('')}</div>
       <div class="g-vols">${CATEGORIES.map((c) => `<label><span>${{ master: 'Master', weapons: 'Weapons', engines: 'Engines', impacts: 'Impacts', ambience: 'Ambience', ui: 'Interface' }[c]}</span><input type="range" min="0" max="100" value="${Math.round(this.audio.vol[c] * 100)}" data-vol="${c}"></label>`).join('')}</div>
       <div class="g-menu-help">${this.helpHtml()}</div>`);
   }
@@ -1011,6 +1012,10 @@ class Game {
       if (a === 'controls') this.openControls();
     }));
     m.querySelector('.g-mute input')?.addEventListener('change', (e) => this.audio.setMuted(!e.target.checked));
+    m.querySelectorAll('[data-sstyle]').forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation(); this.audio.setStyle(b.dataset.sstyle);
+      m.querySelectorAll('[data-sstyle]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); });
+    }));
     m.querySelectorAll('[data-vol]').forEach((r) => r.addEventListener('input', (e) => { e.stopPropagation(); this.audio.setVolume(r.dataset.vol, r.value / 100); }));
   }
   exit() {
@@ -1533,15 +1538,15 @@ class Game {
     if (!this.servoT && A.buffers.servoT) { this.servoT = A.loop('servoT', { cat: 'engines' }); this.servoE = A.loop('servoE', { cat: 'engines' }); }
     if (this.servoT) {
       const tr = p.alive ? Math.min(1, Math.abs(p.turretRate) / Math.max(0.2, p.spec.turretSpeed)) : 0;
-      this.servoT.set(tr * 0.12, 0.7 + tr * 0.5);
+      this.servoT.set(tr * 0.035, 0.6 + tr * 0.3);
       this.gpPrev ??= p.gunPitch;
       const er = p.alive ? Math.min(1, Math.abs(p.gunPitch - this.gpPrev) / Math.max(1e-3, dt) / Math.max(0.2, p.spec.elevSpeed) + Math.abs(p.hydro?.rate || 0) * 3) : 0;
       this.gpPrev = p.gunPitch;
-      this.servoE.set(er * 0.06, 0.8 + er * 0.3);
+      this.servoE.set(er * 0.018, 0.7 + er * 0.2);
     }
-    // flag capture: an air-raid siren from the flag while either team is capturing (louder when it's the enemy)
-    const cap = this.cap, capping = cap.team !== null && !cap.contested && cap.progress[cap.team] > 0 && cap.progress[cap.team] < 100;
-    A.siren(capping, { x: CAP.x, y: this.world.heightAt(CAP.x, CAP.y) + 6, z: CAP.y }, cap.team === 1);
+    // flag capture: an air-raid siren from the flag while the enemy is capturing it
+    const cap = this.cap, enemyCapping = cap.team === 1 && !cap.contested && cap.progress[1] > 0 && cap.progress[1] < 100;
+    A.siren(enemyCapping, { x: CAP.x, y: this.world.heightAt(CAP.x, CAP.y) + 6, z: CAP.y }, true);
     // low health: a warning when you drop under a quarter
     if (p.alive && p.hp < p.spec.hp * 0.25 && !this.hpWarned) { this.hpWarned = true; A.ui('lowhp'); }
   }
