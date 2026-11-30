@@ -863,6 +863,7 @@ class Game {
     this.fx.decals.col.fill(0);
     this.fx.decals.mesh.geometry.attributes.color.needsUpdate = true;
     for (const t of this.world.trees) { if (t.fallen) { t.fallen = false; t.fall = 0; this.world.setTreeMatrix(t); } }
+    this.world.breakables?.reset();
   }
 
   // ---------------------------------------------------------------- flow
@@ -1703,6 +1704,7 @@ class Game {
    * in multiplayer the authoritative game would run this same check; shots are settled by the shell physics.
    */
   canLock(shooter, T) {
+    if (shooter.spec.arty) return false;                                                // artillery has no auto-aim
     if (!T || !T.alive || T.team === shooter.team || !this.vehicles.includes(T)) return false;
     if (!(T.spottedBy[shooter.team] > this.time)) return false;
     const lim = MAP / 2;

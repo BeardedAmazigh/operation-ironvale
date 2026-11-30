@@ -771,7 +771,10 @@ export class Vehicle {
     this.gun.rotation.z = this.gunPitch;
 
     // --- dispersion: blooms with movement/turret rotation, shrinks while holding still
-    const target = s.disp * (1 + (s.bloom || 1) * (0.11 * Math.abs(this.speed) + 1.1 * Math.abs(this.turretRate) + 0.6 * Math.abs(this.yawRate)));
+    // plus a moving-fire penalty that grows with the gun (s.moveDisp, from its damage): small guns stay usable on the
+    // move, big ones scatter; zero when the hull is still, so standing accuracy is unchanged
+    const moving = Math.min(1.1, Math.abs(this.speed) / 11) + Math.min(0.6, Math.abs(this.yawRate) * 0.8);
+    const target = s.disp * (1 + (s.bloom || 1) * (0.11 * Math.abs(this.speed) + 1.1 * Math.abs(this.turretRate) + 0.6 * Math.abs(this.yawRate))) + (s.moveDisp || 0) * moving;
     if (target > this.dispersion) this.dispersion += (target - this.dispersion) * Math.min(1, dt * 10);
     else this.dispersion += (target - this.dispersion) * (1 - Math.exp((-dt * 2.3) / s.aimTime));
     this.spare = 0;
@@ -837,6 +840,7 @@ export class Vehicle {
 
   collide() {
     const d = this.spec.dims, hl = d.L / 2, hw = d.W / 2, f = this.forward(), rg = this.right();
+    this.world.breakables?.crush(this);                                // fences, poles and lamps under the hull break
     // static obstacles: the hull is a rectangle, each obstacle a circle around its solid core
     for (const c of this.world.near(this.pos.x, this.pos.z)) {
       if (c.h !== undefined && c.h <= this.climb) continue;           // low enough to drive over

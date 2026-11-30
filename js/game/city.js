@@ -421,7 +421,7 @@ function buildRuins(world, rng, CM, P) {
 }
 
 function addLamps(world, rng, CM) {
-  const C = world.city, B = new Batch();
+  const C = world.city, BR = world.breakables;
   const pole = new THREE.CylinderGeometry(0.07, 0.1, 5, 6), arm = new THREE.BoxGeometry(0.9, 0.07, 0.07), head = new THREE.CylinderGeometry(0.12, 0.28, 0.35, 6), bulb = new THREE.SphereGeometry(0.13, 6, 4);
   for (const L of C.LINES) for (let t = -C.EXTENT + 10; t < C.EXTENT; t += 32) for (const side of [-1, 1]) {
     for (const vertical of [true, false]) {
@@ -429,14 +429,13 @@ function addLamps(world, rng, CM) {
       const x = vertical ? L + side * off : t, z = vertical ? t : L + side * off;
       if (C.inBuilding(x, z, 1) || Math.hypot(x - world.capPos.x, z - world.capPos.y) < 50 || C.streetDist(x, z) > 14) continue;
       const y = world.heightAt(x, z), yaw = vertical ? (side > 0 ? Math.PI : 0) : (side > 0 ? Math.PI / 2 : -Math.PI / 2);
-      const m = M4(x, y, z, yaw);
-      B.add(pole, CM.iron, m.clone().multiply(M4(0, 2.5, 0)));
-      B.add(arm, CM.iron, m.clone().multiply(M4(0.45, 4.95, 0)));
-      B.add(head, CM.iron, m.clone().multiply(M4(0.85, 4.85, 0)));
-      B.add(bulb, CM.lamp, m.clone().multiply(M4(0.85, 4.62, 0)));
+      const m = M4(x, y, z, yaw), it = BR.item({ x, z, y, r: 0.15, tall: 5, color: '#4a4b4d', chips: 7 });
+      BR.part(it, pole, CM.iron, m.clone().multiply(M4(0, 2.5, 0)));
+      BR.part(it, arm, CM.iron, m.clone().multiply(M4(0.45, 4.95, 0)));
+      BR.part(it, head, CM.iron, m.clone().multiply(M4(0.85, 4.85, 0)));
+      BR.part(it, bulb, CM.lamp, m.clone().multiply(M4(0.85, 4.62, 0)));
     }
   }
-  B.build(world.scene, null);
 }
 
 function addCars(world, rng, CM) {

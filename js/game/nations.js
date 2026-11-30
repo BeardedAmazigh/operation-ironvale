@@ -308,6 +308,9 @@ export const SPECS = {};
 for (const nk of NATION_KEYS) for (const ck of CLASS_KEYS) SPECS[`${nk}_${ck}`] = build(nk, ck);
 for (const nk of NATION_KEYS) SPECS[`${nk}_spg`] = artillery(nk);
 SPECS.strider = reward();
+// accuracy lost when firing on the move (m per 100 m at 40 km/h and above, added to the aiming circle): grows with the gun's
+// damage, so autocannons and small guns stay fair on the move and big guns scatter. Artillery is never fired on the move.
+for (const s of Object.values(SPECS)) s.moveDisp = s.arty ? 0 : +(0.3 + 0.0034 * (Math.min(800, s.ammo.AP.dmg) - 30)).toFixed(2);
 applyCaliber(SPECS.strider, { gunLen: 5.6 });
 applyWeapon(SPECS.strider);
 

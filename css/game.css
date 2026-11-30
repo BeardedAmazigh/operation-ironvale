@@ -523,3 +523,4 @@ html.g-playing .home-link, html.g-playing .brand-tag { display: none; }
   .g-cap { top: calc(66px + env(safe-area-inset-top)); }
   .g-lamp { top: calc(96px + env(safe-area-inset-top)); }
 }
+.g-shell.is-arty .g-lockbtn { display: none; }

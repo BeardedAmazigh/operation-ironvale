@@ -4,6 +4,7 @@ import { addRocks, treeSpecies, addGrassAndBushes, addHouse, addSandbags, addRoa
 import { THEMES } from './themes.js';
 import { cityLayout, buildCity, cityWaypoint } from './city.js';
 import { makeNightSky } from './lighting.js';
+import { Breakables } from './breakables.js';
 
 export const MAP = 900;          // metres, square
 const N = 300;                   // terrain grid cells per side (3 m)
@@ -268,6 +269,7 @@ export class World {
     };
 
     // Village: ruined houses lining the road, plus a few isolated ruins (the city builds its own blocks instead)
+    this.breakables = new Breakables(this);   // fences, poles and lamps that tanks flatten
     if (this.city) buildCity(this, rng);
     const along = this.city ? [] : [[0.12, 1], [0.15, -1], [0.18, 1], [0.21, -1], [0.38, 1], [0.41, -1], [0.44, 1], [0.6, -1], [0.63, 1], [0.66, -1], [0.82, 1], [0.85, -1], [0.88, 1]];
     for (const [f, side] of along) {
@@ -327,6 +329,7 @@ export class World {
     // Defensive positions at the flag
     for (let k = 0; k < 4; k++) addSandbags(this, CAP.x, CAP.y, CAP_R - 5, k * Math.PI / 2 + 0.6);
     if (!this.city) addRoadside(this, this.road);
+    this.breakables.build(this.scene, propMaterials(this.theme).wire);
     this.bushes = addGrassAndBushes(this, quality, (x, z) => this.roadDist(x, z) < 4.5 || nearHouse(x, z, 0.5) || Math.hypot(x - CAP.x, z - CAP.y) < 3 || (this.city?.inCity(x, z) && !this.city.green(x, z)), okSpot);
     // spatial hash for camouflage queries
     this.bushGrid = new Map();
@@ -466,6 +469,7 @@ export class World {
       p.needsUpdate = true;
     }
     for (const c of this.clouds) { c.position.x += dt * 2.5; if (c.position.x > 1300) c.position.x = -1300; }
+    this.breakables?.update(dt);
     for (const t of this.trees) if (t.fallen && t.fall < 1) { t.fall = Math.min(1, t.fall + dt * (0.6 + t.fall * 2.2)); this.setTreeMatrix(t); }
   }
 

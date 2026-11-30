@@ -546,10 +546,10 @@ export function addSandbags(world, cx, cz, radius, angle) {
   B.build(world.scene, { blockers: world.blockers });
 }
 export function addRoadside(world, pts) {
-  const M = propMaterials(world.theme), B = new Batch(), rng = world.rng;
+  const M = propMaterials(world.theme), rng = world.rng, BR = world.breakables;
   const post = new THREE.BoxGeometry(0.14, 1.3, 0.14), rail = new THREE.BoxGeometry(2.6, 0.1, 0.06);
   const pole = new THREE.CylinderGeometry(0.11, 0.15, 7.5, 7), bar = new THREE.BoxGeometry(0.12, 0.12, 1.8);
-  const tops = [];
+  const poles = [];
   let fenceOn = false, dist = 0, lastPole = -999;
   for (let i = 1; i < pts.length; i++) {
     const [ax, az] = pts[i - 1], [bx, bz] = pts[i], len = Math.hypot(bx - ax, bz - az);
@@ -561,34 +561,43 @@ export function addRoadside(world, pts) {
       if (fenceOn) for (const side of [-1, 1]) {
         const fx = px + nx * 6.5 * side, fz = pz + nz * 6.5 * side, fy = world.heightAt(fx, fz);
         if (world.groundAt(fx, fz) === 2) continue;
-        B.add(post, M.wood, M4(fx, fy + 0.55, fz, yaw + (rng() - 0.5) * 0.2, (rng() - 0.5) * 0.15), 1, false);
-        if (rng() < 0.85) for (const h of [0.45, 0.95]) B.add(rail, M.wood, M4(fx + dx * 1.3, fy + h, fz + dz * 1.3, yaw, 0, (rng() - 0.5) * 0.12), 1, false);
+        // one section: a post and the two rails running to the next post
+        const it = BR.item({ seg: [fx, fz, fx + dx * 2.6, fz + dz * 2.6], y: fy, color: '#8a6a4c', chips: 6 });
+        BR.part(it, post, M.wood, M4(fx, fy + 0.55, fz, yaw + (rng() - 0.5) * 0.2, (rng() - 0.5) * 0.15));
+        if (rng() < 0.85) for (const h of [0.45, 0.95]) BR.part(it, rail, M.wood, M4(fx + dx * 1.3, fy + h, fz + dz * 1.3, yaw, 0, (rng() - 0.5) * 0.12));
       }
       if (dist - lastPole >= 32) {
         lastPole = dist;
         const qx = px - nx * 8.5, qz = pz - nz * 8.5, qy = world.heightAt(qx, qz);
         if (world.groundAt(qx, qz) === 2) continue;
-        B.add(pole, M.wood, M4(qx, qy + 3.6, qz, 0, (rng() - 0.5) * 0.08, (rng() - 0.5) * 0.08), 1, false);
-        B.add(bar, M.wood, M4(qx, qy + 6.9, qz, yaw), 1, false);
-        tops.push(new THREE.Vector3(qx, qy + 6.95, qz));
+        const it = BR.item({ x: qx, z: qz, y: qy, r: 0.2, tall: 7, color: '#8a6a4c', chips: 9, wires: [] });
+        BR.part(it, pole, M.wood, M4(qx, qy + 3.6, qz, 0, (rng() - 0.5) * 0.08, (rng() - 0.5) * 0.08));
+        BR.part(it, bar, M.wood, M4(qx, qy + 6.9, qz, yaw));
+        it.top = new THREE.Vector3(qx, qy + 6.95, qz);
+        poles.push(it);
       }
     }
   }
-  B.build(world.scene, { shadow: true });
-  // sagging wires between poles
-  const wire = [];
-  for (let i = 1; i < tops.length; i++) for (const off of [-0.7, 0.7]) {
-    const a = tops[i - 1].clone(), b = tops[i].clone();
-    const n = new THREE.Vector3(-(b.z - a.z), 0, b.x - a.x).normalize().multiplyScalar(off);
-    a.add(n); b.add(n);
-    for (let k = 0; k < 8; k++) {
-      const t0 = k / 8, t1 = (k + 1) / 8;
-      const p0 = a.clone().lerp(b, t0), p1 = a.clone().lerp(b, t1);
-      p0.y -= Math.sin(t0 * Math.PI) * 0.8; p1.y -= Math.sin(t1 * Math.PI) * 0.8;
-      wire.push(p0, p1);
+  // sagging wires between poles: a span drops when either of its poles breaks
+  for (let i = 1; i < poles.length; i++) {
+    const A = poles[i - 1], Bp = poles[i];
+    if (A.top.distanceTo(Bp.top) > 60) continue;
+    const wire = [];
+    for (const off of [-0.7, 0.7]) {
+      const a = A.top.clone(), b = Bp.top.clone();
+      const n = new THREE.Vector3(-(b.z - a.z), 0, b.x - a.x).normalize().multiplyScalar(off);
+      a.add(n); b.add(n);
+      for (let k = 0; k < 8; k++) {
+        const t0 = k / 8, t1 = (k + 1) / 8;
+        const p0 = a.clone().lerp(b, t0), p1 = a.clone().lerp(b, t1);
+        p0.y -= Math.sin(t0 * Math.PI) * 0.8; p1.y -= Math.sin(t1 * Math.PI) * 0.8;
+        wire.push(p0, p1);
+      }
     }
+    BR.wire(A, Bp, wire);
+    const span = BR.wireSpans[BR.wireSpans.length - 1];
+    A.wires.push(span); Bp.wires.push(span);
   }
-  world.scene.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(wire), M.wire));
 }
 
 export function addClouds(scene, rng, C = { count: 34, opacity: 0.3, color: 0xffffff }) {
