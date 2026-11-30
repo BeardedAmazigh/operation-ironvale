@@ -307,23 +307,49 @@ function buildModel(spec, team) {
   const poly = TURRETS[d.turret].map(([x, z]) => [x * d.tl, z * d.tw]);
   const tShape = new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, -z)));
   const front = Math.max(...poly.map((p) => p[0])), back = Math.min(...poly.map((p) => p[0]));
-  if (d.turret === 'dome') {
-    // faceted low dome: a lathe profile squashed to the turret's footprint
-    const prof = [[0, 0], [0.5, 0], [0.5, 0.18], [0.47, 0.42], [0.4, 0.66], [0.29, 0.86], [0.15, 0.98], [0, 1]].map(([r, y]) => new THREE.Vector2(r * 2, y * d.th));
-    const dg = new THREE.LatheGeometry(prof, 12);
-    const p = dg.attributes.position;
-    for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setXYZ(i, x * (x > 0 ? 0.5 : 0.46) * d.tl, p.getY(i), z * 0.48 * d.tw); }
-    add(dg, paint, housing, null, smooth);
-    add(cylY(d.tl * 0.47, d.tl * 0.49, 0.07, 12).scale(1, 1, d.tw / d.tl), N.shade, housing, [0, 0.03, 0], smooth); // turret ring
+  // distance from the turret centre to its outline in direction a (ray vs. footprint polygon)
+  const polyR = (a) => {
+    const dx = Math.cos(a), dz = Math.sin(a);
+    let best = Infinity;
+    for (let i = 0; i < poly.length; i++) {
+      const [x1, z1] = poly[i], [x2, z2] = poly[(i + 1) % poly.length], ex = x2 - x1, ez = z2 - z1;
+      const den = dx * ez - dz * ex;
+      if (Math.abs(den) < 1e-9) continue;
+      const t = (x1 * ez - z1 * ex) / den, u = (x1 * dz - z1 * dx) / den;
+      if (t > 0 && u >= -1e-6 && u <= 1 + 1e-6) best = Math.min(best, t);
+    }
+    return best === Infinity ? Math.min(d.tl, d.tw) / 2 : best;
+  };
+  // rounded turrets: profile of (relative radius, relative height) from the rim to the top centre
+  const PROFILES = {
+    dome: [[1, 0], [1, 0.18], [0.94, 0.42], [0.8, 0.66], [0.58, 0.86], [0.3, 0.98], [0, 1]],
+    cast: [[1, 0], [1, 0.32], [0.96, 0.6], [0.86, 0.84], [0.64, 0.97], [0.32, 1], [0, 1]],
+    round: [[1, 0], [1, 0.32], [0.96, 0.6], [0.86, 0.84], [0.64, 0.97], [0.32, 1], [0, 1]],
+  };
+  const PROF = PROFILES[d.turret];
+  if (PROF) {
+    const prof = PROF.slice().reverse().map(([r, h]) => new THREE.Vector2(r, h * d.th)).reverse();
+    const lg = new THREE.LatheGeometry(prof.map((v) => new THREE.Vector2(Math.max(v.x, 1e-4), v.y)), d.turret === 'dome' ? 12 : 20);
+    const p = lg.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), z = p.getZ(i), rn = Math.hypot(x, z), a = Math.atan2(z, x), R0 = polyR(a);
+      p.setXYZ(i, Math.cos(a) * rn * R0, p.getY(i), Math.sin(a) * rn * R0);
+    }
+    add(lg, paint, housing, null, smooth);
+    // turret ring following the footprint
+    const ring = new THREE.LatheGeometry([new THREE.Vector2(1.03, 0), new THREE.Vector2(1.03, 0.07)], d.turret === 'dome' ? 12 : 20), rp = ring.attributes.position;
+    for (let i = 0; i < rp.count; i++) { const x = rp.getX(i), z = rp.getZ(i), rn = Math.hypot(x, z), a = Math.atan2(z, x), R0 = polyR(a); rp.setXYZ(i, Math.cos(a) * rn * R0, rp.getY(i), Math.sin(a) * rn * R0); }
+    add(ring, N.shade, housing, [0, -0.005, 0], smooth);
   } else {
-    const round = ['round', 'cast'].includes(d.turret);
-    const tGeo = new THREE.ExtrudeGeometry(tShape, { depth: d.th - (round ? 0.24 : 0.08), bevelEnabled: true, bevelThickness: round ? 0.12 : 0.04, bevelSize: round ? 0.1 : 0.04, bevelSegments: round ? 2 : 1, curveSegments: 6 });
-    tGeo.rotateX(-Math.PI / 2); tGeo.translate(0, round ? 0.12 : 0.04, 0);
-    add(tGeo, paint, housing, null, round ? { lines: false, strokes: false } : {});
+    const tGeo = new THREE.ExtrudeGeometry(tShape, { depth: d.th - 0.08, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 1, curveSegments: 6 });
+    tGeo.rotateX(-Math.PI / 2); tGeo.translate(0, 0.04, 0);
+    add(tGeo, paint, housing);
     add(cylY(Math.min(d.tl, d.tw) * 0.44, Math.min(d.tl, d.tw) * 0.46, 0.07, 12), N.shade, housing, [0, 0.03, 0], smooth);
   }
   // team stripe around the turret ring (readable from every side)
-  add(cylY(Math.min(d.tl, d.tw) * 0.465 * (d.turret === 'dome' ? 1.02 : 1), Math.min(d.tl, d.tw) * 0.475, 0.05, 14).scale(d.turret === 'dome' ? 1 : 1, 1, d.turret === 'dome' ? d.tw / d.tl : 1), markMat, housing, [0, 0.1, 0], smooth);
+  { const st = new THREE.LatheGeometry([new THREE.Vector2(1.015, 0), new THREE.Vector2(1.015, 0.06)], 20), sp = st.attributes.position;
+    for (let i = 0; i < sp.count; i++) { const x = sp.getX(i), z = sp.getZ(i), rn = Math.hypot(x, z), a = Math.atan2(z, x), R0 = polyR(a); sp.setXYZ(i, Math.cos(a) * rn * R0, sp.getY(i), Math.sin(a) * rn * R0); }
+    add(st, markMat, housing, [0, 0.1, 0], smooth); }
   const cx = poly.reduce((a, p) => a + p[0], 0) / poly.length;
   poly.forEach((a, i) => {
     const b = poly[(i + 1) % poly.length];
@@ -347,10 +373,8 @@ function buildModel(spec, team) {
   proxy(new THREE.BoxGeometry(0.46, d.th * 0.66, d.tw * 0.28), 'mantlet', turret).position.set(tf - 0.03, d.th * 0.45, 0);
   // commander's cupola with an open hatch and vision blocks; loader's hatch; periscopes
   // roof height of the turret at (x, z): parts sit ON the surface (the dome curves down toward its edge)
-  const DOME = [[1, 0], [1, 0.18], [0.94, 0.42], [0.8, 0.66], [0.58, 0.86], [0.3, 0.98], [0, 1]];
-  const domeRn = (x, z) => Math.hypot(x / ((x > 0 ? 0.5 : 0.46) * d.tl), z / (0.48 * d.tw));
-  const domeH = (rn) => { if (rn >= 1) return 0; for (let i = DOME.length - 1; i > 0; i--) { const [r0, h0] = DOME[i], [r1, h1] = DOME[i - 1]; if (rn <= r1) return d.th * (h0 + ((rn - r0) / (r1 - r0)) * (h1 - h0)); } return d.th; };
-  const roofY = (x, z) => (d.turret === 'dome' ? domeH(domeRn(x, z)) : d.th);
+  const profH = (rn) => { if (rn >= 1) return 0; for (let i = PROF.length - 1; i > 0; i--) { const [r0, h0] = PROF[i], [r1, h1] = PROF[i - 1]; if (rn <= r1) return d.th * (h0 + ((rn - r0) / (r1 - r0)) * (h1 - h0)); } return d.th; };
+  const roofY = (x, z) => (PROF ? profH(Math.hypot(x, z) / polyR(Math.atan2(z, x))) : d.th);
   /** Base height for a part of radius r at (x, z): the lowest roof point under its footprint, so no edge floats. */
   const seat = (x, z, r) => Math.min(...[[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].map(([dx, dz]) => roofY(x + dx, z + dz))) - 0.015;
   // commander's cupola: drum standing on the roof, vision blocks, open hatch on a hinge
@@ -374,9 +398,10 @@ function buildModel(spec, team) {
   if (!casemate) {
     const railY = d.th * 0.5, pts = [], wall = [];
     const wallAt = (a) => {                                          // turret surface point at height railY in direction a
-      let lo = 0, hi = 1.6;
-      for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2, x = Math.cos(a) * m * (Math.cos(a) > 0 ? front : -back), z = Math.sin(a) * m * d.tw * 0.5; (d.turret === 'dome' ? roofY(x, z) >= railY : m <= 1) ? (lo = m) : (hi = m); }
-      return new THREE.Vector3(Math.cos(a) * lo * (Math.cos(a) > 0 ? front : -back), railY, Math.sin(a) * lo * d.tw * 0.5);
+      let lo = 0, hi = 1.05;
+      if (PROF) for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; profH(m) >= railY ? (lo = m) : (hi = m); } else lo = 1;
+      const r = lo * polyR(a);
+      return new THREE.Vector3(Math.cos(a) * r, railY, Math.sin(a) * r);
     };
     for (let k = 0; k <= 8; k++) {
       const a = Math.PI * 0.34 + (k / 8) * Math.PI * 1.32, w = wallAt(a), out = new THREE.Vector3(w.x, 0, w.z).normalize().multiplyScalar(0.1);
@@ -392,10 +417,10 @@ function buildModel(spec, team) {
     }
   }
   // rear stowage basket (box-type turrets) or smoke dischargers
-  if (!['round', 'dome', 'cast'].includes(d.turret) && !casemate) for (const sg of [-1, 1]) for (let k = 0; k < 3; k++) {
-    const tube = add(cylY(0.06, 0.06, 0.24, 8), M.dark, housing, [front - d.tl * 0.38 - k * 0.13, d.th * 0.75, sg * (d.tw * 0.5 + 0.06)], smooth);
-    tube.rotation.set(sg * 0.7, 0, -0.45);
-    if (k === 1) add(chamferBox(0.46, 0.08, 0.12, 0.02), M.dark, housing, [front - d.tl * 0.38 - 0.13, d.th * 0.68, sg * (d.tw * 0.5 + 0.02)]);
+  if (!PROF && !casemate) for (const sg of [-1, 1]) {
+    const rx = front - d.tl * 0.3, rz = sg * (polyR(sg * Math.PI / 2) + 0.07);
+    add(chamferBox(0.5, 0.16, 0.16, 0.03), N.shade, housing, [rx, d.th * 0.72, rz]);
+    for (let k = 0; k < 3; k++) { const tube = add(cylY(0.055, 0.055, 0.2, 8), M.dark, housing, [rx - 0.15 + k * 0.15, d.th * 0.72 + 0.14, rz + sg * 0.02], smooth); tube.rotation.set(sg * 0.35, 0, -0.35); }
   }
   if (d.turret !== 'dome' && d.turret !== 'round') {
     const bx = back - 0.3, bw = d.tw * 0.8;
