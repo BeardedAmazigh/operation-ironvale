@@ -848,6 +848,17 @@ export class Vehicle {
     this.magAmmo = this.ammo;
     this.magLeft = this.ammo === 'SP' ? Math.min(this.weapon.mag, this.spLeft) : this.weapon.mag;
   }
+  /**
+   * Manual reload (magazine weapons): refill a part-used magazine now. Rounds still loaded are kept, so it
+   * takes the missing share of the magazine reload (at least 30% of it). Returns false when there is nothing to do.
+   */
+  topUp() {
+    const W = this.weapon;
+    if (!this.alive || !this.magazine || this.magReloading || this.magLeft >= W.mag) return false;
+    this.magReloading = true;
+    this.reloadLeft = this.reloadTotal = W.reload * Math.max(0.3, (W.mag - this.magLeft) / W.mag);
+    return true;
+  }
   /** Start a full magazine reload now (magazine empty, or unloaded to change round type). */
   startMagReload() {
     this.magLeft = 0;

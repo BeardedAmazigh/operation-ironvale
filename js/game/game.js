@@ -147,6 +147,8 @@ class AI {
     const aimOk = T && (auto ? (v.aimError ?? 1) < 0.045 && v.dispersion < v.spec.disp * 3.2 && dist < 300 && (T.spec.armor.side < v.spec.ammo.SP.pen * 1.1 || dist < 110)
       : (v.aimError ?? 1) < 0.025 && v.dispersion < v.spec.disp * 2.4);
     if (T && this.los && v.reloadLeft === 0 && aimOk && g.time > this.firstShot && g.clearShot(v, T)) { this.chooseAmmo(T); g.fire(v); }
+    // no enemy in sight and a part-used magazine: refill it before the next fight
+    if (v.magazine && !this.los && v.magLeft <= v.weapon.mag * 0.5) v.topUp();
 
     // Movement
     this.strafeT -= dt;
@@ -516,7 +518,7 @@ class Game {
         <div class="g-board" hidden></div>
         <canvas class="g-minimap" width="180" height="180"></canvas>
         <div class="g-tankview"><canvas width="150" height="150"></canvas><div class="g-kit"></div></div>
-        <div class="g-xhair"><svg viewBox="-60 -60 120 120"><circle class="g-disp" r="20"/><circle class="g-reload" r="26" transform="rotate(-90)"/><path class="g-tick" d="M-6 0H-2M2 0H6M0 -6V-2M0 2V6"/></svg><span class="g-xinfo"></span></div>
+        <div class="g-xhair"><svg viewBox="-60 -60 120 120"><circle class="g-disp" r="20"/><circle class="g-reload" r="26" transform="rotate(-90)"/><path class="g-tick" d="M-6 0H-2M2 0H6M0 -6V-2M0 2V6"/></svg><span class="g-xinfo"></span><span class="g-xtime"></span><span class="g-xmag"></span></div>
         <div class="g-dot"></div>
         <div class="g-msgs"></div>
         <div class="g-bars"></div>
@@ -537,6 +539,7 @@ class Game {
           <button class="g-fire" type="button">FIRE</button>
           <button class="g-scopebtn" type="button">SCOPE</button>
           <button class="g-repairbtn" type="button">REPAIR</button>
+          <button class="g-reloadbtn" type="button" hidden>RELOAD</button>
         </div>
       </div>
       <div class="g-menu" hidden></div>`;
@@ -545,7 +548,7 @@ class Game {
     this.ui = {
       countA: $('.g-count.ally'), countE: $('.g-count.foe'), timer: $('.g-timer'), capA: $('.g-capbar .a'), capE: $('.g-capbar .e'), capTxt: $('.g-captxt'),
       rosterA: $('.g-roster.ally'), rosterE: $('.g-roster.foe'), spec: $('.g-spec'), dlog: $('.g-dlog'), board: $('.g-board'), lamp: $('.g-lamp'), camo: $('.g-camo'), tankview: $('.g-tankview canvas'), kit: $('.g-kit'), mini: $('.g-minimap'), xhair: $('.g-xhair'), disp: $('.g-disp'), reload: $('.g-reload'),
-      xinfo: $('.g-xinfo'), msgs: $('.g-msgs'), bars: $('.g-bars'), dmgdir: $('.g-dmgdir'), flash: $('.g-flash'), scope: $('.g-scope'), zoom: $('.g-zoom'),
+      xinfo: $('.g-xinfo'), xtime: $('.g-xtime'), xmag: $('.g-xmag'), msgs: $('.g-msgs'), bars: $('.g-bars'), dmgdir: $('.g-dmgdir'), flash: $('.g-flash'), scope: $('.g-scope'), zoom: $('.g-zoom'),
       hp: $('.g-hp i'), hpTxt: $('.g-hp b'), speed: $('.g-speed b'), ammo: [...shell.querySelectorAll('.g-ammo button')], rl: $('.g-rl span'), mag: $('.g-mag'), pips: $('.g-pips'), acbar: $('.g-acbar i'), magTxt: $('.g-mag small'),
       menu: $('.g-menu'), banner: $('.g-banner'), stick: $('.g-stick'), knob: $('.g-stick i'),
     };
@@ -615,7 +618,7 @@ class Game {
   keysHint() {
     if (this.touch) return 'Left stick drives · drag right side to aim · on-screen fire and ammo buttons';
     const c = this.controls;
-    return `${c.moveKeys()} drive · Mouse aim · Click fire · ${c.primary('ap')} AP / ${c.primary('he')} HE / ${c.primary('sp')} special · ${c.primary('sniper')} or wheel: sniper · Esc pause`;
+    return `${c.moveKeys()} drive · Mouse aim · Click fire · ${c.primary('ap')} AP / ${c.primary('he')} HE / ${c.primary('sp')} special · ${c.primary('repair')} repair · ${c.primary('reload')} reload magazine · ${c.primary('sniper')} or wheel: sniper · Esc pause`;
   }
   refreshLabels() {
     const k = this.welcome?.querySelector('.g-keys');
@@ -828,7 +831,7 @@ class Game {
       ? '<p>Left stick: drive and turn · Drag on the right: aim the turret · FIRE: shoot · AP/HE: switch ammo · SCOPE: sniper view</p>'
       : `<table><tr><td>${this.controls.primary('forward')} / ${this.controls.primary('back')}</td><td>Forward / reverse</td></tr><tr><td>${this.controls.primary('left')} / ${this.controls.primary('right')}</td><td>Turn (on the spot when stopped)</td></tr>
         <tr><td>Mouse</td><td>Aim turret and gun</td></tr><tr><td>Left click</td><td>Fire</td></tr><tr><td>${this.controls.primary('ap')} / ${this.controls.primary('he')}</td><td>Armour piercing / high explosive</td></tr>
-        <tr><td>${this.controls.primary('sniper')} · wheel</td><td>Sniper view · zoom</td></tr><tr><td>${this.controls.primary('repair')}</td><td>Repair kit (fixes a broken track, 30 s cooldown)</td></tr><tr><td>Click (when destroyed)</td><td>Watch the next ally</td></tr><tr><td>${this.controls.primary('board')} (hold)</td><td>Scoreboard</td></tr><tr><td>${this.controls.primary('mute')}</td><td>Mute</td></tr><tr><td>Esc · ${this.controls.primary('pause')}</td><td>Pause</td></tr></table>
+        <tr><td>${this.controls.primary('sniper')} · wheel</td><td>Sniper view · zoom</td></tr><tr><td>${this.controls.primary('reload')}</td><td>Reload the magazine early (autoloaders, autocannon)</td></tr><tr><td>${this.controls.primary('repair')}</td><td>Repair kit (fixes a broken track, 30 s cooldown)</td></tr><tr><td>Click (when destroyed)</td><td>Watch the next ally</td></tr><tr><td>${this.controls.primary('board')} (hold)</td><td>Scoreboard</td></tr><tr><td>${this.controls.primary('mute')}</td><td>Mute</td></tr><tr><td>Esc · ${this.controls.primary('pause')}</td><td>Pause</td></tr></table>
         <p>Tank destroyers have a fixed casemate: the gun only swings ±12°, so turn the hull to aim. They hit hardest, aim best and hide best, but reload slowly and have weak sides. A hit on a tank's front or rear wheel knocks its track off and immobilises it until repaired (automatically after 15 s, or instantly with the repair kit).</p>
         <p>Spotting: you see enemies inside your view range minus their camouflage, if nothing blocks the line of sight; allies share what they spot. Scouts see furthest and hide best, heavies the least. Standing in a bush (+28%) or beside a tree you knocked down (+18%) boosts camo; moving lowers it for heavier tanks; firing cuts it sharply for 4 s. The SPOTTED! lamp means the enemy can see you.</p>
         <p>Win by destroying all 7 enemies or by holding the flag circle until the capture bar fills (more tanks inside = faster, up to 3; enemies inside freeze it; damaging a capturer knocks it back). AP penetrates armour; angled plates are effectively thicker and steep hits ricochet. Lower plates, sides and rear are weaker. HE barely penetrates but its blast damages tanks behind cover. The reticle turns green where your shell should penetrate.</p>`;
@@ -941,6 +944,7 @@ class Game {
       if (acts.includes('pause')) this.pause();
       if (acts.includes('board')) this.showBoard(true);
       if (acts.includes('repair')) this.playerRepair();
+      if (acts.includes('reload')) this.playerReload();
     }, true);
     on(window, 'keyup', (e) => { this.controls.release(e); if (this.controls.actionsFor(e).includes('board')) this.showBoard(false); });
     on(window, 'blur', () => this.controls.clear());
@@ -1000,6 +1004,7 @@ class Game {
       const fb = this.shell.querySelector('.g-fire');
       on(fb, 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); fb.setPointerCapture?.(e.pointerId); this.trigger = true; this.playerFire(); });
       for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) on(fb, ev, () => { this.trigger = false; });
+      on(this.shell.querySelector('.g-reloadbtn'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.playerReload(); });
       on(this.shell.querySelector('.g-repairbtn'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.playerRepair(); });
       on(this.shell.querySelector('.g-scopebtn'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (!this.sniper) this.setSniper(true); else if (this.zoom < ZOOMS.length - 1) this.setZoom(this.zoom + 1); else this.setSniper(false); });
     }
@@ -1011,6 +1016,13 @@ class Game {
     if (l > 1) { x /= l; y /= l; }
     this.stick.x = x; this.stick.y = y;
     this.ui.knob.style.transform = `translate(${x * 34}px, ${y * 34}px)`;
+  }
+  /** R: refill the magazine early (autoloaders and autocannon; a single-shot gun always reloads by itself). */
+  playerReload() {
+    const p = this.player;
+    if (this.state !== 'playing' || !p.alive || !p.magazine) return;
+    if (p.topUp()) { this.msg(`RELOADING MAGAZINE · ${p.reloadLeft.toFixed(1)} s`, 'saved'); this.audio.click(); }
+    else if (!p.magReloading) this.msg('MAGAZINE FULL', 'nopen');
   }
   playerRepair() {
     const p = this.player;
@@ -1451,10 +1463,10 @@ class Game {
   /** Magazine HUD: shell pips (autoloader) or a round counter and bar (autocannon), with reload progress. */
   updateMagHud(p) {
     const W = p.weapon, ui = this.ui;
-    if (ui.mag.dataset.k !== p.key) { ui.mag.dataset.k = p.key; ui.mag.hidden = !p.magazine; ui.mag.dataset.t = W.type; ui.pips.innerHTML = W.type === 'autoloader' ? '<i></i>'.repeat(W.mag) : ''; }
+    if (ui.mag.dataset.k !== p.key) { ui.mag.dataset.k = p.key; ui.mag.hidden = !p.magazine; this.shell.querySelector('.g-reloadbtn').hidden = !p.magazine; ui.mag.dataset.t = W.type; ui.pips.innerHTML = W.type === 'autoloader' ? '<i></i>'.repeat(W.mag) : ''; }
     ui.mag.classList.toggle('refill', p.magReloading);
     if (!p.magazine) return;
-    const refill = p.magReloading ? 1 - p.reloadLeft / W.reload : 0, lbl = p.spec.ammo[p.magReloading ? p.ammo : p.magAmmo].label;
+    const refill = p.magReloading ? 1 - p.reloadLeft / (p.reloadTotal || W.reload) : 0, lbl = p.spec.ammo[p.magReloading ? p.ammo : p.magAmmo].label;
     if (W.type === 'autoloader') {
       // full pips = shells loaded; while the magazine refills, all pips fill together with the reload
       [...ui.pips.children].forEach((el, i) => { el.style.setProperty('--f', p.magReloading ? refill : i < p.magLeft ? 1 : 0); el.classList.toggle('next', !p.magReloading && i === p.magLeft - 1 && p.reloadLeft > 0); });
@@ -1482,8 +1494,24 @@ class Game {
     this.ui.disp.setAttribute('r', R.toFixed(1));
     this.ui.reload.setAttribute('r', (R + 6).toFixed(1));
     const circ = 2 * Math.PI * (R + 6);
-    const rp = 1 - p.reloadLeft / (p.reloadTotal || p.spec.reload);
+    // reload ring and timer: cannons and autoloaders count down to the next shot; the autocannon only shows
+    // its magazine reload (the gaps between rounds are too short to be worth a timer)
+    const between = p.weapon.type === 'autocannon' && !p.magReloading;
+    const rp = between ? 1 : 1 - p.reloadLeft / (p.reloadTotal || p.spec.reload);
     this.ui.reload.style.strokeDasharray = `${circ * rp} ${circ}`;
+    const tLeft = between ? 0 : p.reloadLeft;
+    this.ui.xtime.textContent = tLeft > 0 ? tLeft.toFixed(1) : '';
+    this.ui.xtime.classList.toggle('mag', p.magReloading);
+    this.ui.xtime.style.transform = `translate(${-(R + 12)}px, -14px) translateX(-100%)`;
+    if (p.magazine) {
+      const W = p.weapon, k = `${p.magLeft}|${p.magReloading}`;
+      if (this.ui.xmag.dataset.k !== k) {
+        this.ui.xmag.dataset.k = k;
+        this.ui.xmag.innerHTML = W.type === 'autoloader' ? `<em>${'<i></i>'.repeat(W.mag - p.magLeft)}${'<i class="on"></i>'.repeat(p.magLeft)}</em><b>${p.magLeft}</b>/${W.mag}` : `<b>${p.magLeft}</b>/${W.mag}`;
+        this.ui.xmag.classList.toggle('low', p.magLeft <= Math.max(1, W.mag * 0.2));
+      }
+      this.ui.xmag.style.transform = `translate(${-(R + 12)}px, 9px) translateX(-100%)`;   // under the timer, left of the ring
+    } else if (this.ui.xmag.dataset.k) { this.ui.xmag.dataset.k = ''; this.ui.xmag.textContent = ''; }
     this.ui.xhair.dataset.state = m.state;
     this.ui.xinfo.textContent = m.info && m.state !== 'he' ? `${Math.round(m.info.eff)} mm` : '';
     const ready = p.reloadLeft === 0;

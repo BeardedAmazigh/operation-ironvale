@@ -15,16 +15,17 @@ export const ACTIONS = [
   ['mute', 'Mute sound'],
   ['pause', 'Pause'],
   ['board', 'Scoreboard (hold)'],
+  ['reload', 'Reload magazine (autoloaders, autocannon)'],
   ['repair', 'Use repair kit'],
 ];
 const DEFAULTS = {
   forward: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
-  ap: ['Digit1', 'Numpad1'], he: ['Digit2', 'Numpad2'], sp: ['Digit3', 'Numpad3'], sniper: ['ShiftLeft', 'ShiftRight'], mute: ['KeyM'], pause: ['KeyP', 'Escape'], board: ['Tab'], repair: ['KeyR'],
+  ap: ['Digit1', 'Numpad1'], he: ['Digit2', 'Numpad2'], sp: ['Digit3', 'Numpad3'], sniper: ['ShiftLeft', 'ShiftRight'], mute: ['KeyM'], pause: ['KeyP', 'Escape'], board: ['Tab'], reload: ['KeyR'], repair: ['Digit4', 'Numpad4'],
 };
 // Labels for physical positions that differ from QWERTY
 const PRESETS = {
   qwerty: {},
-  azerty: { KeyQ: 'A', KeyA: 'Q', KeyW: 'Z', KeyZ: 'W', KeyM: ',', Semicolon: 'M', Digit1: '1 (&)', Digit2: '2 (é)', Digit3: '3 (")', Comma: ';' },
+  azerty: { KeyQ: 'A', KeyA: 'Q', KeyW: 'Z', KeyZ: 'W', KeyM: ',', Semicolon: 'M', Digit1: '1 (&)', Digit2: '2 (é)', Digit3: '3 (")', Digit4: "4 (')", Comma: ';' },
   qwertz: { KeyY: 'Z', KeyZ: 'Y' },
 };
 export const LAYOUT_NAMES = { qwerty: 'QWERTY', azerty: 'AZERTY', qwertz: 'QWERTZ' };
