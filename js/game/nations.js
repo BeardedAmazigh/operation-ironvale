@@ -65,7 +65,7 @@ export const CLASS_KEYS = ['light', 'medium', 'heavy', 'td'];
 // ---------------------------------------------------------------- nations
 export const NATIONS = {
   ussr: {
-    paper: { body: '#93405a', track: '#4b4446' },
+    paper: { body: '#8f5560', track: '#4d4846' },
     name: 'USSR', style: 'Brawler', color: '#d2402f',
     blurb: 'Thick sloped armour and big damage per shot. Inaccurate guns, poor gun depression, shorter view range.',
     names: { light: 'Strizh', medium: 'Volkov', heavy: 'Kolos', td: 'Molot' },
@@ -79,7 +79,7 @@ export const NATIONS = {
     camo: { pattern: 'soviet', valley: ['#4a5a30', '#3b4826', '#57673a'], desert: ['#b9a273', '#8f7a52', '#c9b386'], snow: ['#e4e8e9', '#4a5a30', '#cfd5d6'] },
   },
   usa: {
-    paper: { body: '#3d8f8b', track: '#6e604a' },
+    paper: { body: '#5f8783', track: '#6b604f' },
     name: 'USA', style: 'Hull-down', color: '#3f7bd6',
     blurb: 'Rock-solid turrets, the best gun depression and damage per minute. Weak lower hulls, tall silhouettes.',
     names: { light: 'Pathfinder', medium: 'Liberty', heavy: 'Goliath', td: 'Longbow' },
@@ -93,7 +93,7 @@ export const NATIONS = {
     camo: { pattern: 'bands', valley: ['#5b5c3a', '#2b2b23', '#6f5b3d'], desert: ['#c4a87b', '#6f5b3d', '#2b2b23'], snow: ['#e0e4e5', '#5b5c3a', '#2b2b23'] },
   },
   germany: {
-    paper: { body: '#d39a33', track: '#4e4a44' },
+    paper: { body: '#bf9a5c', track: '#514c46' },
     name: 'Germany', style: 'Sniper', color: '#c9c9c9',
     blurb: 'The most accurate guns, high penetration and fast shells, good view range. Big, boxy, slower heavies.',
     names: { light: 'Habicht', medium: 'Greif', heavy: 'Bollwerk', td: 'Speer' },
@@ -182,7 +182,7 @@ function reward() {
       SP: { dmg: 360, pen: 330, speed: 440, kind: 'apcr', label: 'APFSDS', count: 12 },
     },
     camoScheme: REWARD.camo,
-    paper: { body: '#2c2b30', track: '#1f1e22' },
+    paper: { body: '#353438', track: '#242326' },
   };
 }
 

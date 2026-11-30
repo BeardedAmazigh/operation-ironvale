@@ -169,7 +169,7 @@ function buildModel(spec, team) {
   for (const s of [-1, 1]) { const g = new THREE.ShapeGeometry(shape); g.translate(0, 0, s * hz); proxy(pikeGeo(g), 'side', body); }
 
   // ---- running gear layout
-  const tw = d.trackW, R = d.wheelR + 0.1, band = 0.11;
+  const tw = d.trackW, R = d.wheelR + 0.1, band = 0.14;
   const tx0 = -L / 2 + R + 0.05, tx1 = L / 2 - R - 0.25, span = tx1 - tx0;
   const trackTop = 2 * R, deck = trackTop + 0.02;
   const innerHalf = d.W / 2 - tw - 0.02;
@@ -179,12 +179,13 @@ function buildModel(spec, team) {
   // ---- hull: narrow lower hull between the tracks, wide upper hull over them
   add(pikeGeo(profilePrism(P, innerHalf, 0.03)), paint, body);
   const upper = clipAbove(P, deck);
-  add(pikeGeo(profilePrism(upper, hz, 0.055)), paint, body);
+  add(pikeGeo(profilePrism(upper, hz, 0.09)), paint, body);
   // raised armour panels on the roof and glacis, rivet rows along the hull sides
   const roofFrom = L / 2 - run - 0.1, roofTo = -L / 2 + 0.35 + Math.min(L * 0.3, L / 2 - 0.3) + 0.1;
   if (roofFrom - roofTo > 0.8) for (const sg of [-1, 1]) add(chamferBox(roofFrom - roofTo - 0.2, 0.03, hz * 0.62, 0.012), paint, body, [(roofFrom + roofTo) / 2, H + 0.015, sg * hz * 0.5]);
   { const gp = add(chamferBox(run * 0.42, 0.03, hz * 1.1, 0.012), paint, body, onGlacis(0.4, 0, 0.012)); gp.rotation.z = -glacisA; }
-  for (const sg of [-1, 1]) for (let k = 0; k < 12; k++) add(cylZ(0.028, 0.03, 6), N.shade, body, [-L / 2 + 0.5 + k * (L - 1.4) / 11, H - 0.17, sg * (hz + 0.012)], smooth);
+  const decalW = (H - deck) * 1.2;
+  for (const sg of [-1, 1]) for (let k = 0; k < 10; k++) { const rx = -L / 2 + 0.55 + k * (L / 2 - run - 0.2 - (-L / 2 + 0.55)) / 9; if (Math.abs(rx - L * 0.05) > decalW / 2 + 0.12) add(cylZ(0.045, 0.04, 6), N.shade, body, [rx, H - 0.08, sg * (hz + 0.016)], smooth); }
   // engine deck: raised plate with a louvred grille and filler caps
   const edL = Math.min(L * 0.3, L / 2 - 0.3), edX = -L / 2 + 0.35 + edL / 2;
   add(chamferBox(edL, 0.12, hz * 1.5, 0.03), paint, body, [edX, H + 0.06, 0]);
@@ -209,18 +210,18 @@ function buildModel(spec, team) {
   // hull sides: tow cable with eyes, nation emblem and vehicle number
   const decal = decalMaterial(spec.nation, ((spec.name.charCodeAt(0) * 7 + spec.name.length * 31) % 900) + 100);
   for (const sg of [-1, 1]) {
-    add(cylX(0.022, 0.022, L * 0.55, 5), M.steel, body, [-L * 0.05, H - 0.07, sg * (hz + 0.02)], smooth);
-    for (const ex of [-L * 0.32, L * 0.22]) add(new THREE.TorusGeometry(0.07, 0.022, 4, 8), M.steel, body, [ex, H - 0.07, sg * (hz + 0.02)], smooth);
-    const dh = (H - deck) * 0.78, dp = new THREE.PlaneGeometry(dh * 2, dh);
+    add(cylX(0.026, 0.026, L * 0.55, 5), M.steel, body, [-L * 0.05, deck + 0.07, sg * (hz + 0.02)], smooth);
+    for (const ex of [-L * 0.32, L * 0.22]) add(new THREE.TorusGeometry(0.07, 0.026, 4, 8), M.steel, body, [ex, deck + 0.07, sg * (hz + 0.02)], smooth);
+    const dh = (H - deck) * 0.6, dp = new THREE.PlaneGeometry(dh * 2, dh);
     if (sg < 0) dp.rotateY(Math.PI);
-    add(dp, decal, body, [L * 0.05, (H + deck) / 2 - 0.02, sg * (hz + 0.006)], smooth);
+    add(dp, decal, body, [L * 0.05, (H + deck) / 2 + 0.02, sg * (hz + 0.006)], smooth);
   }
 
   // ---- fenders, stowage, lights
   [-1, 1].forEach((s) => {
     const zc = s * (d.W / 2 - tw / 2), fw = tw + 0.12, fz = s * (d.W / 2 - fw / 2 + 0.06);
     const fl = span + R * 1.4;
-    add(chamferBox(fl, 0.06, fw, 0.02), paint, body, [(tx0 + tx1) / 2 + R * 0.2, trackTop + 0.05, fz]);
+    add(chamferBox(fl, 0.1, fw, 0.035), paint, body, [(tx0 + tx1) / 2 + R * 0.2, trackTop + 0.04, fz]);
     // bent front mudguard and rear flap
     const fg = add(chamferBox(0.5, 0.05, fw, 0.02), paint, body, [tx1 + R * 0.75, trackTop - 0.02, fz]); fg.rotation.z = -0.4;
     add(chamferBox(0.06, 0.32, fw, 0.02), paint, body, [tx0 - R * 0.55, trackTop - 0.1, fz]);
@@ -236,8 +237,8 @@ function buildModel(spec, team) {
     const hx = tx1 + R * 0.15, hy = trackTop + 0.24, hzz = s * (d.W / 2 - tw * 0.55);
     if (spec.reward) add(chamferBox(0.08, 0.06, 0.4, 0.01), M.eye, body, [hx + 0.12, hy - 0.06, hzz], smooth);
     else {
-      add(cylX(0.12, 0.1, 0.22, 10), M.dark, body, [hx, hy, hzz], smooth);
-      add(cylX(0.1, 0.1, 0.03, 10), M.glass, body, [hx + 0.12, hy, hzz], smooth);
+      add(cylX(0.16, 0.13, 0.26, 10), M.dark, body, [hx, hy, hzz], smooth);
+      add(cylX(0.135, 0.135, 0.03, 10), M.glass, body, [hx + 0.14, hy, hzz], smooth);
       add(chamferBox(0.04, 0.3, 0.04, 0.01), M.steel, body, [hx + 0.16, hy - 0.02, hzz + s * 0.14]);
     }
     add(chamferBox(0.06, 0.2, 0.06, 0.01), M.steel, body, [hx - 0.02, hy - 0.2, hzz]);
@@ -277,8 +278,8 @@ function buildModel(spec, team) {
         add(cylZ(rw, tw * 0.3, 14), N.trackPlain, body, [wx, wy, zc + off], smooth);              // tyre
         add(cylZ(rw * 0.8, tw * 0.33, 14), paint, body, [wx, wy, zc + off], smooth);             // disc
       }
-      add(cylZ(rw * 0.34, tw * 0.82, 8), N.shade, body, [wx, wy, zc], smooth);                  // hub
-      add(cylZ(rw * 0.15, tw * 0.9, 6), M.steel, body, [wx, wy, zc], smooth);                   // hub cap
+      add(cylZ(rw * 0.4, tw * 0.84, 8), N.shade, body, [wx, wy, zc], smooth);                   // hub
+      add(cylZ(rw * 0.18, tw * 0.92, 6), M.steel, body, [wx, wy, zc], smooth);                   // hub cap
     }
     // drive sprocket (rear) with teeth, idler (front), return rollers
     const gear = new THREE.Shape(), teeth = 11, ro = R - 0.015, ri = R - band - 0.01;
@@ -338,55 +339,76 @@ function buildModel(spec, team) {
   proxy(roof, 'troof', housing);
   if (casemate) turret.position.set(d.tx + front, H, 0);
   const tf = casemate ? 0 : front;
-  const gr = d.gunR, gl = d.gunLen;
+  const gr = d.gunR * 1.25, gl = d.gunLen * 0.86;
   // chunky mantlet with a gun collar
-  add(chamferBox(0.36, d.th * 0.68, Math.max(d.tw * 0.3, gr * 5.5), 0.05), paint, turret, [tf - 0.02, d.th * 0.45, 0]);
+  add(chamferBox(0.42, d.th * 0.74, Math.max(d.tw * 0.34, gr * 5.5), 0.07), paint, turret, [tf - 0.02, d.th * 0.45, 0]);
   add(cylX(gr * 2.05, gr * 2.2, 0.26, 10), N.shade, turret, [tf + 0.24, d.th * 0.45, 0], smooth);
   for (const sg of [-1, 1]) add(chamferBox(0.08, 0.08, 0.08, 0.015), M.steel, turret, [tf + 0.17, d.th * 0.45 + sg * d.th * 0.24, sg * gr * 2.4]);
   proxy(new THREE.BoxGeometry(0.46, d.th * 0.66, d.tw * 0.28), 'mantlet', turret).position.set(tf - 0.03, d.th * 0.45, 0);
   // commander's cupola with an open hatch and vision blocks; loader's hatch; periscopes
-  const top = d.th + 0.01;
-  const cupX = back * 0.3, cupZ = -d.tw * 0.2;
-  add(cylY(0.24, 0.27, 0.22, 10), paint, housing, [cupX, top + 0.1, cupZ], smooth);
-  for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2 + 0.3; add(chamferBox(0.08, 0.07, 0.12, 0.012), M.dark, housing, [cupX + Math.cos(a) * 0.255, top + 0.15, cupZ + Math.sin(a) * 0.255]).rotation.y = -a; }
-  const lid = add(cylY(0.22, 0.22, 0.04, 10), N.shade, housing, [cupX - 0.2, top + 0.32, cupZ], smooth); lid.rotation.z = 1.2;
-  add(cylY(0.2, 0.2, 0.05, 10), N.shade, housing, [cupX + 0.15, top + 0.02, d.tw * 0.2], smooth);
-  for (const sg of [-1, 1]) add(chamferBox(0.14, 0.1, 0.18, 0.015), M.dark, housing, [front * 0.45, top + 0.05, sg * d.tw * 0.12]);
-  // roof machine gun
-  const mg = new THREE.Group(); mg.position.set(cupX + 0.3, top + 0.28, d.tw * 0.16); housing.add(mg);
-  add(chamferBox(0.34, 0.1, 0.1, 0.015), M.dark, mg, [0.1, 0, 0]);
-  add(cylX(0.025, 0.025, 0.7, 6), M.dark, mg, [0.6, 0.02, 0], smooth);
-  add(chamferBox(0.06, 0.26, 0.06, 0.01), M.dark, mg, [0, -0.14, 0]);
-  // handrail around the turret sides
+  // roof height of the turret at (x, z): parts sit ON the surface (the dome curves down toward its edge)
+  const DOME = [[1, 0], [1, 0.18], [0.94, 0.42], [0.8, 0.66], [0.58, 0.86], [0.3, 0.98], [0, 1]];
+  const domeRn = (x, z) => Math.hypot(x / ((x > 0 ? 0.5 : 0.46) * d.tl), z / (0.48 * d.tw));
+  const domeH = (rn) => { if (rn >= 1) return 0; for (let i = DOME.length - 1; i > 0; i--) { const [r0, h0] = DOME[i], [r1, h1] = DOME[i - 1]; if (rn <= r1) return d.th * (h0 + ((rn - r0) / (r1 - r0)) * (h1 - h0)); } return d.th; };
+  const roofY = (x, z) => (d.turret === 'dome' ? domeH(domeRn(x, z)) : d.th);
+  /** Base height for a part of radius r at (x, z): the lowest roof point under its footprint, so no edge floats. */
+  const seat = (x, z, r) => Math.min(...[[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].map(([dx, dz]) => roofY(x + dx, z + dz))) - 0.015;
+  // commander's cupola: drum standing on the roof, vision blocks, open hatch on a hinge
+  const cupX = back * 0.32, cupZ = -d.tw * 0.18, cupR = 0.3, cupH = 0.24;
+  const cupB = seat(cupX, cupZ, cupR), cupTop = roofY(cupX, cupZ) + cupH;
+  add(cylY(cupR, cupR + 0.04, cupTop - cupB, 10), paint, housing, [cupX, (cupTop + cupB) / 2, cupZ], smooth);
+  add(cylY(cupR + 0.05, cupR + 0.05, 0.05, 10), N.shade, housing, [cupX, cupTop - 0.02, cupZ], smooth);
+  for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2 + 0.3; add(chamferBox(0.1, 0.09, 0.14, 0.02), M.dark, housing, [cupX + Math.cos(a) * (cupR + 0.01), cupTop - 0.11, cupZ + Math.sin(a) * (cupR + 0.01)]).rotation.y = -a; }
+  const hinge = new THREE.Group(); hinge.position.set(cupX - cupR + 0.02, cupTop + 0.01, cupZ); hinge.rotation.z = 1.85; housing.add(hinge);
+  add(cylY(cupR - 0.03, cupR - 0.03, 0.06, 10), N.shade, hinge, [cupR - 0.03, 0.03, 0], smooth);
+  // loader's hatch and periscopes, seated on the roof
+  { const hx = cupX + 0.2, hzz = d.tw * 0.2, hr = 0.24, hb = seat(hx, hzz, hr); add(cylY(hr, hr + 0.02, roofY(hx, hzz) + 0.07 - hb, 10), N.shade, housing, [hx, (roofY(hx, hzz) + 0.07 + hb) / 2, hzz], smooth); }
+  for (const sg of [-1, 1]) { const px = front * 0.42, pz = sg * d.tw * 0.13, pb = seat(px, pz, 0.12); add(chamferBox(0.18, roofY(px, pz) + 0.12 - pb, 0.22, 0.025), M.dark, housing, [px, (roofY(px, pz) + 0.12 + pb) / 2, pz]); }
+  // roof machine gun on a post planted in the roof
+  const mgX = cupX + 0.36, mgZ = d.tw * 0.02, mgBase = seat(mgX, mgZ, 0.06);
+  const mg = new THREE.Group(); mg.position.set(mgX, roofY(mgX, mgZ) + 0.3, mgZ); housing.add(mg);
+  add(chamferBox(0.38, 0.12, 0.12, 0.025), M.dark, mg, [0.1, 0, 0]);
+  add(cylX(0.035, 0.035, 0.62, 6), M.dark, mg, [0.58, 0.02, 0], smooth);
+  add(chamferBox(0.08, mg.position.y - mgBase, 0.08, 0.015), M.dark, housing, [mgX, (mg.position.y + mgBase) / 2, mgZ]);
+  // handrail: follows the turret wall a hand's width out, on brackets that reach the surface
   if (!casemate) {
-    const railY = d.th * 0.58, pts = [];
+    const railY = d.th * 0.5, pts = [], wall = [];
+    const wallAt = (a) => {                                          // turret surface point at height railY in direction a
+      let lo = 0, hi = 1.6;
+      for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2, x = Math.cos(a) * m * (Math.cos(a) > 0 ? front : -back), z = Math.sin(a) * m * d.tw * 0.5; (d.turret === 'dome' ? roofY(x, z) >= railY : m <= 1) ? (lo = m) : (hi = m); }
+      return new THREE.Vector3(Math.cos(a) * lo * (Math.cos(a) > 0 ? front : -back), railY, Math.sin(a) * lo * d.tw * 0.5);
+    };
     for (let k = 0; k <= 8; k++) {
-      const a = Math.PI * 0.32 + (k / 8) * Math.PI * 1.36;           // from front-left round the back to front-right
-      const x = Math.cos(a) * (Math.cos(a) > 0 ? front : -back) * 1.08, z = Math.sin(a) * d.tw * 0.5 * 1.1;
-      pts.push(new THREE.Vector3(x, railY, z));
+      const a = Math.PI * 0.34 + (k / 8) * Math.PI * 1.32, w = wallAt(a), out = new THREE.Vector3(w.x, 0, w.z).normalize().multiplyScalar(0.1);
+      wall.push(w); pts.push(w.clone().add(out));
     }
     for (let k = 0; k < pts.length - 1; k++) {
-      const a = pts[k], b = pts[k + 1], mid = a.clone().add(b).multiplyScalar(0.5), len = a.distanceTo(b);
-      add(cylX(0.022, 0.022, len, 4), M.steel, housing, [mid.x, mid.y, mid.z], smooth).rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
+      const a = pts[k], b = pts[k + 1], mid = a.clone().add(b).multiplyScalar(0.5), len = a.distanceTo(b) + 0.04;
+      add(cylX(0.035, 0.035, len, 5), M.steel, housing, [mid.x, mid.y, mid.z], smooth).rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
     }
-    for (const k of [0, 4, 8]) add(cylY(0.02, 0.02, 0.12, 4), M.steel, housing, [pts[k].x * 0.95, railY - 0.04, pts[k].z * 0.95], smooth);
+    for (const k of [0, 2, 4, 6, 8]) { // brackets from the rail back into the wall
+      const a = wall[k].clone().sub(new THREE.Vector3(wall[k].x, 0, wall[k].z).normalize().multiplyScalar(0.05)), b = pts[k], mid = a.clone().add(b).multiplyScalar(0.5);
+      add(cylX(0.03, 0.03, a.distanceTo(b) + 0.03, 4), M.steel, housing, [mid.x, mid.y, mid.z], smooth).rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
+    }
   }
   // rear stowage basket (box-type turrets) or smoke dischargers
   if (!['round', 'dome', 'cast'].includes(d.turret) && !casemate) for (const sg of [-1, 1]) for (let k = 0; k < 3; k++) {
-    const tube = add(cylY(0.05, 0.05, 0.24, 8), M.dark, housing, [front - d.tl * 0.38 - k * 0.12, d.th * 0.75, sg * (d.tw * 0.5 + 0.04)], smooth);
+    const tube = add(cylY(0.06, 0.06, 0.24, 8), M.dark, housing, [front - d.tl * 0.38 - k * 0.13, d.th * 0.75, sg * (d.tw * 0.5 + 0.06)], smooth);
     tube.rotation.set(sg * 0.7, 0, -0.45);
+    if (k === 1) add(chamferBox(0.46, 0.08, 0.12, 0.02), M.dark, housing, [front - d.tl * 0.38 - 0.13, d.th * 0.68, sg * (d.tw * 0.5 + 0.02)]);
   }
   if (d.turret !== 'dome' && d.turret !== 'round') {
     const bx = back - 0.3, bw = d.tw * 0.8;
     add(chamferBox(0.56, d.th * 0.42, bw, 0.03), N.shade, housing, [bx + 0.22, d.th * 0.3, 0]);
-    for (const [y] of [[d.th * 0.55]]) add(chamferBox(0.05, 0.05, bw + 0.06, 0.01), M.steel, housing, [bx - 0.08, y, 0]);
+    for (const [y] of [[d.th * 0.55]]) add(chamferBox(0.06, 0.06, bw + 0.06, 0.015), M.steel, housing, [bx - 0.02, y, 0]);
   } else {
     add(chamferBox(0.36, d.th * 0.32, d.tw * 0.55, 0.03), N.shade, housing, [back - 0.05, d.th * 0.28, 0]);
   }
   if (spec.reward) addDragon(add, M, housing, [-d.tl * 0.16, d.th + 0.02, d.tw * 0.04], 1.3);
   // antenna with a base
-  add(cylY(0.05, 0.06, 0.08, 6), M.dark, housing, [back * 0.8, top + 0.03, d.tw * 0.32], smooth);
-  add(cylY(0.012, 0.018, 2.0, 4), M.dark, housing, [back * 0.8, top + 1.05, d.tw * 0.32], smooth);
+  { const ax = back * 0.62, az = d.tw * 0.24, ab = seat(ax, az, 0.08), at = roofY(ax, az) + 0.1;
+    add(cylY(0.07, 0.09, at - ab, 6), M.dark, housing, [ax, (at + ab) / 2, az], smooth);
+    add(cylY(0.016, 0.024, 2.0, 4), M.dark, housing, [ax, at + 1.0, az], smooth); }
 
   // ---- gun: elevation pivot -> recoiling barrel (faceted tubes, evacuator, nation muzzle brake)
   const gun = new THREE.Group();

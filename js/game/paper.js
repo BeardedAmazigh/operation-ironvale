@@ -68,7 +68,7 @@ const SHADER_HEAD = `
  * Matte cardstock material. `grain` scales the fibre texture, `ink` the strength of drawn lines,
  * `fold` how much darker chamfer strips are (a light "folded edge").
  */
-export function paperMaterial(color, { map = null, emissive = 0x000000, emissiveIntensity = 1, grain = 1, ink = 1, fold = 0.74, roughness = 0.93, side = THREE.FrontSide, vertexColors = true, scale = 1 } = {}) {
+export function paperMaterial(color, { map = null, emissive = 0x000000, emissiveIntensity = 1, grain = 1, ink = 1, fold = 0.74, roughness = 1, side = THREE.FrontSide, vertexColors = true, scale = 1 } = {}) {
   const m = new THREE.MeshStandardMaterial({ color, map, emissive, emissiveIntensity, roughness, metalness: 0, vertexColors, side });
   m.userData.paper = { grain, ink, fold, scale };
   m.onBeforeCompile = (sh) => {
@@ -88,8 +88,9 @@ export function paperMaterial(color, { map = null, emissive = 0x000000, emissive
         {
           // fibre grain: soft blotches plus fine streaks, like cardstock
           vec3 q = vOP * pScale;
-          float fib = pNoise(q * 9.0) * 0.45 + pNoise(q * vec3(55.0, 31.0, 55.0)) * 0.35 + pNoise(q * 140.0) * 0.2;
-          diffuseColor.rgb *= 1.0 + (fib - 0.5) * 0.22 * pGrain;
+          float fib = pNoise(q * 4.0) * 0.4 + pNoise(q * vec3(55.0, 31.0, 55.0)) * 0.35 + pNoise(q * 160.0) * 0.25;
+          // painted cardboard: chalky, slightly uneven matte paint over fibre
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))), 0.12) * (1.0 + (fib - 0.5) * 0.24 * pGrain);
           if (vFS.x < -0.5) diffuseColor.rgb *= pFold;
           else if (vFS.x > 0.0) {
             vec2 e = min(vFU, vFS - vFU);
@@ -143,8 +144,8 @@ export function decalMaterial(nation, number) {
   } else { // reward: a flame-like chevron
     g.beginPath(); g.moveTo(cx - 40, cy + 30); g.lineTo(cx, cy - 40); g.lineTo(cx + 40, cy + 30); g.lineTo(cx, cy + 6); g.closePath(); g.stroke();
   }
-  g.font = '700 70px Rajdhani, Inter, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
-  g.fillText(String(number), 128, 70);
+  g.font = '700 64px Rajdhani, Inter, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(String(number), 186, 68, 128);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   const m = new THREE.MeshStandardMaterial({ map: t, transparent: true, alphaTest: 0.35, roughness: 0.95, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
