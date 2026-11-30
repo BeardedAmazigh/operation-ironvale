@@ -51,8 +51,9 @@ class AI {
   /** Special rounds against targets the standard AP round struggles with (HESH against thin armour). */
   chooseAmmo(T) {
     const v = this.v, sp = v.spec.ammo.SP;
-    v.ammo = 'AP';
+    v.ammo = 'AP';                         // magazine weapons: this only picks the round for the next magazine
     if (!sp || v.spLeft <= 0) return;
+    if (v.weapon.type === 'autocannon') { if (T.spec.armor.side > v.spec.ammo.AP.pen * 0.75) v.ammo = 'SP'; return; }
     const front = T.spec.armor.ufp * 1.5;
     if (sp.kind === 'hesh' ? T.spec.armor.side < sp.pen * 0.9 && Math.random() < 0.6 : v.spec.ammo.AP.pen < front * 1.1 && Math.random() < 0.7) v.ammo = 'SP';
   }
@@ -141,7 +142,11 @@ class AI {
       const f = v.forward();
       v.input.aim = new THREE.Vector3(v.pos.x + f.x * 60, v.pos.y + 2, v.pos.z + f.z * 60);
     }
-    if (T && this.los && v.reloadLeft === 0 && (v.aimError ?? 1) < 0.025 && v.dispersion < v.spec.disp * 2.4 && g.time > this.firstShot && g.clearShot(v, T)) { this.chooseAmmo(T); g.fire(v); }
+    // autocannon: keeps the trigger down while on target and close enough to hurt it; others wait for a settled aim
+    const auto = v.weapon.type === 'autocannon';
+    const aimOk = T && (auto ? (v.aimError ?? 1) < 0.045 && v.dispersion < v.spec.disp * 3.2 && dist < 300 && (T.spec.armor.side < v.spec.ammo.SP.pen * 1.1 || dist < 110)
+      : (v.aimError ?? 1) < 0.025 && v.dispersion < v.spec.disp * 2.4);
+    if (T && this.los && v.reloadLeft === 0 && aimOk && g.time > this.firstShot && g.clearShot(v, T)) { this.chooseAmmo(T); g.fire(v); }
 
     // Movement
     this.strafeT -= dt;
@@ -161,7 +166,11 @@ class AI {
     if (defend) target = this.capSpot;
     else if (T && this.los) {
       const dirTo = to.clone().normalize(), perp = new THREE.Vector3(-dirTo.z, 0, dirTo.x);
-      if (v.spec.traverse) { throttle = dist < 90 ? -0.6 : 0; faceDir = dirTo; }   // TD: swing the hull, keep distance
+      // magazine empty and a long reload ahead: pull back (lights break contact) until the next burst is ready
+      const dry = v.magazine && v.magReloading && v.reloadLeft > 3 && dist < 320;
+      if (dry && v.cls === 'light') target = v.pos.clone().addScaledVector(dirTo, -45).addScaledVector(perp, this.strafe * 30);
+      else if (dry) { throttle = -0.7; faceDir = dirTo; }
+      else if (v.spec.traverse) { throttle = dist < 90 ? -0.6 : 0; faceDir = dirTo; }   // TD: swing the hull, keep distance
       else if (this.role === 'cap' && dCap < CAP_R * 0.8) { throttle = 0; faceDir = dirTo; }
       else if (v.cls === 'light') target = T.pos.clone().addScaledVector(perp, this.strafe * 55).addScaledVector(dirTo, -this.range * 0.6);
       else if (dist > this.range + 25) target = T.pos;
@@ -253,6 +262,14 @@ class AI {
     v.input.throttle = throttle;
     v.input.steer = steer;
   }
+}
+
+/** Garage line for the gun: cannon, autoloader burst or autocannon. */
+function gunLine(sp) {
+  const W = sp.weapon || {};
+  if (W.type === 'autoloader') return `${sp.caliber} mm autoloader · ${W.mag} × ${sp.ammo.AP.dmg} · ${W.intra} s / ${W.reload} s`;
+  if (W.type === 'autocannon') return `${W.barrels > 1 ? 'Twin ' : ''}${sp.caliber} mm autocannon · ${W.mag} rds · ${W.rpm} rpm · ${W.reload} s`;
+  return `${sp.caliber} mm gun · ${sp.ammo.AP.dmg} dmg · ${sp.reload.toFixed(1)} s`;
 }
 
 // sniper magnification levels (index 0 = third-person view)
@@ -511,7 +528,7 @@ class Game {
           <div class="g-hp"><span>HULL</span><div><i></i></div><b></b></div>
           <div class="g-speed"><b>0</b><span>km/h</span></div>
           <div class="g-ammo"><button data-ammo="AP" class="on"><kbd>1</kbd><span>AP</span><small>270 mm</small></button><button data-ammo="HE"><kbd>2</kbd><span>HE</span><small>splash</small></button><button data-ammo="SP" class="sp"><kbd>3</kbd><span>SP</span><small></small></button></div>
-          <div class="g-rl"><span>READY</span></div>
+          <div class="g-rl"><span>READY</span><div class="g-mag" hidden><div class="g-pips"></div><div class="g-acbar"><i></i></div><small></small></div></div>
         </div>
         <button class="g-pausebtn" type="button" aria-label="Pause">❚❚</button>
         <div class="g-banner"></div>
@@ -529,7 +546,7 @@ class Game {
       countA: $('.g-count.ally'), countE: $('.g-count.foe'), timer: $('.g-timer'), capA: $('.g-capbar .a'), capE: $('.g-capbar .e'), capTxt: $('.g-captxt'),
       rosterA: $('.g-roster.ally'), rosterE: $('.g-roster.foe'), spec: $('.g-spec'), dlog: $('.g-dlog'), board: $('.g-board'), lamp: $('.g-lamp'), camo: $('.g-camo'), tankview: $('.g-tankview canvas'), kit: $('.g-kit'), mini: $('.g-minimap'), xhair: $('.g-xhair'), disp: $('.g-disp'), reload: $('.g-reload'),
       xinfo: $('.g-xinfo'), msgs: $('.g-msgs'), bars: $('.g-bars'), dmgdir: $('.g-dmgdir'), flash: $('.g-flash'), scope: $('.g-scope'), zoom: $('.g-zoom'),
-      hp: $('.g-hp i'), hpTxt: $('.g-hp b'), speed: $('.g-speed b'), ammo: [...shell.querySelectorAll('.g-ammo button')], rl: $('.g-rl span'),
+      hp: $('.g-hp i'), hpTxt: $('.g-hp b'), speed: $('.g-speed b'), ammo: [...shell.querySelectorAll('.g-ammo button')], rl: $('.g-rl span'), mag: $('.g-mag'), pips: $('.g-pips'), acbar: $('.g-acbar i'), magTxt: $('.g-mag small'),
       menu: $('.g-menu'), banner: $('.g-banner'), stick: $('.g-stick'), knob: $('.g-stick i'),
     };
     this.ui.ammo.forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); this.setAmmo(b.dataset.ammo); }));
@@ -546,13 +563,15 @@ class Game {
     const all = Object.values(SPECS);
     const norm = (f) => { const vals = all.map(f), lo = Math.min(...vals), hi = Math.max(...vals); return (s) => 0.12 + 0.88 * ((f(s) - lo) / (hi - lo || 1)); };
     const armour = norm((s) => s.armor.ufp + s.armor.tfront * 0.8 + s.armor.side * 0.6);
-    const fire = norm((s) => ((s.ammo.AP.dmg * 60) / s.reload) * 0.5 + s.ammo.AP.dmg * 2 + s.ammo.AP.pen * 3);
+    // firepower: sustained DPM, plus burst (a magazine counts as one big hit) and penetration
+    const dpmOf = (s) => (s.weapon?.dpm ?? (s.ammo.AP.dmg * 60) / s.reload), burstOf = (s) => (s.weapon?.burst ?? s.ammo.AP.dmg);
+    const fire = norm((s) => dpmOf(s) * 0.5 + Math.min(burstOf(s), 1000) * 1.3 + s.ammo.AP.pen * 3);
     const acc = norm((s) => -s.disp);
     const mob = norm((s) => s.maxF * 0.6 + s.yaw * 8);
     const view = norm((s) => s.view);
     const bar = (l, v) => `<span class="g-pbar"><em>${l}</em><i style="--w:${Math.min(100, v * 100).toFixed(0)}%"></i></span>`;
     const card = (sp, extra = '', locked = false) => `<button type="button" class="g-pcard ${sp.key === this.selectedKey ? 'on' : ''} ${locked ? 'locked' : ''} ${sp.reward ? 'reward' : ''}" data-k="${sp.key}" role="radio" aria-checked="${sp.key === this.selectedKey}" ${locked ? 'aria-disabled="true"' : ''}>
-        <b>${sp.name}</b><small>${sp.reward ? 'Reward tank' : CLASSES[sp.cls].label} · ${sp.hp} HP · −${Math.round((-sp.elev[0] * 180) / Math.PI)}°<br>${sp.caliber} mm gun · ${sp.ammo.AP.dmg} dmg · ${sp.reload.toFixed(1)} s</small>
+        <b>${sp.name}</b><small>${sp.reward ? 'Reward tank' : CLASSES[sp.cls].label} · ${sp.hp} HP · −${Math.round((-sp.elev[0] * 180) / Math.PI)}°<br>${gunLine(sp)}</small>
         ${extra || `${bar('Armour', armour(sp))}${bar('Firepower', fire(sp))}${bar('Accuracy', acc(sp))}${bar('Mobility', mob(sp))}${bar('View', view(sp))}`}</button>`;
     const nat = this.welcome.querySelector('.g-nations');
     nat.innerHTML = NATION_KEYS.map((k) => { const N = NATIONS[k]; return `<button type="button" class="g-ncard ${k === this.selNation ? 'on' : ''}" data-n="${k}" style="--nc:${N.color}" role="tab" aria-selected="${k === this.selNation}"><b>${N.name}</b><small>${N.style}</small></button>`; }).join('');
@@ -818,12 +837,12 @@ class Game {
   setAmmo(a, silent) {
     if (!this.player?.spec.ammo[a]) return;
     if (a === 'SP' && this.player.spLeft <= 0) { if (!silent) this.msg(`NO ${this.player.spec.ammo.SP.label} LEFT`, 'nopen'); return; }
-    if (this.player.ammo !== a && !silent) {
-      // switching rounds forces a partial reload, as in the real thing
-      this.player.reloadLeft = Math.max(this.player.reloadLeft, this.player.spec.reload * 0.6);
+    if (silent) this.player.ammo = a;
+    else if (this.player.selectAmmo(a)) {
+      // cannon: partial reload; magazine weapons: the loaded magazine is emptied and refilled with the new type
       this.audio.click();
+      if (this.player.magazine && this.player.magReloading && this.player.magLeft === 0 && this.player.reloadLeft > this.player.weapon.reload - 0.05) this.msg(`UNLOADING · ${this.player.spec.ammo[a].label} MAGAZINE`, 'saved');
     }
-    this.player.ammo = a;
     this.ui.ammo.forEach((b) => b.classList.toggle('on', b.dataset.ammo === a));
   }
   setZoom(z) {
@@ -845,6 +864,16 @@ class Game {
     b.classList.add('show');
   }
   /** Running battle log of damage dealt (out) and received (in). */
+  /** One running line per autocannon burst and target: rounds that hit, total damage. */
+  burstReport(dir, kind, who, dmg) {
+    const pen = kind === 'pen', key = `${dir}|${who.name}|${pen}`;
+    let r = this.burst;
+    if (!r || r.key !== key || this.time - r.t > 1.6) r = this.burst = { key, n: 0, dmg: 0, el: null, m: null };
+    r.n++; r.dmg += dmg; r.t = this.time;
+    const txt = pen ? `AUTOCANNON ×${r.n} −${Math.round(r.dmg)}` : `NO PENETRATION ×${r.n}`;
+    if (r.el?.isConnected) r.el.querySelector('.g-dl-what').textContent = txt; else r.el = this.dlog(dir, kind, who, txt, r.dmg);
+    if (r.m?.isConnected) r.m.textContent = txt; else r.m = this.msg(txt, dir === 'out' ? kind : pen ? 'hurt' : 'saved');
+  }
   dlog(dir, kind, who, text, dmg) {
     if (!this.ui?.dlog || this.state === 'preview') return;
     const el = document.createElement('div');
@@ -853,6 +882,7 @@ class Game {
     el.innerHTML = `<span class="g-dl-arrow">${dir === 'out' ? '▶' : '◀'}</span><span class="g-dl-who">${name}</span><span class="g-dl-what">${text}</span>`;
     this.ui.dlog.prepend(el);
     while (this.ui.dlog.children.length > 7) this.ui.dlog.lastChild.remove();
+    return el;
   }
   vehicleScore(v) { return Math.round(v.stats.damage + v.stats.kills * 400 + v.stats.blocked * 0.3); }
   scoreboardHtml() {
@@ -883,6 +913,7 @@ class Game {
     this.ui.msgs.prepend(el);
     while (this.ui.msgs.children.length > 4) this.ui.msgs.lastChild.remove();
     setTimeout(() => el.remove(), 2200);
+    return el;
   }
 
   // ---------------------------------------------------------------- input
@@ -924,8 +955,11 @@ class Game {
     on(this.shell, 'mousedown', (e) => {
       if (this.state !== 'playing' || this.touch || e.button !== 0) return;
       if (!document.pointerLockElement) this.lockPointer();
+      this.trigger = true;                       // held: automatic weapons keep firing (see updatePlayer)
       this.playerFire();
     });
+    on(window, 'mouseup', (e) => { if (e.button === 0) this.trigger = false; });
+    on(window, 'blur', () => { this.trigger = false; });
     on(this.shell, 'contextmenu', (e) => e.preventDefault());
     on(this.shell, 'wheel', (e) => {
       if (this.state !== 'playing') return;
@@ -963,7 +997,9 @@ class Game {
       });
       on(this.shell, 'pointermove', (e) => { if (e.pointerId !== aimId) return; this.look((e.clientX - lx) * 1.6, (e.clientY - ly) * 1.6); lx = e.clientX; ly = e.clientY; });
       on(this.shell, 'pointerup', (e) => { if (e.pointerId === aimId) aimId = null; });
-      on(this.shell.querySelector('.g-fire'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.playerFire(); });
+      const fb = this.shell.querySelector('.g-fire');
+      on(fb, 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); fb.setPointerCapture?.(e.pointerId); this.trigger = true; this.playerFire(); });
+      for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) on(fb, ev, () => { this.trigger = false; });
       on(this.shell.querySelector('.g-repairbtn'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.playerRepair(); });
       on(this.shell.querySelector('.g-scopebtn'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (!this.sniper) this.setSniper(true); else if (this.zoom < ZOOMS.length - 1) this.setZoom(this.zoom + 1); else this.setSniper(false); });
     }
@@ -1008,9 +1044,16 @@ class Game {
     v.stats.shots++;
     const shell = { pos: shot.origin.clone(), start: shot.origin.clone(), vel: shot.vel, ammoType: shot.ammoType, ammo: shot.ammo, owner: v, pen: shot.ammo.pen, age: 0, ignore: new Set(), ricochets: 0 };
     this.shells.push(shell);
+    shell.rapid = shot.rapid;
     this.fx.tracer(shell);
-    this.fx.muzzle(shot.origin, shot.dir, v.spec.blast || 1);
     const d = shot.origin.distanceTo(this.camera.position);
+    if (shot.rapid) {                            // autocannon: small flash, sharp crack, light shake
+      this.fx.muzzleSmall(shot.origin, shot.dir);
+      if (this.state !== 'preview') this.audio.autocannon(d);
+      if (v === this.player) this.shake = Math.max(this.shake, 0.12);
+      return true;
+    }
+    this.fx.muzzle(shot.origin, shot.dir, v.spec.blast || 1);
     if (this.state !== 'preview') this.audio.cannon(d, v.spec.blast || 1);
     if (v === this.player) this.shake = Math.max(this.shake, 0.55 * (v.spec.blast || 1));
     else this.shake = Math.max(this.shake, Math.max(0, 0.3 - d / 400));
@@ -1072,7 +1115,8 @@ class Game {
     const p = h.point;
     if (!v.alive) { this.fx.sparks(p, 12, n); this.audio.armorHit(false, dist); return false; }
     const report = (txt, kind, dmg = 0) => {
-      if (mine) { this.msg(txt, kind); this.dlog('out', kind, v, txt, dmg); }
+      if (s.rapid && (mine || v === this.player)) this.burstReport(mine ? 'out' : 'in', kind, mine ? v : s.owner, dmg);
+      else if (mine) { this.msg(txt, kind); this.dlog('out', kind, v, txt, dmg); }
       else if (v === this.player) { this.msg(txt, kind === 'pen' ? 'hurt' : 'saved'); this.dlog('in', kind, s.owner, txt, dmg); }
       if (s.owner.team !== v.team && !s.hitCounted) { s.owner.stats.hits++; s.hitCounted = true; }
       if (kind !== 'pen' && s.owner.team !== v.team) v.stats.blocked += s.ammo.dmg;
@@ -1145,11 +1189,11 @@ class Game {
 
   explode(p, s, direct) {
     const dist = p.distanceTo(this.camera.position);
-    this.fx.explosion(p, 0.85);
-    this.fx.decals.add(this.world, p.x, p.z, 1, 0, 4.5, 4.5, [0.07, 0.06, 0.05], 0.75, 90);
-    this.audio.explosion(dist);
-    this.shake = Math.max(this.shake, Math.max(0, 0.9 - dist / 90));
-    const R = s.ammo.splash || 6;
+    const R = s.ammo.splash || 6, k = Math.min(1, R / 6);      // autocannon HE: a pop, not a shell burst
+    this.fx.explosion(p, 0.85 * Math.max(0.3, k));
+    this.fx.decals.add(this.world, p.x, p.z, 1, 0, 4.5 * k, 4.5 * k, [0.07, 0.06, 0.05], 0.75, 90);
+    if (k < 0.5) this.audio.ground(dist); else this.audio.explosion(dist);
+    this.shake = Math.max(this.shake, Math.max(0, 0.9 - dist / 90) * k);
     for (const v of this.vehicles) {
       if (!v.alive || v === direct || v === s.owner) continue;
       const d = Math.max(0, p.distanceTo(v.center) - v.radius * 0.6);
@@ -1310,6 +1354,7 @@ class Game {
     p.input.steer = st;
     p.input.carReverse = c.carReverse;
     p.input.aim = this.aimPoint;
+    if (this.trigger && p.weapon.type === 'autocannon' && p.reloadLeft === 0) this.playerFire();
   }
 
   updateCamera(dt) {
@@ -1403,6 +1448,22 @@ class Game {
     return { point: pos, state: 'none' };
   }
 
+  /** Magazine HUD: shell pips (autoloader) or a round counter and bar (autocannon), with reload progress. */
+  updateMagHud(p) {
+    const W = p.weapon, ui = this.ui;
+    if (ui.mag.dataset.k !== p.key) { ui.mag.dataset.k = p.key; ui.mag.hidden = !p.magazine; ui.mag.dataset.t = W.type; ui.pips.innerHTML = W.type === 'autoloader' ? '<i></i>'.repeat(W.mag) : ''; }
+    ui.mag.classList.toggle('refill', p.magReloading);
+    if (!p.magazine) return;
+    const refill = p.magReloading ? 1 - p.reloadLeft / W.reload : 0, lbl = p.spec.ammo[p.magReloading ? p.ammo : p.magAmmo].label;
+    if (W.type === 'autoloader') {
+      // full pips = shells loaded; while the magazine refills, all pips fill together with the reload
+      [...ui.pips.children].forEach((el, i) => { el.style.setProperty('--f', p.magReloading ? refill : i < p.magLeft ? 1 : 0); el.classList.toggle('next', !p.magReloading && i === p.magLeft - 1 && p.reloadLeft > 0); });
+      ui.magTxt.textContent = p.magReloading ? `${lbl} · 0/${W.mag}` : `${lbl} · ${p.magLeft}/${W.mag} · ${W.intra}s`;
+    } else {
+      ui.acbar.style.width = `${(p.magReloading ? refill : p.magLeft / W.mag) * 100}%`;
+      ui.magTxt.textContent = `${lbl} · ${p.magLeft}/${W.mag} · ${W.rpm} rpm`;
+    }
+  }
   updateHud() {
     const p = this.player, cam = this.camera, w = this.shell.clientWidth, h = this.shell.clientHeight;
     if (this.spShown !== p.spLeft) {
@@ -1421,7 +1482,7 @@ class Game {
     this.ui.disp.setAttribute('r', R.toFixed(1));
     this.ui.reload.setAttribute('r', (R + 6).toFixed(1));
     const circ = 2 * Math.PI * (R + 6);
-    const rp = 1 - p.reloadLeft / p.spec.reload;
+    const rp = 1 - p.reloadLeft / (p.reloadTotal || p.spec.reload);
     this.ui.reload.style.strokeDasharray = `${circ * rp} ${circ}`;
     this.ui.xhair.dataset.state = m.state;
     this.ui.xinfo.textContent = m.info && m.state !== 'he' ? `${Math.round(m.info.eff)} mm` : '';
@@ -1430,9 +1491,10 @@ class Game {
       this.ui.rl.dataset.r = String(ready);
       this.ui.rl.textContent = ready ? 'READY' : 'RELOADING';
       this.ui.rl.parentElement.classList.toggle('busy', !ready);
-      if (ready && this.state === 'playing') this.audio.reload();
+      if (ready && this.state === 'playing' && p.reloadTotal >= 1) this.audio.reload();   // not between autocannon rounds
     }
-    if (!ready) this.ui.rl.textContent = `RELOADING ${p.reloadLeft.toFixed(1)}s`;
+    if (!ready) this.ui.rl.textContent = !p.magazine ? `RELOADING ${p.reloadLeft.toFixed(1)}s` : p.magReloading ? `MAG RELOAD ${p.reloadLeft.toFixed(1)}s` : `NEXT SHELL ${p.reloadLeft.toFixed(1)}s`;
+    this.updateMagHud(p);
     const hpPct = p.hp / p.spec.hp;
     this.ui.hp.style.width = `${hpPct * 100}%`;
     this.ui.hp.style.background = hpPct > 0.5 ? 'var(--lime)' : hpPct > 0.25 ? 'var(--pri)' : '#ff4d3a';

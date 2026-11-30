@@ -14,6 +14,8 @@ const TURRETS = {
   // Soviet low dome, US cast turret with a rear bustle, German flat-faced slab
   dome: Array.from({ length: 14 }, (_, i) => { const a = (i / 14) * Math.PI * 2; return [Math.cos(a) * (Math.cos(a) > 0 ? 0.5 : 0.46), Math.sin(a) * 0.48]; }),
   cast: [[-0.56, -0.34], [-0.32, -0.5], [0.12, -0.5], [0.4, -0.38], [0.52, -0.14], [0.52, 0.14], [0.4, 0.38], [0.12, 0.5], [-0.32, 0.5], [-0.56, 0.34]],
+  // French oscillating turret: tapered nose, long bustle that carries the magazine
+  osc: [[-0.6, -0.34], [-0.28, -0.46], [0.12, -0.5], [0.4, -0.4], [0.55, -0.16], [0.55, 0.16], [0.4, 0.4], [0.12, 0.5], [-0.28, 0.46], [-0.6, 0.34]],
   slab: [[-0.55, -0.5], [0.44, -0.5], [0.52, -0.43], [0.52, 0.43], [0.44, 0.5], [-0.55, 0.5]],
 };
 const BEVEL = { round: [0.14, 0.12, 4], cast: [0.15, 0.13, 4], dome: [0.24, 0.2, 5] };
@@ -304,6 +306,10 @@ function buildModel(spec, team) {
   body.add(turret);
   const housing = casemate ? new THREE.Group() : turret;
   if (casemate) { housing.position.set(d.tx, H, 0); body.add(housing); }
+  // oscillating turret: a low collar stays on the ring, the whole oscTop turret pivots with the gun on trunnions
+  const osc = d.turret === 'osc', collar = osc ? d.th * 0.24 : 0;
+  const pivot = osc ? new THREE.Group() : null, oscTop = osc ? new THREE.Group() : housing;
+  if (osc) { turret.add(pivot); pivot.add(oscTop); }
   const poly = TURRETS[d.turret].map(([x, z]) => [x * d.tl, z * d.tw]);
   const tShape = new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, -z)));
   const front = Math.max(...poly.map((p) => p[0])), back = Math.min(...poly.map((p) => p[0]));
@@ -335,21 +341,21 @@ function buildModel(spec, team) {
       const x = p.getX(i), z = p.getZ(i), rn = Math.hypot(x, z), a = Math.atan2(z, x), R0 = polyR(a);
       p.setXYZ(i, Math.cos(a) * rn * R0, p.getY(i), Math.sin(a) * rn * R0);
     }
-    add(lg, paint, housing, null, smooth);
+    add(lg, paint, oscTop, null, smooth);
     // turret ring following the footprint
     const ring = new THREE.LatheGeometry([new THREE.Vector2(1.03, 0), new THREE.Vector2(1.03, 0.07)], d.turret === 'dome' ? 12 : 20), rp = ring.attributes.position;
     for (let i = 0; i < rp.count; i++) { const x = rp.getX(i), z = rp.getZ(i), rn = Math.hypot(x, z), a = Math.atan2(z, x), R0 = polyR(a); rp.setXYZ(i, Math.cos(a) * rn * R0, rp.getY(i), Math.sin(a) * rn * R0); }
-    add(ring, N.shade, housing, [0, -0.005, 0], smooth);
+    add(ring, N.shade, oscTop, [0, -0.005, 0], smooth);
   } else {
     const tGeo = new THREE.ExtrudeGeometry(tShape, { depth: d.th - 0.08, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 1, curveSegments: 6 });
     tGeo.rotateX(-Math.PI / 2); tGeo.translate(0, 0.04, 0);
     add(tGeo, paint, housing);
-    add(cylY(Math.min(d.tl, d.tw) * 0.44, Math.min(d.tl, d.tw) * 0.46, 0.07, 12), N.shade, housing, [0, 0.03, 0], smooth);
+    add(cylY(Math.min(d.tl, d.tw) * 0.44, Math.min(d.tl, d.tw) * 0.46, 0.07, 12), N.shade, oscTop, [0, 0.03, 0], smooth);
   }
   // team stripe around the turret ring (readable from every side)
   { const st = new THREE.LatheGeometry([new THREE.Vector2(1.015, 0), new THREE.Vector2(1.015, 0.06)], 20), sp = st.attributes.position;
     for (let i = 0; i < sp.count; i++) { const x = sp.getX(i), z = sp.getZ(i), rn = Math.hypot(x, z), a = Math.atan2(z, x), R0 = polyR(a); sp.setXYZ(i, Math.cos(a) * rn * R0, sp.getY(i), Math.sin(a) * rn * R0); }
-    add(st, markMat, housing, [0, 0.1, 0], smooth); }
+    add(st, markMat, osc ? housing : oscTop, [0, osc ? collar * 0.5 : 0.1, 0], smooth); }
   const cx = poly.reduce((a, p) => a + p[0], 0) / poly.length;
   poly.forEach((a, i) => {
     const b = poly[(i + 1) % poly.length];
@@ -365,11 +371,12 @@ function buildModel(spec, team) {
   proxy(roof, 'troof', housing);
   if (casemate) turret.position.set(d.tx + front, H, 0);
   const tf = casemate ? 0 : front;
+  const mant = osc ? oscTop : turret;        // the mantlet belongs to the moving top
   const gr = d.gunR * 1.25, gl = d.gunLen * 0.86;
   // chunky mantlet with a gun collar
-  add(chamferBox(0.42, d.th * 0.74, Math.max(d.tw * 0.34, gr * 5.5), 0.07), paint, turret, [tf - 0.02, d.th * 0.45, 0]);
-  add(cylX(gr * 2.05, gr * 2.2, 0.26, 10), N.shade, turret, [tf + 0.24, d.th * 0.45, 0], smooth);
-  for (const sg of [-1, 1]) add(chamferBox(0.08, 0.08, 0.08, 0.015), M.steel, turret, [tf + 0.17, d.th * 0.45 + sg * d.th * 0.24, sg * gr * 2.4]);
+  add(chamferBox(0.42, d.th * 0.74, Math.max(d.tw * 0.34, gr * 5.5), 0.07), paint, mant, [tf - 0.02, d.th * 0.45, 0]);
+  add(cylX(gr * 2.05, gr * 2.2, 0.26, 10), N.shade, mant, [tf + 0.24, d.th * 0.45, 0], smooth);
+  for (const sg of [-1, 1]) add(chamferBox(0.08, 0.08, 0.08, 0.015), M.steel, mant, [tf + 0.17, d.th * 0.45 + sg * d.th * 0.24, sg * gr * 2.4]);
   proxy(new THREE.BoxGeometry(0.46, d.th * 0.66, d.tw * 0.28), 'mantlet', turret).position.set(tf - 0.03, d.th * 0.45, 0);
   // commander's cupola with an open hatch and vision blocks; loader's hatch; periscopes
   // roof height of the turret at (x, z): parts sit ON the surface (the dome curves down toward its edge)
@@ -380,20 +387,20 @@ function buildModel(spec, team) {
   // commander's cupola: drum standing on the roof, vision blocks, open hatch on a hinge
   const cupX = back * 0.32, cupZ = -d.tw * 0.18, cupR = 0.3, cupH = 0.24;
   const cupB = seat(cupX, cupZ, cupR), cupTop = roofY(cupX, cupZ) + cupH;
-  add(cylY(cupR, cupR + 0.04, cupTop - cupB, 10), paint, housing, [cupX, (cupTop + cupB) / 2, cupZ], smooth);
-  add(cylY(cupR + 0.05, cupR + 0.05, 0.05, 10), N.shade, housing, [cupX, cupTop - 0.02, cupZ], smooth);
-  for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2 + 0.3; add(chamferBox(0.1, 0.09, 0.14, 0.02), M.dark, housing, [cupX + Math.cos(a) * (cupR + 0.01), cupTop - 0.11, cupZ + Math.sin(a) * (cupR + 0.01)]).rotation.y = -a; }
-  const hinge = new THREE.Group(); hinge.position.set(cupX - cupR + 0.02, cupTop + 0.01, cupZ); hinge.rotation.z = 1.85; housing.add(hinge);
+  add(cylY(cupR, cupR + 0.04, cupTop - cupB, 10), paint, oscTop, [cupX, (cupTop + cupB) / 2, cupZ], smooth);
+  add(cylY(cupR + 0.05, cupR + 0.05, 0.05, 10), N.shade, oscTop, [cupX, cupTop - 0.02, cupZ], smooth);
+  for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2 + 0.3; add(chamferBox(0.1, 0.09, 0.14, 0.02), M.dark, oscTop, [cupX + Math.cos(a) * (cupR + 0.01), cupTop - 0.11, cupZ + Math.sin(a) * (cupR + 0.01)]).rotation.y = -a; }
+  const hinge = new THREE.Group(); hinge.position.set(cupX - cupR + 0.02, cupTop + 0.01, cupZ); hinge.rotation.z = 1.85; oscTop.add(hinge);
   add(cylY(cupR - 0.03, cupR - 0.03, 0.06, 10), N.shade, hinge, [cupR - 0.03, 0.03, 0], smooth);
   // loader's hatch and periscopes, seated on the roof
-  { const hx = cupX + 0.2, hzz = d.tw * 0.2, hr = 0.24, hb = seat(hx, hzz, hr); add(cylY(hr, hr + 0.02, roofY(hx, hzz) + 0.07 - hb, 10), N.shade, housing, [hx, (roofY(hx, hzz) + 0.07 + hb) / 2, hzz], smooth); }
-  for (const sg of [-1, 1]) { const px = front * 0.42, pz = sg * d.tw * 0.13, pb = seat(px, pz, 0.12); add(chamferBox(0.18, roofY(px, pz) + 0.12 - pb, 0.22, 0.025), M.dark, housing, [px, (roofY(px, pz) + 0.12 + pb) / 2, pz]); }
+  { const hx = cupX + 0.2, hzz = d.tw * 0.2, hr = 0.24, hb = seat(hx, hzz, hr); add(cylY(hr, hr + 0.02, roofY(hx, hzz) + 0.07 - hb, 10), N.shade, oscTop, [hx, (roofY(hx, hzz) + 0.07 + hb) / 2, hzz], smooth); }
+  for (const sg of [-1, 1]) { const px = front * 0.42, pz = sg * d.tw * 0.13, pb = seat(px, pz, 0.12); add(chamferBox(0.18, roofY(px, pz) + 0.12 - pb, 0.22, 0.025), M.dark, oscTop, [px, (roofY(px, pz) + 0.12 + pb) / 2, pz]); }
   // roof machine gun on a post planted in the roof
   const mgX = cupX + 0.36, mgZ = d.tw * 0.02, mgBase = seat(mgX, mgZ, 0.06);
-  const mg = new THREE.Group(); mg.position.set(mgX, roofY(mgX, mgZ) + 0.3, mgZ); housing.add(mg);
+  const mg = new THREE.Group(); mg.position.set(mgX, roofY(mgX, mgZ) + 0.3, mgZ); oscTop.add(mg);
   add(chamferBox(0.38, 0.12, 0.12, 0.025), M.dark, mg, [0.1, 0, 0]);
   add(cylX(0.035, 0.035, 0.62, 6), M.dark, mg, [0.58, 0.02, 0], smooth);
-  add(chamferBox(0.08, mg.position.y - mgBase, 0.08, 0.015), M.dark, housing, [mgX, (mg.position.y + mgBase) / 2, mgZ]);
+  add(chamferBox(0.08, mg.position.y - mgBase, 0.08, 0.015), M.dark, oscTop, [mgX, (mg.position.y + mgBase) / 2, mgZ]);
   // handrail: follows the turret wall a hand's width out, on brackets that reach the surface
   if (!casemate) {
     const railY = d.th * 0.5, pts = [], wall = [];
@@ -409,56 +416,82 @@ function buildModel(spec, team) {
     }
     for (let k = 0; k < pts.length - 1; k++) {
       const a = pts[k], b = pts[k + 1], mid = a.clone().add(b).multiplyScalar(0.5), len = a.distanceTo(b) + 0.04;
-      add(cylX(0.035, 0.035, len, 5), M.steel, housing, [mid.x, mid.y, mid.z], smooth).rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
+      add(cylX(0.035, 0.035, len, 5), M.steel, oscTop, [mid.x, mid.y, mid.z], smooth).rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
     }
     for (const k of [0, 2, 4, 6, 8]) { // brackets from the rail back into the wall
       const a = wall[k].clone().sub(new THREE.Vector3(wall[k].x, 0, wall[k].z).normalize().multiplyScalar(0.05)), b = pts[k], mid = a.clone().add(b).multiplyScalar(0.5);
-      add(cylX(0.03, 0.03, a.distanceTo(b) + 0.03, 4), M.steel, housing, [mid.x, mid.y, mid.z], smooth).rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
+      add(cylX(0.03, 0.03, a.distanceTo(b) + 0.03, 4), M.steel, oscTop, [mid.x, mid.y, mid.z], smooth).rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
     }
   }
   // rear stowage basket (box-type turrets) or smoke dischargers
   if (!PROF && !casemate) for (const sg of [-1, 1]) {
     const rx = front - d.tl * 0.3, rz = sg * (polyR(sg * Math.PI / 2) + 0.07);
-    add(chamferBox(0.5, 0.16, 0.16, 0.03), N.shade, housing, [rx, d.th * 0.72, rz]);
-    for (let k = 0; k < 3; k++) { const tube = add(cylY(0.055, 0.055, 0.2, 8), M.dark, housing, [rx - 0.15 + k * 0.15, d.th * 0.72 + 0.14, rz + sg * 0.02], smooth); tube.rotation.set(sg * 0.35, 0, -0.35); }
+    add(chamferBox(0.5, 0.16, 0.16, 0.03), N.shade, oscTop, [rx, d.th * 0.72, rz]);
+    for (let k = 0; k < 3; k++) { const tube = add(cylY(0.055, 0.055, 0.2, 8), M.dark, oscTop, [rx - 0.15 + k * 0.15, d.th * 0.72 + 0.14, rz + sg * 0.02], smooth); tube.rotation.set(sg * 0.35, 0, -0.35); }
   }
   if (d.turret !== 'dome' && d.turret !== 'round') {
     const bx = back - 0.3, bw = d.tw * 0.8;
-    add(chamferBox(0.56, d.th * 0.42, bw, 0.03), N.shade, housing, [bx + 0.22, d.th * 0.3, 0]);
-    for (const [y] of [[d.th * 0.55]]) add(chamferBox(0.06, 0.06, bw + 0.06, 0.015), M.steel, housing, [bx - 0.02, y, 0]);
+    add(chamferBox(0.56, d.th * 0.42, bw, 0.03), N.shade, oscTop, [bx + 0.22, d.th * 0.3, 0]);
+    for (const [y] of [[d.th * 0.55]]) add(chamferBox(0.06, 0.06, bw + 0.06, 0.015), M.steel, oscTop, [bx - 0.02, y, 0]);
   } else {
-    add(chamferBox(0.36, d.th * 0.32, d.tw * 0.55, 0.03), N.shade, housing, [back - 0.05, d.th * 0.28, 0]);
+    add(chamferBox(0.36, d.th * 0.32, d.tw * 0.55, 0.03), N.shade, oscTop, [back - 0.05, d.th * 0.28, 0]);
   }
-  if (spec.reward) addDragon(add, M, housing, [-d.tl * 0.16, d.th + 0.02, d.tw * 0.04], 1.3);
+  if (osc) {
+    const bl = Math.min(0.9, d.tl * 0.3), bx = back + bl / 2 + 0.05;
+    add(chamferBox(bl, d.th * 0.2, d.tw * 0.62, 0.03), N.shade, oscTop, [bx, d.th + d.th * 0.1 - 0.02, 0]);
+    add(chamferBox(bl * 0.6, 0.05, d.tw * 0.3, 0.015), M.dark, oscTop, [bx, d.th + d.th * 0.2, 0]);
+  }
+  if (spec.reward) addDragon(add, M, oscTop, [-d.tl * 0.16, d.th + 0.02, d.tw * 0.04], 1.3);
   // antenna with a base
   { const ax = back * 0.62, az = d.tw * 0.24, ab = seat(ax, az, 0.08), at = roofY(ax, az) + 0.1;
-    add(cylY(0.07, 0.09, at - ab, 6), M.dark, housing, [ax, (at + ab) / 2, az], smooth);
-    add(cylY(0.016, 0.024, 2.0, 4), M.dark, housing, [ax, at + 1.0, az], smooth); }
+    add(cylY(0.07, 0.09, at - ab, 6), M.dark, oscTop, [ax, (at + ab) / 2, az], smooth);
+    add(cylY(0.016, 0.024, 2.0, 4), M.dark, oscTop, [ax, at + 1.0, az], smooth); }
 
   // ---- gun: elevation pivot -> recoiling barrel (faceted tubes, evacuator, nation muzzle brake)
+  // oscillating turrets pivot near the middle of the turret: the barrel starts further forward of its pivot
   const gun = new THREE.Group();
-  gun.position.set(tf + 0.1, d.th * 0.45, 0);
+  const trunX = osc ? front * 0.1 : tf + 0.1, trunY = osc ? collar + 0.12 : d.th * 0.45, bo = osc ? tf + 0.1 - trunX : 0;
+  gun.position.set(trunX, trunY, 0);
   turret.add(gun);
+  if (osc) { pivot.position.set(trunX, trunY, 0); oscTop.position.set(-trunX, -trunY, 0); }
   const barrel = new THREE.Group();
   gun.add(barrel);
-  add(cylX(gr * 1.35, gr * 1.45, gl * 0.3, 10), paint, barrel, [gl * 0.15, 0, 0], smooth);
-  add(cylX(gr * 1.12, gr * 1.22, gl * 0.66, 10), paint, barrel, [gl * 0.63, 0, 0], smooth);
-  add(cylX(gr * 1.7, gr * 1.7, gl * 0.1, 10), N.shade, barrel, [gl * 0.5, 0, 0], smooth);         // bore evacuator
-  for (const xx of [gl * 0.44, gl * 0.56]) add(cylX(gr * 1.78, gr * 1.78, 0.04, 10), paint, barrel, [xx, 0, 0], smooth);
+  const muzzles = [];
+  const W = spec.weapon || {};
+  if (W.type === 'autocannon') {
+    // twin autocannons: slim tubes with perforated muzzle brakes, fed from the bustle magazine
+    const n = W.barrels || 1, gz = n > 1 ? gr * 3.2 : 0, ay = (d.th * 0.45) - trunY;
+    for (let i = 0; i < n; i++) {
+      const z = n > 1 ? (i ? 1 : -1) * gz : 0;
+      add(cylX(gr * 1.6, gr * 1.8, gl * 0.22, 8), N.shade, barrel, [bo + gl * 0.11, ay, z], smooth);
+      add(cylX(gr * 0.95, gr * 1.05, gl * 0.82, 8), paint, barrel, [bo + gl * 0.58, ay, z], smooth);
+      add(cylX(gr * 1.45, gr * 1.45, gl * 0.12, 8), M.dark, barrel, [bo + gl * 0.94, ay, z], smooth);
+      for (let k = 0; k < 3; k++) add(cylX(gr * 1.6, gr * 1.6, 0.03, 8), N.shade, barrel, [bo + gl * 0.9 + k * gl * 0.04, ay, z], smooth);
+      const mz = new THREE.Object3D(); mz.position.set(bo + gl + 0.05, ay, z); barrel.add(mz); muzzles.push(mz);
+    }
+    add(chamferBox(0.3, gr * 3, gz * 2 + gr * 3, 0.02), N.shade, barrel, [bo + 0.08, ay, 0]);   // cradle joining the guns
+  } else {
+  add(cylX(gr * 1.35, gr * 1.45, gl * 0.3, 10), paint, barrel, [bo + gl * 0.15, (d.th * 0.45) - trunY, 0], smooth);
+  const ay0 = (d.th * 0.45) - trunY;
+  add(cylX(gr * 1.12, gr * 1.22, gl * 0.66, 10), paint, barrel, [bo + gl * 0.63, ay0, 0], smooth);
+  add(cylX(gr * 1.7, gr * 1.7, gl * 0.1, 10), N.shade, barrel, [bo + gl * 0.5, ay0, 0], smooth);         // bore evacuator
+  for (const xx of [gl * 0.44, gl * 0.56]) add(cylX(gr * 1.78, gr * 1.78, 0.04, 10), paint, barrel, [bo + xx, ay0, 0], smooth);
   if (spec.nation === 'usa' || d.turret === 'wedge') {
-    add(cylX(gr * 1.4, gr * 1.4, gl * 0.06, 10), N.shade, barrel, [gl * 0.97, 0, 0], smooth);
+    add(cylX(gr * 1.4, gr * 1.4, gl * 0.06, 10), N.shade, barrel, [bo + gl * 0.97, ay0, 0], smooth);
   } else if (spec.nation === 'germany') { // double-baffle brake
-    add(chamferBox(gr * 2.2, gr * 2.4, gr * 3.4, 0.02), N.shade, barrel, [gl - gr * 2.2, 0, 0]);
-    add(chamferBox(gr * 2.2, gr * 2.4, gr * 3.4, 0.02), N.shade, barrel, [gl - gr * 0.3, 0, 0]);
-    add(cylX(gr * 1.1, gr * 1.1, gr * 1.6, 8), paint, barrel, [gl - gr * 1.25, 0, 0], smooth);
+    add(chamferBox(gr * 2.2, gr * 2.4, gr * 3.4, 0.02), N.shade, barrel, [bo + gl - gr * 2.2, ay0, 0]);
+    add(chamferBox(gr * 2.2, gr * 2.4, gr * 3.4, 0.02), N.shade, barrel, [bo + gl - gr * 0.3, ay0, 0]);
+    add(cylX(gr * 1.1, gr * 1.1, gr * 1.6, 8), paint, barrel, [bo + gl - gr * 1.25, ay0, 0], smooth);
   } else { // slotted block brake
-    add(chamferBox(gr * 3.6, gr * 2.5, gr * 2.7, 0.025), N.shade, barrel, [gl - gr * 1.0, 0, 0]);
-    for (const sg of [-1, 1]) for (let k = 0; k < 3; k++) add(chamferBox(gr * 0.45, gr * 1.6, 0.02, 0.005), M.dark, barrel, [gl - gr * 2.2 + k * gr * 0.9, 0, sg * gr * 1.36]);
+    add(chamferBox(gr * 3.6, gr * 2.5, gr * 2.7, 0.025), N.shade, barrel, [bo + gl - gr * 1.0, ay0, 0]);
+    for (const sg of [-1, 1]) for (let k = 0; k < 3; k++) add(chamferBox(gr * 0.45, gr * 1.6, 0.02, 0.005), M.dark, barrel, [bo + gl - gr * 2.2 + k * gr * 0.9, ay0, sg * gr * 1.36]);
   }
-  add(cylX(gr * 0.75, gr * 0.75, 0.02, 10), M.dark, barrel, [gl + 0.005, 0, 0], smooth);   // bore
+  add(cylX(gr * 0.75, gr * 0.75, 0.02, 10), M.dark, barrel, [bo + gl + 0.005, ay0, 0], smooth);   // bore
   const muzzle = new THREE.Object3D();
-  muzzle.position.set(gl + 0.05, 0, 0);
+  muzzle.position.set(bo + gl + 0.05, ay0, 0);
   barrel.add(muzzle);
+  muzzles.push(muzzle);
+  }
 
   // soft contact shadow so the tank sits on the ground
   const blob = new THREE.Mesh(new THREE.PlaneGeometry(L * 1.25, d.W * 1.35).rotateX(-Math.PI / 2), contactShadowMat());
@@ -467,10 +500,10 @@ function buildModel(spec, team) {
   root.add(blob);
 
   // fewer draw calls: merge the static parts of each moving group by material
-  const merged = [...mergeGroup(barrel, [], H + d.th * 0.45), ...mergeGroup(turret, [gun], H), ...mergeGroup(body, [turret], 0)];
+  const merged = [...mergeGroup(barrel, [], H + d.th * 0.45), ...(osc ? mergeGroup(pivot, [], H) : []), ...mergeGroup(turret, [gun, pivot].filter(Boolean), H), ...mergeGroup(body, [turret], 0)];
   if (casemate) merged.push(...mergeGroup(housing, [], H));
   const trackMeshes = tracks.map((tm) => merged.find((m) => m.material === tm));
-  return { root, body, turret, gun, barrel, muzzle, proxies, visuals: merged, tracks, trackMeshes, wheels, paint, trackEnds: [tx0, tx1, R] };
+  return { root, body, turret, gun, barrel, muzzle: muzzles[0], muzzles, osc: pivot, proxies, visuals: merged, tracks, trackMeshes, wheels, paint, trackEnds: [tx0, tx1, R] };
 }
 
 const KEEP_ATTRS = ['position', 'normal', 'uv', 'faceUv', 'faceSize'];
@@ -541,7 +574,14 @@ export class Vehicle {
     this.kitReadyAt = 0;
     this.spottedBy = [0, 0]; // time until which each team sees this vehicle
     this.alive = true;
-    this.reloadLeft = 0;
+    this.reloadLeft = 0; this.spare = 0;
+    // weapon cycle (see nations.js applyWeapon): every tank starts the battle with a full magazine
+    this.weapon = this.spec.weapon || { type: 'cannon', mag: 1, reload: this.spec.reload };
+    this.magLeft = this.weapon.mag;
+    this.magAmmo = 'AP';               // the round type loaded in the magazine (selection changes the next load)
+    this.magReloading = false;
+    this.reloadTotal = this.spec.reload; // length of the current wait, for reload rings
+    this.barrelIdx = 0;
     this.dispersion = this.spec.disp * 2;
     this.ammo = 'AP';
     this.input = { throttle: 0, steer: 0, aim: null };
@@ -646,7 +686,14 @@ export class Vehicle {
     const target = s.disp * (1 + (s.bloom || 1) * (0.11 * Math.abs(this.speed) + 1.1 * Math.abs(this.turretRate) + 0.6 * Math.abs(this.yawRate)));
     if (target > this.dispersion) this.dispersion += (target - this.dispersion) * Math.min(1, dt * 10);
     else this.dispersion += (target - this.dispersion) * (1 - Math.exp((-dt * 2.3) / s.aimTime));
-    if (this.reloadLeft > 0) this.reloadLeft = Math.max(0, this.reloadLeft - dt);
+    this.spare = 0;
+    if (this.reloadLeft > 0) {
+      const r = this.reloadLeft - dt;
+      this.reloadLeft = Math.max(0, r);
+      this.spare = r < 0 ? -r : 0;            // part of this frame already past the reload: keeps the rate of fire exact
+      if (this.reloadLeft === 0 && this.magReloading) this.loadMag();
+    }
+    if (this.osc) this.osc.rotation.z = Math.max(this.spec.elev[0], Math.min(0.2, this.gunPitch));   // oscillating turret tilts with the gun
 
     // --- running gear visuals
     [this.vL, this.vR].forEach((v, i) => {
@@ -655,7 +702,8 @@ export class Vehicle {
       this.markDist[i] += Math.abs(dist);
     });
     this.recoil += dt;
-    const k = this.recoil < 0.05 ? this.recoil / 0.05 : Math.max(0, 1 - (this.recoil - 0.05) / 0.6) ** 2;
+    const rec = this.weapon.type === 'autocannon' ? 0.1 : 0.6;
+    const k = this.recoil < 0.03 ? this.recoil / 0.03 : Math.max(0, 1 - (this.recoil - 0.03) / rec) ** 2;
     this.barrel.position.x = -0.5 * k * (this.spec.blast || 1);
   }
 
@@ -786,30 +834,66 @@ export class Vehicle {
 
   muzzleRay() {
     this.root.updateMatrixWorld(true);
-    const o = this.muzzle.getWorldPosition(new THREE.Vector3());
-    const d = new THREE.Vector3(1, 0, 0).transformDirection(this.muzzle.matrixWorld).normalize();
+    const mz = this.muzzles[this.barrelIdx % this.muzzles.length];   // twin guns fire alternately
+    const o = mz.getWorldPosition(new THREE.Vector3());
+    const d = new THREE.Vector3(1, 0, 0).transformDirection(mz.matrixWorld).normalize();
     return { origin: o, dir: d };
+  }
+
+  get magazine() { return this.weapon.type !== 'cannon'; }
+  /** Refill the magazine with the selected round type (special rounds: as many as are left). */
+  loadMag() {
+    this.magReloading = false;
+    if (this.ammo === 'SP' && this.spLeft <= 0) this.ammo = 'AP';
+    this.magAmmo = this.ammo;
+    this.magLeft = this.ammo === 'SP' ? Math.min(this.weapon.mag, this.spLeft) : this.weapon.mag;
+  }
+  /** Start a full magazine reload now (magazine empty, or unloaded to change round type). */
+  startMagReload() {
+    this.magLeft = 0;
+    this.magReloading = true;
+    this.reloadLeft = this.reloadTotal = this.weapon.reload;
+  }
+  /**
+   * Select a round type. Cannon: the next shell, after a partial reload. Magazine weapons: the magazine holds
+   * one type, so changing it unloads the magazine (full reload); during a magazine reload it is free.
+   */
+  selectAmmo(a) {
+    if (a === this.ammo && (!this.magazine || this.magReloading || a === this.magAmmo)) return false;
+    this.ammo = a;
+    if (!this.magazine) {
+      if (this.reloadLeft < this.spec.reload * 0.6) this.reloadLeft = this.reloadTotal = this.spec.reload * 0.6;
+    } else if (!this.magReloading && a !== this.magAmmo) this.startMagReload();
+    return true;
   }
 
   /** Returns a shell launch (origin + velocity) with dispersion applied, or null while reloading. */
   fire() {
     if (!this.alive || this.reloadLeft > 0) return null;
-    if (this.ammo === 'SP' && this.spLeft <= 0) this.ammo = 'AP';
-    const am = this.spec.ammo[this.ammo];
-    if (this.ammo === 'SP') this.spLeft--;
+    const W = this.weapon, mag = this.magazine;
+    if (mag && this.magLeft <= 0) { if (!this.magReloading) this.startMagReload(); return null; }
+    let type = mag ? this.magAmmo : this.ammo;
+    if (type === 'SP' && this.spLeft <= 0) type = this.ammo = 'AP';
+    const am = this.spec.ammo[type];
+    if (type === 'SP') this.spLeft--;
     const { origin, dir } = this.muzzleRay();
     const a = Math.atan(this.dispersion / 100) * Math.sqrt(Math.random()), t = Math.random() * Math.PI * 2;
     const u = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
     const v = new THREE.Vector3().crossVectors(u, dir).normalize();
     dir.addScaledVector(u, Math.tan(a) * Math.cos(t)).addScaledVector(v, Math.tan(a) * Math.sin(t)).normalize();
-    this.reloadLeft = this.spec.reload;
+    if (!mag) this.reloadLeft = this.reloadTotal = this.spec.reload;
+    else if (--this.magLeft > 0) { this.reloadTotal = W.intra; this.reloadLeft = Math.max(0.01, W.intra - this.spare); }   // next shell from the magazine
+    else this.startMagReload();                                                  // empty: refill automatically
+    this.barrelIdx++;
     this.lastFire = this.game.time;
     this.recoil = 0;
-    this.dispersion *= 1.9;
-    const kick = 0.6 * (this.spec.blast || 1) * Math.sqrt(55 / (this.mass || 55)); // big guns rock light hulls hardest
+    // bloom: a cannon shot throws the aim off; an autoloader's rammer less; an autocannon walks it a little per round
+    if (W.type === 'autocannon') this.dispersion = Math.min(this.spec.disp * 3, this.dispersion + this.spec.disp * 0.3);
+    else this.dispersion *= W.type === 'autoloader' ? 1.6 : 1.9;
+    const kick = (W.type === 'autocannon' ? 0.1 : 0.6) * (this.spec.blast || 1) * Math.sqrt(55 / (this.mass || 55)); // big guns rock light hulls hardest
     this.pitchV += kick * Math.cos(this.turretYaw);
     this.rollV -= kick * Math.sin(this.turretYaw);
-    return { origin, dir: dir.clone(), vel: dir.multiplyScalar(am.speed), ammoType: this.ammo, ammo: am, owner: this };
+    return { origin, dir: dir.clone(), vel: dir.multiplyScalar(am.speed), ammoType: type, ammo: am, owner: this, rapid: W.type === 'autocannon' };
   }
 
   /** A hit on the drive sprocket or idler knocks the track off: the hull can't move until repaired. */

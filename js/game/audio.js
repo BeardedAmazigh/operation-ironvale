@@ -76,6 +76,11 @@ export class GameAudio {
     this.tone({ f0: 95 / size, f1: 30 / size, dur: 0.45 + 0.12 * size, gain: 0.8 + 0.2 * size, dist });
     if (!far) this.noiseHit({ type: 'highpass', freq: 2500, dur: 0.12, gain: 0.35, dist });
   }
+  autocannon(dist = 0) {
+    // a short, sharp crack with a little thump: reads as a stream at 5 rounds a second
+    this.noiseHit({ type: 'bandpass', freq: dist > 60 ? 900 : 2200, q: 0.8, dur: 0.16, gain: 0.55, dist });
+    this.tone({ type: 'triangle', f0: 180, f1: 70, dur: 0.12, gain: 0.45, dist });
+  }
   explosion(dist = 0) {
     this.noiseHit({ type: 'lowpass', freq: 1600, sweep: 90, dur: 2.0, gain: 1.0, dist });
     this.tone({ f0: 70, f1: 22, dur: 0.9, gain: 1.1, dist });

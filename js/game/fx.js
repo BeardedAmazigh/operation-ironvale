@@ -172,10 +172,25 @@ export class Effects {
     }
   }
 
+  /** Autocannon round: a short flash and a puff, no point light (lights are costly at 5 rounds a second). */
+  muzzleSmall(origin, dir) {
+    for (let i = 0; i < 4; i++) {
+      const sp = 3 + Math.random() * 6;
+      this.smoke.emit({ x: origin.x, y: origin.y, z: origin.z, vx: dir.x * sp + (Math.random() - 0.5) * 1.5, vy: dir.y * sp + Math.random() * 0.8, vz: dir.z * sp + (Math.random() - 0.5) * 1.5,
+        life: 0.9 + Math.random() * 0.8, s0: 0.3, s1: 1.4 + Math.random(), c0: [0.76, 0.73, 0.67], c1: [0.6, 0.58, 0.55], a0: 0.4, a1: 0, drag: 2.5, grav: -0.3 });
+    }
+    for (let i = 0; i < 5; i++) {
+      const sp = 4 + Math.random() * 10;
+      this.glow.emit({ x: origin.x, y: origin.y, z: origin.z, vx: dir.x * sp + (Math.random() - 0.5) * 2, vy: dir.y * sp + (Math.random() - 0.5) * 2, vz: dir.z * sp + (Math.random() - 0.5) * 2,
+        life: 0.06 + Math.random() * 0.05, s0: 0.9, s1: 0.3, c0: [1, 0.88, 0.55], c1: [1, 0.4, 0.08], a0: 1, a1: 0, drag: 4 });
+    }
+    this.glow.emit({ x: origin.x + dir.x * 0.4, y: origin.y + dir.y * 0.4, z: origin.z + dir.z * 0.4, life: 0.05, s0: 1.8, s1: 1, c0: [1, 0.92, 0.7], a0: 1, a1: 0 });
+  }
+
   tracer(shell) {
     const color = shell.ammoType === 'HE' ? 0xff7a2a : 0xffd27a;
     const m = new THREE.Mesh(this.tracerGeo, new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-    m.scale.set(4, 1.4, 1.4);
+    if (shell.rapid) m.scale.set(2.6, 0.7, 0.7); else m.scale.set(4, 1.4, 1.4);
     this.scene.add(m);
     shell.tracer = m;
   }

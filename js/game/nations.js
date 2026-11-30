@@ -1,5 +1,5 @@
 /**
- * Tier X line-up: three nations x four classes, plus the Strider reward tank.
+ * Tier X line-up: four nations x four classes, plus the Strider reward tank.
  * Final stats = class baseline x nation modifiers (+ the nation's hull/turret shape, which changes how armour
  * actually behaves because hits are resolved against the real plate geometry).
  * All vehicle names are original.
@@ -23,6 +23,34 @@ function applyCaliber(s, classDims) {
   s.ammo.HE.pen = Math.round(cal * 0.5);                                                 // HE penetration ~ half the calibre
   s.ammo.HE.splash = +(3 + cal / 28).toFixed(1);
   s.blast = +Math.min(1.7, Math.max(0.6, (cal / 115) ** 0.9)).toFixed(2);               // muzzle flash, smoke, recoil, shake
+}
+
+/**
+ * Weapon type. Every gun is a cannon by default (one shell, then spec.reload). Magazine weapons keep the
+ * same shells, hit resolution and effects; only the firing cycle differs, all from this data:
+ *   autoloader  { mag, intra, reload }   shells in the magazine, s between them, s to refill once empty
+ *   autocannon  { mag, rpm, reload, barrels }  hold to fire; a stream of small projectiles, then a reload
+ * spec.reload stays "time to the next full volley" so older code (AI, garage) keeps working.
+ */
+function applyWeapon(s, w) {
+  if (!w || w.type === 'cannon') { s.weapon = { type: 'cannon', mag: 1, reload: s.reload }; return; }
+  const W = (s.weapon = { ...w });
+  if (w.pen) s.ammo.AP.pen = w.pen;
+  s.ammo.SP.pen = Math.round(s.ammo.AP.pen * 1.25);
+  if (W.type === 'autocannon') {
+    W.intra = 60 / W.rpm;
+    for (const a of Object.values(s.ammo)) a.speed = Math.round(a.speed * (w.speed || 1));
+    s.ammo.HE.dmg = w.heDmg; s.ammo.HE.splash = w.heSplash;
+    s.ammo.SP.count = w.spCount;
+    if (w.gunLen) s.dims.gunLen = w.gunLen;
+    s.blast = 0.35;
+    s.bloom = (s.bloom || 1) * 0.55;          // per-round bloom (see Vehicle.fire): the stream walks, it doesn't jump
+  }
+  s.reload = W.reload;
+  // damage over a full cycle: the magazine fired at the intra-clip rate, then the magazine reload
+  W.cycle = (W.mag - 1) * W.intra + W.reload;
+  W.burst = W.mag * s.ammo.AP.dmg;
+  W.dpm = Math.round((W.burst * 60) / W.cycle);
 }
 
 // ---------------------------------------------------------------- class baselines
@@ -109,8 +137,37 @@ export const NATIONS = {
     shape: { turret: 'slab', pike: false, ufp: 35, ufpHeavy: 62, td: { turret: 'casemate', tx: 0.7 }, dims: {}, heavyDims: { L: 1.12, W: 1.08, H: 1.15, th: 1.15, tl: 1.1, tw: 1.06, wheelR: 1.1 } },
     camo: { pattern: 'ambush', valley: ['#b09a60', '#4c5835', '#6b4a32'], desert: ['#cbb27c', '#8e7046', '#6d5c3c'], snow: ['#e2e5e5', '#8a8f8f', '#b09a60'] },
   },
+  france: {
+    paper: { body: '#dcb21e', track: '#4f4a40' },
+    name: 'France', style: 'Burst', color: '#e8c840',
+    blurb: 'Autoloaders: a magazine of shells fired in a quick burst, then a long reload. Fast, thinly armoured, good gun depression. The light tank carries a rapid-fire autocannon.',
+    names: { light: 'Éclair', medium: 'Bourrasque', heavy: 'Colosse', td: 'Faucheur' },
+    // damage per shot is set by the weapon (magazine guns trade sustained damage for burst)
+    alpha: { light: 30, medium: 240, heavy: 360, td: 420 },
+    depression: { light: 9, medium: 9, heavy: 8, td: 10 },
+    mods: { view: 1.02, disp: 1.04, aimTime: 1, bloom: 1, dmg: 1, dpm: 1, pen: 1, speed: 1.05, camo: 1.05, hp: 0.95 },
+    armor: { light: 0.7, medium: 0.76, heavy: { ufp: 0.82, lfp: 0.75, side: 0.7, rear: 0.75, tfront: 0.8, tside: 0.75, trear: 0.75, mantlet: 0.85 },
+      td: { ufp: 1.05, lfp: 0.8, tfront: 1.05, mantlet: 1, side: 0.75, rear: 0.8 } },
+    mobility: { all: { maxF: 1.08, accel: 1.1 }, light: { maxF: 1.06, yaw: 1.1, turretSpeed: 1.25 }, heavy: { maxF: 1.15, accel: 1.15, yaw: 1.1 } },
+    massMul: 0.82,
+    special: { key: 'SP', label: 'APDS', kind: 'apcr', dmg: 1, pen: 1.25, speed: 1.35, count: 9, hint: 'Discarding sabot: very fast, high penetration, loses some over distance' },
+    shape: { turret: 'osc', pike: false, pikeHeavy: true, ufp: 24, td: { turret: 'casemate', tx: -1.35 }, dims: { H: 0.92, th: 0.9 },
+      lightDims: { L: 0.94, H: 0.9, tl: 0.95 }, heavyDims: { L: 1.06, tl: 1.12, tw: 1.02 } },
+    camo: { pattern: 'bands', valley: ['#d4b843', '#4c5835', '#7a5a34'], desert: ['#d9c27a', '#9a7a48', '#6d5c3c'], snow: ['#e6e8e6', '#d4b843', '#8a8f8f'] },
+    /**
+     * Magazine weapons, configured per class (see Vehicle.fire): cannon (default) | autoloader | autocannon.
+     * autoloader: mag shells, intra s between shells, reload s to refill the empty magazine.
+     * autocannon: hold the trigger; mag rounds at rpm, each round a real projectile; barrels alternate.
+     */
+    weapon: {
+      light: { type: 'autocannon', mag: 36, rpm: 300, reload: 15, barrels: 2, pen: 75, heDmg: 42, heSplash: 1.6, speed: 1.15, spCount: 72, gunLen: 3.1 },
+      medium: { type: 'autoloader', mag: 3, intra: 2.5, reload: 10, pen: 230 },
+      heavy: { type: 'autoloader', mag: 4, intra: 3, reload: 20, pen: 250 },
+      td: { type: 'autoloader', mag: 3, intra: 3.5, reload: 17, pen: 290 },
+    },
+  },
 };
-export const NATION_KEYS = ['ussr', 'usa', 'germany'];
+export const NATION_KEYS = ['ussr', 'usa', 'germany', 'france'];
 
 // The reward tank: unlocked by winning on every map
 export const REWARD = {
@@ -162,10 +219,13 @@ function build(nk, ck) {
     if (sh.td.tx !== undefined) s.dims.tx = sh.td.tx;
     if (sh.td.turret !== 'casemate') { delete s.traverse; s.turretSpeed = 0.45; s.dims.tx = -0.4; s.dims.tl *= 0.85; s.dims.tw *= 0.85; }
   }
+  if (ck === 'heavy' && sh.pikeHeavy) s.dims.pike = true;
+  if (ck === 'light' && sh.lightDims) for (const [k, v] of Object.entries(sh.lightDims)) s.dims[k] *= v;
   if (nk === 'germany') s.dims.skirts = true;
   s.camoScheme = N.camo;
   s.paper = N.paper;
   applyCaliber(s, C.dims);
+  applyWeapon(s, N.weapon?.[ck]);
   return s;
 }
 
@@ -190,6 +250,7 @@ export const SPECS = {};
 for (const nk of NATION_KEYS) for (const ck of CLASS_KEYS) SPECS[`${nk}_${ck}`] = build(nk, ck);
 SPECS.strider = reward();
 applyCaliber(SPECS.strider, { gunLen: 5.6 });
+applyWeapon(SPECS.strider);
 
 /** Shell behaviour by kind, used in hit resolution. */
 export const SHELLS = {
