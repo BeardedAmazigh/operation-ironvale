@@ -478,3 +478,48 @@ html.g-playing .home-link, html.g-playing .brand-tag { display: none; }
   .g-pcard { padding: 6px 8px; }
   .g-pick { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
+
+/* top bar: team HP + tank icons (allies left, enemies right, heavies nearest the centre) */
+.g-tdefs { position: absolute; width: 0; height: 0; overflow: hidden; }
+.g-top { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: start; width: min(760px, calc(100vw - 360px));
+  padding: 5px 10px 6px; letter-spacing: 1px; }
+.g-tmid { display: flex; gap: 12px; align-items: center; height: 20px; padding-top: 1px; }
+.g-tside { --tc: #4cdb6a; --tg: rgba(76, 219, 106, 0.5); display: grid; gap: 5px; min-width: 0; }
+.g-tside.foe { --tc: #ff4d3a; --tg: rgba(255, 77, 58, 0.5); }
+.g-thp { position: relative; height: 18px; background: rgba(0, 0, 0, 0.5); border: 1px solid var(--tc); overflow: hidden; }
+.g-thp i { position: absolute; top: 0; bottom: 0; width: 100%; }
+.g-tside.ally .g-thp i { right: 0; }
+.g-tside.foe .g-thp i { left: 0; }
+.g-thp i.g { background: rgba(255, 244, 214, 0.75); transition: width 0.5s ease-in 0.6s; }
+.g-thp i.f { background: var(--tc); box-shadow: 0 0 12px var(--tg) inset; transition: width 0.15s linear; }
+.g-tside.ally .g-thp i.f { background: linear-gradient(90deg, #237a30, var(--tc)); }
+.g-tside.foe .g-thp i.f { background: linear-gradient(270deg, #9c2416, var(--tc)); }
+.g-thp b { position: relative; display: block; text-align: center; font: 700 12px/18px var(--head); letter-spacing: 1px; color: #fff; text-shadow: 0 1px 2px #000, 0 0 4px #000; }
+.g-ticons { display: flex; gap: 3px; min-width: 0; }
+.g-tside.ally .g-ticons { flex-direction: row-reverse; }
+.g-tic { position: relative; flex: 0 1 34px; min-width: 0; display: grid; gap: 2px; color: var(--tc); filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.9)); }
+.g-tic svg { width: 100%; aspect-ratio: 26 / 14; fill: currentColor; }
+.g-tside.foe .g-tic svg { transform: scaleX(-1); }
+.g-tic b { display: block; height: 2px; width: 100%; background: var(--tc); justify-self: start; }
+.g-tside.foe .g-tic b { justify-self: end; }
+.g-tic::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 4px; background: rgba(0, 0, 0, 0.45); z-index: -1; }
+.g-tic.me { color: #ffd23f; }
+.g-tic.me b { background: #ffd23f; }
+.g-tic.unseen { opacity: 0.5; }
+.g-tic.dead { color: #77736a; opacity: 0.55; }
+.g-tic.dead::before { content: '✕'; position: absolute; left: 50%; top: -3px; transform: translateX(-50%); font: 700 13px/1 var(--head); color: #f2ecdc; }
+.g-cap { top: calc(68px + env(safe-area-inset-top)); }
+.g-lamp { top: calc(102px + env(safe-area-inset-top)); }
+@media (max-width: 1000px) { .g-top { width: calc(100vw - 140px); } }
+@media (max-width: 720px) {
+  .g-top { top: calc(58px + env(safe-area-inset-top)); width: calc(100vw - 20px); gap: 6px; padding: 4px 6px; }
+  .g-thp { height: 15px; } .g-thp b { font-size: 10px; line-height: 15px; }
+  .g-tmid { gap: 6px; height: 17px; } .g-count { font-size: 17px; } .g-timer { font-size: 14px; min-width: 44px; }
+  .g-cap { top: calc(112px + env(safe-area-inset-top)); }
+  .g-lamp { top: calc(142px + env(safe-area-inset-top)); }
+}
+@media (pointer: coarse) and (min-width: 721px) {
+  .g-top { top: calc(8px + env(safe-area-inset-top)); width: calc(100vw - 260px); }
+  .g-cap { top: calc(66px + env(safe-area-inset-top)); }
+  .g-lamp { top: calc(96px + env(safe-area-inset-top)); }
+}

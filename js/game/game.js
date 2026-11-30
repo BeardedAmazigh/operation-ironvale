@@ -398,6 +398,19 @@ function gunLine(sp) {
 }
 
 // sniper magnification levels (index 0 = third-person view)
+// top-bar class icons (side silhouettes facing the enemy); order from the centre outward
+const CLS_ORDER = ['heavy', 'medium', 'td', 'light', 'spg'];
+const clsIcon = (v) => (v.spec.arty ? 'spg' : CLS_ORDER.includes(v.cls) ? v.cls : 'medium');
+const clsRank = (v) => CLS_ORDER.indexOf(clsIcon(v));
+const TRACK = '<rect x="2" y="10" width="21" height="3.6" rx="1.8"/>';
+const TEAM_ICONS = [
+  ['heavy', `${TRACK}<path d="M1 10 3 6h20l2 4z"/><path d="M7 6 8.5 2h9L19 6z"/><rect x="18" y="3" width="8" height="1.9"/>`],
+  ['medium', `${TRACK}<path d="M2 10 4 7h17l3 3z"/><path d="M8 7 9.5 3.5h7L18 7z"/><rect x="17" y="4.4" width="9" height="1.4"/>`],
+  ['td', `${TRACK}<path d="M1 10 3 5.5h12L23 10z"/><rect x="14" y="6.4" width="12" height="1.6" transform="rotate(-4 14 7)"/>`],
+  ['light', `<rect x="4" y="10.4" width="17" height="3.2" rx="1.6"/><path d="M4 10.4 6 8h13l3 2.4z"/><path d="M9 8 10.2 5.4h5L16.4 8z"/><rect x="15.5" y="6" width="6" height="1.2"/>`],
+  ['spg', `${TRACK}<path d="M1 10 3 7h20l2 3z"/><path d="M2.5 7V3.5h9V7z"/><rect x="8" y="4" width="13" height="1.8" transform="rotate(-38 8 5)"/>`],
+].map(([k, d]) => `<symbol id="tic-${k}" viewBox="0 0 26 14">${d}</symbol>`).join('');
+
 const ZOOMS = [{ x: 1, fov: 60 }, { x: 2, fov: 30 }, { x: 5, fov: 12 }, { x: 12, fov: 5 }];
 
 const NAMES = [
@@ -643,7 +656,12 @@ class Game {
     shell.hidden = true;
     shell.innerHTML = `
       <div class="g-hud">
-        <div class="g-top"><span class="g-count ally">7</span><span class="g-timer">8:00</span><span class="g-count foe">7</span></div>
+        <div class="g-top">
+          <div class="g-tside ally"><div class="g-thp"><i class="g"></i><i class="f"></i><b></b></div><div class="g-ticons"></div></div>
+          <div class="g-tmid"><span class="g-count ally">7</span><span class="g-timer">8:00</span><span class="g-count foe">7</span></div>
+          <div class="g-tside foe"><div class="g-thp"><i class="g"></i><i class="f"></i><b></b></div><div class="g-ticons"></div></div>
+        </div>
+        <svg class="g-tdefs" aria-hidden="true"><defs>${TEAM_ICONS}</defs></svg>
         <div class="g-cap"><div class="g-capbar"><i class="a"></i><i class="e"></i></div><span class="g-captxt">CAPTURE POINT</span></div>
         <div class="g-roster ally"></div><div class="g-roster foe"></div>
         <div class="g-spec"></div>
@@ -687,6 +705,7 @@ class Game {
       rosterA: $('.g-roster.ally'), rosterE: $('.g-roster.foe'), spec: $('.g-spec'), dlog: $('.g-dlog'), board: $('.g-board'), lamp: $('.g-lamp'), camo: $('.g-camo'), tankview: $('.g-tankview canvas'), kit: $('.g-kit'), mini: $('.g-minimap'), xhair: $('.g-xhair'), disp: $('.g-disp'), reload: $('.g-reload'),
       xinfo: $('.g-xinfo'), lockon: $('.g-lockon'), lockd: $('.g-lockd span'), xtime: $('.g-xtime'), xmag: $('.g-xmag'), msgs: $('.g-msgs'), bars: $('.g-bars'), dmgdir: $('.g-dmgdir'), flash: $('.g-flash'), scope: $('.g-scope'), zoom: $('.g-zoom'),
       hp: $('.g-hp i'), hpTxt: $('.g-hp b'), speed: $('.g-speed b'), ammo: [...shell.querySelectorAll('.g-ammo button')], rl: $('.g-rl span'), mag: $('.g-mag'), pips: $('.g-pips'), acbar: $('.g-acbar i'), magTxt: $('.g-mag small'),
+      tsides: [0, 1].map((t) => { const e = $(`.g-tside.${t ? 'foe' : 'ally'}`); return { fill: e.querySelector('.g-thp .f'), ghost: e.querySelector('.g-thp .g'), txt: e.querySelector('.g-thp b'), icons: e.querySelector('.g-ticons') }; }),
       menu: $('.g-menu'), banner: $('.g-banner'), stick: $('.g-stick'), knob: $('.g-stick i'),
     };
     this.ui.ammo.forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); this.setAmmo(b.dataset.ammo); }));
@@ -881,6 +900,7 @@ class Game {
         this.ais.push(new AI(this, v));
       });
     }
+    this.buildTeamBar();
     this.battleLeft = BATTLE_TIME;
     this.spectate = null;
     this.outcome = null;
@@ -1910,6 +1930,41 @@ class Game {
       ui.magTxt.textContent = `${lbl} · ${p.magLeft}/${W.mag} · ${W.rpm} rpm`;
     }
   }
+  // top bar: team HP totals + one icon per tank, heavies nearest the centre, then mediums, TDs, lights, artillery
+  buildTeamBar() {
+    this.teamBar = [0, 1].map((team) => {
+      const side = this.ui.tsides[team];
+      const tanks = this.vehicles.filter((v) => v.team === team)
+        .map((v, i) => ({ v, i })).sort((a, b) => clsRank(a.v) - clsRank(b.v) || a.i - b.i).map((o) => o.v);
+      side.icons.innerHTML = tanks.map((v) => `<i class="g-tic${v === this.player ? ' me' : ''}" title="${v.spec.name}"><svg viewBox="0 0 26 14"><use href="#tic-${clsIcon(v)}"/></svg><b></b></i>`).join('');
+      const els = [...side.icons.children];
+      return { team, side, total: tanks.reduce((a, v) => a + v.spec.hp, 0), shown: -1,
+        items: tanks.map((v, k) => ({ v, el: els[k], hpEl: els[k].querySelector('b'), st: '', hp: -1 })) };
+    });
+  }
+
+  updateTeamBar() {
+    if (!this.teamBar) return;
+    for (const tb of this.teamBar) {
+      let cur = 0;
+      for (const it of tb.items) {
+        const v = it.v, hp = v.alive ? Math.max(0, v.hp) : 0;
+        cur += hp;
+        const st = !v.alive ? 'dead' : tb.team === 1 && !(v.spottedBy[0] > this.time) ? 'unseen' : '';
+        if (st !== it.st) { it.el.classList.toggle('dead', st === 'dead'); it.el.classList.toggle('unseen', st === 'unseen'); it.st = st; }
+        const pct = Math.round((hp / v.spec.hp) * 100);
+        if (pct !== it.hp) { it.hpEl.style.width = `${pct}%`; it.hp = pct; }
+      }
+      cur = Math.ceil(cur);
+      if (cur !== tb.shown) {
+        tb.shown = cur;
+        const w = `${(cur / tb.total) * 100}%`;
+        tb.side.fill.style.width = w; tb.side.ghost.style.width = w;
+        tb.side.txt.textContent = `${cur.toLocaleString('en-US')} / ${tb.total.toLocaleString('en-US')}`;
+      }
+    }
+  }
+
   updateHud() {
     const p = this.player, cam = this.camera, w = this.shell.clientWidth, h = this.shell.clientHeight;
     if (this.lock && (this.state !== 'playing' || !p.alive)) this.unlockTarget();
@@ -1995,6 +2050,7 @@ class Game {
     this.ui.capE.style.width = `${cap.progress[1]}%`;
     this.ui.capTxt.textContent = cap.contested ? 'CONTESTED' : cap.team === 0 ? `ALLIES CAPTURING ${Math.floor(cap.progress[0])}%` : cap.team === 1 ? `ENEMY CAPTURING ${Math.floor(cap.progress[1])}%` : 'CAPTURE POINT';
     this.ui.capTxt.dataset.s = cap.contested ? 'c' : cap.team === 0 ? 'a' : cap.team === 1 ? 'e' : '';
+    if ((this.frameN || 0) % 5 === 0) this.updateTeamBar();
     if ((this.frameN || 0) % 10 === 0) {
       const row = (v) => `<div class="${v.alive ? '' : 'dead'}${v === this.player ? ' me' : ''}${v.team === 1 && v.alive && !(v.spottedBy[0] > this.time) ? ' unseen' : ''}"><span>${v.name.split(' · ')[0]}</span><small>${v.spec.name.split(' ')[0]}</small><i style="width:${(v.hp / v.spec.hp) * 100}%"></i></div>`;
       this.ui.rosterA.innerHTML = this.vehicles.filter((v) => v.team === 0).map(row).join('');
