@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { paperMaterial, paperize } from './paper.js';
 
 const LINES = [-300, -200, -100, 0, 100, 200, 300];      // street centrelines, both axes
 const HALF = (v) => (v === 0 ? 13 : 8);                    // boulevard is 26 m wide, other streets 16 m
@@ -138,25 +139,37 @@ function shopTexture(wall, sign, seed) {
   return t;
 }
 let CITY_MATS = null;
+/** Emissive mask for the facade/shop textures: only the glass glows. */
+function glowMask(rects) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = '#fff'; for (const [x, y, w, h] of rects) g.fillRect(x, y, w, h);
+  g.fillStyle = '#000'; g.fillRect(62, 0, 4, 128);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+const flat = (col, o = {}) => paperMaterial(col, { vertexColors: false, ...o });
 function cityMaterials() {
   if (CITY_MATS) return CITY_MATS;
   const signs = ['#7a2a22', '#24476a', '#2e5a34', '#6a5422', '#3a3a3a'];
   CITY_MATS = {
-    facades: WALLS.map((w, i) => new THREE.MeshStandardMaterial({ map: facadeTexture(w, SHUTTERS[i % SHUTTERS.length], 11 + i * 7), color: 0xcfcac2, roughness: 0.92 })),
-    shops: WALLS.map((w, i) => new THREE.MeshStandardMaterial({ map: shopTexture(w, signs[i % signs.length], 5 + i * 13), color: 0xcfcac2, roughness: 0.8 })),
-    trim: new THREE.MeshStandardMaterial({ color: 0xc9c2b4, roughness: 0.85 }),
-    roof: new THREE.MeshStandardMaterial({ color: 0x5a6068, roughness: 0.7, metalness: 0.2, flatShading: true }),   // zinc / slate
-    flat: new THREE.MeshStandardMaterial({ color: 0x4a4744, roughness: 0.95 }),
-    chimney: new THREE.MeshStandardMaterial({ color: 0x8a4a34, roughness: 0.9 }),
-    rubble: new THREE.MeshStandardMaterial({ color: 0x766c60, roughness: 1, flatShading: true }),
-    iron: new THREE.MeshStandardMaterial({ color: 0x2b2d2c, roughness: 0.5, metalness: 0.6 }),
-    lamp: new THREE.MeshStandardMaterial({ color: 0xfff1c8, emissive: 0xffd890, emissiveIntensity: 0.6, roughness: 0.4 }),
-    car: ['#7a2e26', '#2c4a6a', '#5a5f48', '#8a8a82', '#3a3a3a'].map((col) => new THREE.MeshStandardMaterial({ color: col, roughness: 0.6, metalness: 0.3, flatShading: true })),
-    burnt: new THREE.MeshStandardMaterial({ color: 0x2a2420, roughness: 1, flatShading: true }),
-    tyre: new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 1, flatShading: true }),
-    glass: new THREE.MeshStandardMaterial({ color: 0x1b2630, roughness: 0.15, metalness: 0.5 }),
-    stone: new THREE.MeshStandardMaterial({ color: 0xbdb4a4, roughness: 0.9, flatShading: true }),
-    bronze: new THREE.MeshStandardMaterial({ color: 0x4f5a44, roughness: 0.45, metalness: 0.6, flatShading: true }),
+    facades: WALLS.map((w, i) => { const m = flat(0xe6e1d8, { map: facadeTexture(w, SHUTTERS[i % SHUTTERS.length], 11 + i * 7), ink: 0.6 });
+      if (i % 3 === 1) { m.emissive.set('#ffb35a'); m.emissiveMap = glowMask([[40, 28, 48, 72]]); m.emissiveIntensity = 1.3; } return m; }),
+    shops: WALLS.map((w, i) => { const m = flat(0xe6e1d8, { map: shopTexture(w, signs[i % signs.length], 5 + i * 13), ink: 0.6 });
+      if (i % 2 === 0) { m.emissive.set('#ffc070'); m.emissiveMap = glowMask([[14, 34, 100, 94]]); m.emissiveIntensity = 1.1; } return m; }),
+    trim: flat('#e4ddcf'),
+    roof: flat('#6b7178'),                 // slate
+    flat: flat('#5a5652'),
+    chimney: flat('#9a5a44'),
+    rubble: flat('#8a8076', { ink: 0 }),
+    iron: flat('#3a3c3b'),
+    lamp: new THREE.MeshStandardMaterial({ color: 0xfff1c8, emissive: 0xffd890, emissiveIntensity: 0.9, roughness: 0.4 }),
+    car: ['#9a4a40', '#4a6a86', '#7a7f62', '#a4a49c', '#4a4a4a'].map((col) => flat(col)),
+    burnt: flat('#3a3430', { ink: 0 }),
+    tyre: flat('#262626', { ink: 0 }),
+    glass: flat('#2c3a46', { ink: 0 }),
+    stone: flat('#c9c0b0'),
+    bronze: flat('#5e6a52'),
   };
   return CITY_MATS;
 }
@@ -181,6 +194,7 @@ class Batch {
     for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
     g.applyMatrix4(m);
+    g = paperize(g, { lines: !!mat.userData?.paper, strokes: !!mat.userData?.paper });
     if (!this.map.has(mat)) this.map.set(mat, []);
     this.map.get(mat).push(g);
   }

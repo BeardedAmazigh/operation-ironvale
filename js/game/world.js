@@ -1,10 +1,9 @@
 import * as THREE from 'three';
-import { terrainLayers, terrainMaterial } from './phtex.js';
+import { paperTerrainMaterial, paperMaterial } from './paper.js';
 import { addRocks, treeSpecies, addGrassAndBushes, addHouse, addSandbags, addRoadside, addClouds, propMaterials } from './props.js';
-import { waterNormals } from './textures.js';
 import { THEMES } from './themes.js';
 import { cityLayout, buildCity, cityWaypoint } from './city.js';
-import { makeSky } from './lighting.js';
+import { makeNightSky } from './lighting.js';
 
 export const MAP = 900;          // metres, square
 const N = 300;                   // terrain grid cells per side (3 m)
@@ -212,7 +211,7 @@ export class World {
       c.multiplyScalar(0.85 + 0.3 * v);
       this.flatCols ??= [];
       // brightness variation only: the colour comes from the photo texture layers
-      const b = 0.86 + 0.26 * v;
+      const b = 0.96 + 0.08 * v;
       col.set([b, b, b], i * 3);
       // soft layer weights from the ground types around this vertex
       wl.fill(0);
@@ -228,28 +227,17 @@ export class World {
     geo.setAttribute('w1', new THREE.BufferAttribute(w1, 2));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.computeVertexNormals();
-    // photo texture layers (Poly Haven, CC0), blended per vertex by ground type
-    const TX = this.theme.tex;
-    this.terrainUniforms = {
-      tLayers: { value: null }, tNormals: { value: null }, normalStrength: { value: 1.0 },
-      layerTint: { value: TX.tint.map((t) => new THREE.Vector3(...t)) }, layerScale: { value: TX.scale },
-    };
-    const flat = [TG.grass[0], TG.mud, TG.bed, TG.rock[0], TG.dry[0], TG.road];
-    terrainLayers(TX.layers, flat, this.terrainUniforms, { brightness: TX.brightness ?? 1 });
-    this.terrain = new THREE.Mesh(geo, terrainMaterial(this.terrainUniforms));
+    // paper sheets per ground type, with hand-cut curvy borders
+    this.terrain = new THREE.Mesh(geo, paperTerrainMaterial(this.theme.paper.ground));
     this.terrain.receiveShadow = true;
     this.scene.add(this.terrain);
   }
 
   buildWater() {
-    this.waterNormal = waterNormals();
-    this.waterNormal.repeat.set(MAP / 14, MAP / 14);
+    // a flat sheet of blue (or icy) paper; a faint sheen so it reads as water
     const m = new THREE.Mesh(
       new THREE.PlaneGeometry(MAP, MAP).rotateX(-Math.PI / 2),
-      this.theme.water === 'ice'
-        ? new THREE.MeshStandardMaterial({ color: 0xcfe4ef, roughness: 0.12, metalness: 0.05, normalMap: this.waterNormal, normalScale: new THREE.Vector2(0.12, 0.12), envMapIntensity: 1.1 })
-        : new THREE.MeshStandardMaterial({ color: this.theme.key === 'desert' ? 0x2f5a5c : 0x22404a, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.86,
-          normalMap: this.waterNormal, normalScale: new THREE.Vector2(0.55, 0.55), envMapIntensity: 1.3 }),
+      paperMaterial(this.theme.paper.water, { vertexColors: false, ink: 0, grain: 0.6, roughness: this.theme.water === 'ice' ? 0.55 : 0.4 }),
     );
     m.position.y = this.water;
     m.receiveShadow = true;
@@ -260,7 +248,7 @@ export class World {
   buildSky() {
     // physically based scattering sky (sun from the theme); the game positions it around the camera
     const T = this.theme;
-    this.sky = makeSky(T.atmo, new THREE.Vector3(...T.sun.dir), T.ground.grass[0], { gain: T.atmo.gain });
+    this.sky = makeNightSky(T.key, this.rng);
     this.scene.add(this.sky);
   }
 
@@ -346,9 +334,36 @@ export class World {
       if (!this.bushGrid.has(k)) this.bushGrid.set(k, []);
       this.bushGrid.get(k).push(b);
     }
-    this.clouds = addClouds(this.scene, rng, this.theme.clouds);
+    this.clouds = [];   // paper clouds live in the night sky backdrop
     if (this.theme.snowfall) this.buildSnowfall();
+    if (!this.city && this.theme.paper.roadLine) this.buildRoadLine();
     this.buildColliderGrid();
+  }
+
+  /** White dashed centre line painted along the road. */
+  buildRoadLine() {
+    const pos = [];
+    let along = 0;
+    for (let i = 1; i < this.road.length; i++) {
+      const [ax, az] = this.road[i - 1], [bx, bz] = this.road[i], len = Math.hypot(bx - ax, bz - az);
+      const tx = (bx - ax) / len, tz = (bz - az) / len, nx = -tz * 0.14, nz = tx * 0.14;
+      for (let s0 = 0; s0 < len; s0 += 0.5) {
+        const d = (along + s0) % 7;
+        if (d > 3) continue;
+        const x0 = ax + tx * s0, z0 = az + tz * s0, s1 = Math.min(len, s0 + 0.5), x1 = ax + tx * s1, z1 = az + tz * s1;
+        if (this.groundAt(x0, z0) === 2) continue;
+        const y0 = this.heightAt(x0, z0) + 0.04, y1 = this.heightAt(x1, z1) + 0.04;
+        pos.push(x0 - nx, y0, z0 - nz, x0 + nx, y0, z0 + nz, x1 + nx, y1, z1 + nz, x0 - nx, y0, z0 - nz, x1 + nx, y1, z1 + nz, x1 - nx, y1, z1 - nz);
+      }
+      along += len;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, paperMaterial('#f2efe6', { vertexColors: false, ink: 0, side: THREE.DoubleSide }));
+    m.material.polygonOffset = true; m.material.polygonOffsetFactor = -2;
+    m.receiveShadow = true;
+    this.scene.add(m);
   }
 
   // ---------------------------------------------------------------- obstacle queries
@@ -449,8 +464,6 @@ export class World {
       }
       p.needsUpdate = true;
     }
-    this.waterNormal.offset.x += dt * 0.012;
-    this.waterNormal.offset.y += dt * 0.007;
     for (const c of this.clouds) { c.position.x += dt * 2.5; if (c.position.x > 1300) c.position.x = -1300; }
     for (const t of this.trees) if (t.fallen && t.fall < 1) { t.fall = Math.min(1, t.fall + dt * (0.6 + t.fall * 2.2)); this.setTreeMatrix(t); }
   }
@@ -459,8 +472,6 @@ export class World {
     this.parentScene.remove(this.root);
     this.root.traverse((o) => o.geometry?.dispose?.());
     this.disposed = true;
-    this.terrainUniforms?.tLayers.value?.dispose();
-    this.terrainUniforms?.tNormals.value?.dispose();
   }
 
   buildMinimap() {

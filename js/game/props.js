@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as TX from './textures.js';
-import { upgradeMaterial, triplanarRock } from './phtex.js';
+import { paperMaterial, paperize } from './paper.js';
 
 // ---------------------------------------------------------------- helpers
 function boxUV(geo, scale = 0.5) {
@@ -26,6 +26,7 @@ class Batch {
     if (worldUV) g = boxUV(g, uvScale);
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
     if (!g.attributes.normal) g.computeVertexNormals();
+    g = paperize(g, { lines: !!mat.userData?.paper, strokes: !!mat.userData?.paper });   // drawn panel lines on painted card
     if (!this.map.has(mat)) this.map.set(mat, []);
     this.map.get(mat).push(g);
   }
@@ -49,42 +50,35 @@ const MATSET = {};
 export function propMaterials(theme) {
   const key = theme?.key || 'valley';
   if (MATSET[key]) return MATSET[key];
+  const P = theme?.paper || { wall: ['#e9dfc8'], roof: '#b06a4e', rock: '#a3a097' };
+  const flat = (col, o = {}) => paperMaterial(col, { vertexColors: false, ...o });   // plain painted card
+  const tinted = (o = {}) => paperMaterial(0xffffff, { ink: 0, ...o });                // colour from vertex/instance colours
   const MATS = (MATSET[key] = {
     theme,
-    plaster: new THREE.MeshStandardMaterial({ map: key === 'desert' ? TX.adobe() : TX.plaster(), color: theme?.walls.plaster ?? 0xffffff, roughness: 0.95 }),
-    brick: new THREE.MeshStandardMaterial({ map: TX.brick(), roughness: 0.92 }),
-    roof: new THREE.MeshStandardMaterial({ map: theme?.walls.roofSnow ? TX.snowRoof() : TX.roofTiles(), roughness: theme?.walls.roofSnow ? 0.7 : 0.82 }),
-    wood: new THREE.MeshStandardMaterial({ map: TX.wood(), roughness: 0.9 }),
-    stone: new THREE.MeshStandardMaterial({ map: TX.stone(), roughness: 0.95 }),
-    dark: new THREE.MeshStandardMaterial({ color: 0x14120f, roughness: 1 }),
-    rock: new THREE.MeshStandardMaterial({ vertexColors: true, map: TX.rockDetail(), roughness: 0.93 }),
-    sand: new THREE.MeshStandardMaterial({ color: theme?.sand ?? 0x8c7d5c, roughness: 1 }),
-    steel: new THREE.MeshStandardMaterial({ color: 0x3b3a36, roughness: 0.6, metalness: 0.7 }),
-    trunk: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, vertexColors: true, flatShading: true }),
-    pine: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }),
-    leaf: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true }),
-    frond: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true, side: THREE.DoubleSide }),
-    trunkcrown: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, vertexColors: true, flatShading: true }),
-    grass: new THREE.MeshStandardMaterial({ map: TX.grassBlades(), alphaTest: 0.45, roughness: 1 }),
-    wire: new THREE.LineBasicMaterial({ color: 0x1a1a18 }),
-    snowcap: new THREE.MeshStandardMaterial({ color: 0xf2f6f9, roughness: 0.75 }),
+    plaster: flat(P.wall[0]),
+    brick: flat('#a65a43'),
+    roof: flat(P.roof),
+    wood: flat('#8a6a4c'),
+    stone: flat('#aaa49a'),
+    dark: flat('#2e2c2a', { ink: 0.4 }),
+    rock: tinted({ ink: 0, fold: 1 }),
+    sand: flat(theme?.sand ?? 0x8c7d5c),
+    steel: flat('#6c6e6b'),
+    trunk: tinted(),
+    pine: tinted(),
+    leaf: tinted(),
+    frond: tinted({ side: THREE.DoubleSide }),
+    trunkcrown: tinted(),
+    grass: paperMaterial(0xffffff, { vertexColors: false, ink: 0 }),
+    wire: new THREE.LineBasicMaterial({ color: 0x2a2826 }),
+    snowcap: flat('#f1f4f5'),
   });
-  // swap in Poly Haven photo textures as they arrive (procedural ones stay as the fallback)
-  const T = theme?.tex;
-  if (T) {
-    upgradeMaterial(MATS.plaster, T.plaster, { repeat: 1, normalScale: 0.8, color: T.plasterTint });
-    upgradeMaterial(MATS.brick, 'red_brick_03', { repeat: 1.6, normalScale: 1 });
-    if (!theme.walls.roofSnow) upgradeMaterial(MATS.roof, 'clay_roof_tiles_02', { repeat: 1.5, normalScale: 1.2 });
-    upgradeMaterial(MATS.stone, 'rustic_stone_wall_02', { repeat: 1.2, normalScale: 1 });
-    upgradeMaterial(MATS.wood, 'wood_planks', { repeat: 0.8, normalScale: 0.8 });
-    triplanarRock(MATS.rock, T.rock, 0.8, T.rockBright ?? 1.6);
-  }
   return MATS;
 }
 
 // ---------------------------------------------------------------- rocks
 function rockGeometry(noise, k, R) {
-  let g = new THREE.IcosahedronGeometry(1, 3);
+  let g = new THREE.IcosahedronGeometry(1, 1);
   g.deleteAttribute('normal'); g.deleteAttribute('uv');
   g = mergeVertices(g);
   const p = g.attributes.position, v = new THREE.Vector3(), o = k * 17.3;
@@ -92,20 +86,23 @@ function rockGeometry(noise, k, R) {
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i).normalize();
     const n = noise(v.x * 1.6 + o, v.y * 1.6) + 0.6 * noise(v.y * 2.3, v.z * 2.3 + o) + 0.3 * noise(v.z * 4.1 + o, v.x * 4.1);
-    const r = 1 + n * 0.32;
+    const r = 1 + n * 0.22;
     radius[i] = r;
     v.multiplyScalar(r);
     v.y *= 0.72;
     if (v.y < -0.3) v.y = -0.3 + (v.y + 0.3) * 0.25; // flat base
     p.setXYZ(i, v.x, v.y, v.z);
   }
-  g.computeVertexNormals();
-  const nrm = g.attributes.normal, col = new Float32Array(p.count * 3), uv = new Float32Array(p.count * 2);
+  g = g.toNonIndexed();
+  g.computeVertexNormals();                                  // flat facets: chunky paper rock
+  const radius2 = new Float32Array(g.attributes.position.count).fill(1);
+  const nrm = g.attributes.normal, col = new Float32Array(g.attributes.position.count * 3), uv = new Float32Array(g.attributes.position.count * 2);
   const base = new THREE.Color(), moss = new THREE.Color(R.top);
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i);
-    const tone = R.base + 0.1 * noise(v.x * 3 + o, v.z * 3);
-    const crev = Math.min(1, Math.max(0.55, 0.55 + (radius[i] - 0.82) * 1.6));
+  const gp = g.attributes.position;
+  for (let i = 0; i < gp.count; i++) {
+    v.fromBufferAttribute(gp, i);
+    const tone = R.base + 0.08 * noise(Math.floor(i / 3) * 0.37 + o, 1.7);
+    const crev = 1;
     base.setRGB(Math.min(1, tone * R.tone[0] * crev), Math.min(1, tone * R.tone[1] * crev), Math.min(1, tone * R.tone[2] * crev), THREE.SRGBColorSpace);
     const up = nrm.getY(i);
     if (up > 0.45) base.lerp(moss, Math.min(1, (up - 0.45) * 2.4) * R.topAmount * (0.6 + 0.4 * noise(v.x * 2.2, v.z * 2.2 + o)));
@@ -306,11 +303,12 @@ function bushGeometry(TH, rng) {
 export function addGrassAndBushes(world, quality, avoid, okSpot) {
   const M = propMaterials(world.theme), rng = world.rng, TH = world.theme;
   // grass tufts: two crossed cards, normals up so they light like the ground
-  const a = new THREE.PlaneGeometry(1.3, 0.9).translate(0, 0.42, 0);
-  const tuft = mergeGeometries([0, Math.PI / 2, Math.PI, Math.PI * 1.5].map((r) => a.clone().rotateY(r)));
-  const nrm = tuft.attributes.normal;
-  for (let i = 0; i < nrm.count; i++) nrm.setXYZ(i, 0, 1, 0);
-  const n = Math.round(TH.grass.count * quality);
+  // folded paper blades: a few thin three-sided spikes leaning outward
+  const blades = [];
+  for (let i = 0; i < 5; i++) { const ang = (i / 5) * Math.PI * 2 + 0.4; blades.push(new THREE.ConeGeometry(0.09, 0.55 + (i % 2) * 0.25, 3).translate(0, 0.3, 0).rotateZ(0.35).rotateY(ang).translate(Math.cos(ang) * 0.12, 0, -Math.sin(ang) * 0.12).toNonIndexed()); }
+  const tuft = mergeGeometries(blades);
+  tuft.computeVertexNormals();
+  const n = Math.round(TH.grass.count * quality * 0.6);
   const grass = new THREE.InstancedMesh(tuft, M.grass, n);
   const col = new THREE.Color();
   let k = 0;
@@ -368,21 +366,19 @@ function houseMaterials(world) {
   const M = propMaterials(world.theme), T = world.theme;
   if (M.house) return M.house;
   const C = HOUSE_COLORS[T.key] || HOUSE_COLORS.valley;
-  const walls = C.walls.map((col) => {
-    const m = new THREE.MeshStandardMaterial({ map: M.plaster.map, color: col, roughness: 0.95 });
-    if (T.tex) upgradeMaterial(m, T.tex.plaster, { repeat: 1, normalScale: 0.8, color: col });
-    return m;
-  });
-  const painted = (col) => { const m = new THREE.MeshStandardMaterial({ map: M.wood.map, color: col, roughness: 0.8 }); if (T.tex) upgradeMaterial(m, 'wood_planks', { repeat: 0.6, normalScale: 0.5, color: col }); return m; };
+  const flat = (col, o = {}) => paperMaterial(col, { vertexColors: false, ...o });
+  const walls = (T.paper?.wall || C.walls).map((col) => flat(col));
+  const painted = (col) => flat(col);
   M.house = {
     walls,
     shutters: C.shutters.map(painted),
-    awnings: (C.awnings || ['#b5442e']).map((col) => new THREE.MeshStandardMaterial({ color: col, roughness: 0.9, side: THREE.DoubleSide })),
-    trim: new THREE.MeshStandardMaterial({ color: T.key === 'desert' ? 0xd9c3a0 : 0xe9e4da, roughness: 0.75 }),
-    glass: new THREE.MeshStandardMaterial({ color: 0x1b2630, roughness: 0.12, metalness: 0.5, envMapIntensity: 1.3 }),
+    awnings: (C.awnings || ['#b5442e']).map((col) => flat(col, { side: THREE.DoubleSide })),
+    trim: flat(T.key === 'desert' ? '#e2cfae' : '#f0ebe0'),
+    glass: flat('#2c3a46', { ink: 0, roughness: 0.6 }),
+    glassLit: paperMaterial('#ffd08a', { vertexColors: false, ink: 0, emissive: 0xffa94a, emissiveIntensity: 1.6 }),
     door: painted(T.key === 'desert' ? '#6b4a2e' : '#5a3f2c'),
     timber: painted('#8a6a4a'),
-    clay: new THREE.MeshStandardMaterial({ color: 0xb4683e, roughness: 0.9, flatShading: true }),
+    clay: flat('#b4683e'),
   };
   return M.house;
 }
@@ -448,7 +444,7 @@ export function addHouse(world, x, z, yaw, ruined, style = 'euro') {
             put(box(ow, oh, 0.05), M.dark, at(0, sill + oh / 2, -t * 0.25), 0.5);
             put(box(ow + 0.5, 0.16, t + 0.16), M.wood, at(0, lintel + 0.08, 0), 0.5); // wooden lintel beam
           } else {
-            put(box(ow, oh, 0.04), HM.glass, at(0, sill + oh / 2, -t * 0.1), 0.5);
+            put(box(ow, oh, 0.04), !ruined && rng() < 0.45 ? HM.glassLit : HM.glass, at(0, sill + oh / 2, -t * 0.1), 0.5);
             put(box(0.06, oh, 0.08), HM.trim, at(0, sill + oh / 2, -t * 0.05), 0.5);          // mullion
             put(box(ow, 0.06, 0.08), HM.trim, at(0, sill + oh * 0.6, -t * 0.05), 0.5);        // transom
             for (const s of [-1, 1]) put(box(ft, oh, t + 0.05), HM.trim, at(s * (ow / 2 - ft / 2), sill + oh / 2, 0), 0.5);

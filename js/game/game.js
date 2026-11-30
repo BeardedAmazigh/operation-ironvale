@@ -4,7 +4,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { skyEnvironment, makeSunFlare, makeGradePass, aoSafe } from './lighting.js';
+import { paperMaterial } from './paper.js';
+import { nightEnvironment, makeGradePass, aoSafe, NIGHT } from './lighting.js';
 import { THEMES, THEME_KEYS } from './themes.js';
 import { World, MAP, SPAWN_PLAYER, SPAWN_ENEMY, CAP, CAP_R } from './world.js';
 import { Vehicle, SPECS } from './vehicle.js';
@@ -233,8 +234,6 @@ class Game {
     sun.shadow.bias = -0.0003;
     sun.shadow.normalBias = 0.04;
     scene.add(sun, sun.target);
-    this.flare = makeSunFlare(small ? 0.7 : 1);
-    scene.add(this.flare);
     this.sunDir = new THREE.Vector3(-0.55, 0.62, 0.42).normalize();
 
     this.quality = small ? 0.6 : 1;
@@ -279,14 +278,17 @@ class Game {
   makeWorld(key) {
     const T = THEMES[key], sc = this.scene;
     const w = new World(sc, { seed: { valley: 11, desert: 23, snow: 37, city: 53 }[key], quality: this.quality, theme: key });
-    sc.fog.color.setHex(T.fog); sc.fog.near = T.fogNear; sc.fog.far = T.fogFar;
-    this.sun.color.setHex(T.sun.color); this.sun.intensity = T.sun.intensity;
+    // night: moonlight, soft sky fill and blue fog (see NIGHT in lighting.js)
+    const NI = NIGHT[key] || NIGHT.valley;
+    sc.fog.color.set(NI.fog); sc.fog.near = NI.fogNear; sc.fog.far = NI.fogFar;
+    this.sun.color.set(NI.moon); this.sun.intensity = NI.moonI;
     this.sunDir = new THREE.Vector3(...T.sun.dir).normalize();
     // sky light comes from the sky itself (image-based lighting); the hemisphere light only tops it up
     this.envTex?.dispose();
-    this.envTex = sc.environment = skyEnvironment(this.renderer, T.atmo, this.sunDir, T.ground.grass[0]);
-    this.hemi.color.setHex(T.hemi.sky); this.hemi.groundColor.setHex(T.hemi.ground); this.hemi.intensity = T.hemi.intensity * 0.35;
-    this.renderer.toneMappingExposure = T.atmo.exposure;
+    this.envTex = sc.environment = nightEnvironment(this.renderer, key, NI.hemiGround);
+    sc.environmentIntensity = NI.env;
+    this.hemi.color.set(NI.hemiSky); this.hemi.groundColor.set(NI.hemiGround); this.hemi.intensity = NI.hemiI;
+    this.renderer.toneMappingExposure = NI.exposure;
     return w;
   }
   loadMap(key) {
@@ -325,21 +327,21 @@ class Game {
     this.capRingMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false });
     scene.add(new THREE.Mesh(rg, this.capRingMat));
     // light beam
-    this.beamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    this.beamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.035, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 2.2, 60, 16, 1, true), this.beamMat);
     beam.position.set(cx, y0 + 30, cz);
     scene.add(beam);
     // flag pole and waving cloth
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 10, 8), new THREE.MeshStandardMaterial({ color: 0x8a8a84, metalness: 0.8, roughness: 0.35 }));
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 10, 8), paperMaterial('#8a8a84', { vertexColors: false }));
     pole.position.set(cx, y0 + 5, cz);
     pole.castShadow = true;
     scene.add(pole);
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 0.5, 12), new THREE.MeshStandardMaterial({ color: 0x55524a, roughness: 0.9 }));
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 0.5, 12), paperMaterial('#7a756c', { vertexColors: false }));
     base.position.set(cx, y0 + 0.2, cz);
     scene.add(base);
     this.clothGeo = new THREE.PlaneGeometry(3.2, 2, 14, 6).translate(1.6, 0, 0);
     this.clothBase = this.clothGeo.attributes.position.array.slice();
-    this.flagMat = new THREE.MeshStandardMaterial({ color: 0xe8e2d0, side: THREE.DoubleSide, roughness: 0.8 });
+    this.flagMat = paperMaterial('#e8e2d0', { vertexColors: false, ink: 0, side: THREE.DoubleSide });
     this.flag = new THREE.Mesh(this.clothGeo, this.flagMat);
     this.flag.position.set(cx, y0 + 8.9, cz);
     this.flag.castShadow = true;
@@ -1556,7 +1558,6 @@ class Game {
     this.sun.target.position.copy(focus);
     this.sun.position.copy(focus).addScaledVector(this.sunDir, 220);
     this.world.sky.position.copy(this.camera.position);
-    this.flare.position.copy(this.camera.position).addScaledVector(this.sunDir, 1800);
     this.fx.setFog(this.scene.fog, this.renderer.getDrawingBufferSize(new THREE.Vector2()).y / (2 * Math.tan((this.camera.fov * Math.PI) / 360)));
 
     if (this.state !== 'preview') {

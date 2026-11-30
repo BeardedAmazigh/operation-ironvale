@@ -1,2 +1,0 @@
-Photo textures in this folder come from Poly Haven (https://polyhaven.com) and are licensed CC0 (public domain).
-They were downloaded and resized with tools/fetch_polyhaven.py.

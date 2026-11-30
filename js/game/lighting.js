@@ -105,3 +105,109 @@ export function aoSafe(pass, scene) {
   };
   return pass;
 }
+
+// ---------------------------------------------------------------- night diorama sky
+/** Night setup per map: sky gradient, moonlight, sky fill, fog and exposure (keeps each map's character). */
+export const NIGHT = {
+  valley: { top: '#0f1834', horizon: '#33476e', fog: '#2c3c5e', fogNear: 260, fogFar: 1300, moon: '#d6defa', moonI: 2.3, hemiSky: '#8fa3d6', hemiGround: '#5d6a52', hemiI: 1.25, env: 0.55, exposure: 1.05, cloud: '#6f7a98' },
+  desert: { top: '#141a38', horizon: '#4a4a6e', fog: '#3e4064', fogNear: 280, fogFar: 1400, moon: '#e6e0f2', moonI: 2.4, hemiSky: '#a2a6d4', hemiGround: '#7a6a52', hemiI: 1.25, env: 0.55, exposure: 1.05, cloud: '#7a7894' },
+  snow: { top: '#101a36', horizon: '#3b5078', fog: '#34466a', fogNear: 220, fogFar: 1150, moon: '#d2def8', moonI: 2.0, hemiSky: '#9ab0dc', hemiGround: '#8a96a8', hemiI: 1.2, env: 0.5, exposure: 1.0, cloud: '#7a87a6' },
+  city: { top: '#0f1630', horizon: '#3a4266', fog: '#30395a', fogNear: 240, fogFar: 1200, moon: '#d8dcf2', moonI: 2.2, hemiSky: '#8f9ccc', hemiGround: '#5e5a52', hemiI: 1.2, env: 0.55, exposure: 1.05, cloud: '#727a96' },
+};
+
+function canvasTex(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+/** Folded paper star (five points, light and dark facets). */
+function starTexture() {
+  return canvasTex(64, 64, (g) => {
+    const pt = (i, r) => { const a = -Math.PI / 2 + (i * Math.PI) / 5; return [32 + Math.cos(a) * r, 32 + Math.sin(a) * r]; };
+    for (let i = 0; i < 10; i++) {
+      g.beginPath(); g.moveTo(32, 32); g.lineTo(...pt(i, i % 2 ? 11 : 28)); g.lineTo(...pt(i + 1, (i + 1) % 2 ? 11 : 28)); g.closePath();
+      g.fillStyle = i % 2 ? '#d8dbe4' : '#f6f6f2'; g.fill();
+    }
+  });
+}
+/** Paper cut-out cloud: bumpy top, flat bottom with a little tail, like the references' paper clouds. */
+function cloudShape(rng) {
+  const s = new THREE.Shape(), W = 1, bumps = 2 + Math.floor(rng() * 3);
+  s.moveTo(-W, 0);
+  let x = -W;
+  for (let i = 0; i < bumps; i++) {
+    const w = (2 * W) / bumps, r = w / 2 * (0.8 + rng() * 0.5);
+    s.absarc(x + w / 2, r * 0.35, r, Math.PI, 0, true);
+    x += w;
+  }
+  s.lineTo(W + 0.35, -0.05); s.lineTo(W * 0.2, 0); s.lineTo(-W, 0);
+  return new THREE.ShapeGeometry(s, 6);
+}
+
+/**
+ * The night sky as a paper diorama backdrop: a navy gradient dome with paper grain, folded stars,
+ * a crescent moon and flat cut-out clouds. Everything is unlit and ignores fog; the group follows the camera.
+ */
+export function makeNightSky(key, rng = Math.random) {
+  const C = NIGHT[key] || NIGHT.valley, grp = new THREE.Group();
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(2000, 32, 16), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { top: { value: new THREE.Color(C.top) }, hor: { value: new THREE.Color(C.horizon) } },
+    vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform vec3 top; uniform vec3 hor; varying vec3 vD;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      void main(){
+        float y = vD.y, k = smoothstep(-0.05, 0.55, y);
+        vec3 c = mix(hor, top, k);
+        vec2 q = vec2(atan(vD.z, vD.x) * 260.0, y * 260.0);
+        c *= 0.96 + 0.06 * h(floor(q));                       // paper grain
+        float dot2 = step(0.9985, h(floor(q * 0.5) + 3.1)) * smoothstep(0.05, 0.3, y);   // tiny dust stars
+        c += vec3(0.6, 0.55, 0.45) * dot2 * 0.35;
+        gl_FragColor = vec4(c, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  }));
+  dome.renderOrder = -10;
+  grp.add(dome);
+  // folded stars
+  const starMat = new THREE.SpriteMaterial({ map: starTexture(), fog: false, depthWrite: false, transparent: true });
+  for (let i = 0; i < 26; i++) {
+    const a = rng() * Math.PI * 2, el = 0.25 + rng() * 0.9, d = 1700;
+    const s = new THREE.Sprite(starMat);
+    s.position.set(Math.cos(a) * Math.cos(el) * d, Math.sin(el) * d, Math.sin(a) * Math.cos(el) * d);
+    s.scale.setScalar(28 + rng() * 46); s.material.rotation = rng();
+    grp.add(s);
+  }
+  // crescent moon
+  const moon = new THREE.Sprite(new THREE.SpriteMaterial({ fog: false, depthWrite: false, transparent: true, map: canvasTex(128, 128, (g) => {
+    g.fillStyle = '#f3efe2'; g.beginPath(); g.arc(64, 64, 52, 0, Math.PI * 2); g.fill();
+    g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.arc(88, 50, 46, 0, Math.PI * 2); g.fill();
+  }) }));
+  moon.position.set(-900, 980, -900); moon.scale.setScalar(260);
+  grp.add(moon);
+  // flat paper clouds on a ring around the map
+  const cloudMat = new THREE.MeshBasicMaterial({ color: C.cloud, fog: false, side: THREE.DoubleSide, depthWrite: false });
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + rng() * 0.3, d = 1500 + rng() * 250, y = 260 + rng() * 520, sc = 160 + rng() * 200;
+    const m = new THREE.Mesh(cloudShape(rng), cloudMat);
+    m.position.set(Math.cos(a) * d, y, Math.sin(a) * d); m.scale.set(sc, sc, 1);
+    m.lookAt(0, y, 0);
+    m.renderOrder = -9;
+    grp.add(m);
+  }
+  grp.traverse((o) => { o.frustumCulled = false; });
+  return grp;
+}
+
+/** Soft night ambient: gradient sky above, the map's ground colour below (image-based light at low strength). */
+export function nightEnvironment(renderer, key, ground) {
+  const C = NIGHT[key] || NIGHT.valley, pm = new THREE.PMREMGenerator(renderer), sc = new THREE.Scene();
+  sc.add(new THREE.Mesh(new THREE.SphereGeometry(100, 24, 12), new THREE.ShaderMaterial({ side: THREE.BackSide,
+    uniforms: { top: { value: new THREE.Color(C.hemiSky) }, bot: { value: new THREE.Color(ground) } },
+    vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform vec3 top; uniform vec3 bot; varying vec3 vD; void main(){ gl_FragColor = vec4(mix(bot, top, smoothstep(-0.3, 0.4, vD.y)), 1.0); }' })));
+  const t = pm.fromScene(sc, 0.04).texture;
+  pm.dispose();
+  return t;
+}
