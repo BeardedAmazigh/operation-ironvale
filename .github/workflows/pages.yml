@@ -1,7 +1,9 @@
 name: Deploy to GitHub Pages
 
+# Publishes main at the site root and the visual-overhaul work-in-progress branch under /preview/.
 on:
   push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -21,9 +23,18 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: site
+      - name: Preview build (visual-overhaul branch)
+        uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          ref: visual-overhaul
+          path: site/preview
+      - run: rm -rf site/.git site/.github site/preview/.git site/preview/.github
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: site
       - id: deployment
         uses: actions/deploy-pages@v4
