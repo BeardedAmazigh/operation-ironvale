@@ -1,0 +1,171 @@
+/**
+ * Papercraft look: matte cardstock materials with a fine fibre grain, drawn panel lines on flat faces and
+ * darker "fold" strokes on chamfered edges. Geometry is tagged per planar face (paperize), so the same
+ * material works on tanks, buildings and props, and survives merging.
+ */
+import * as THREE from 'three';
+
+/**
+ * Tag a geometry's flat faces for the paper shader.
+ *  faceUv   : position inside its planar face, in metres (from the face's corner)
+ *  faceSize : the face's size in metres; (-1,-1) marks a narrow fold/chamfer strip; (0,0) means "no lines"
+ * Options: lines (panel outline + inset line on big rectangular faces), strokes (darken narrow strips).
+ */
+export function paperize(geo, { lines = true, strokes = true } = {}) {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  const p = g.attributes.position, n = p.count;
+  const fu = new Float32Array(n * 2), fs = new Float32Array(n * 2);
+  if (lines || strokes) {
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), nr = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
+    const groups = new Map();
+    for (let i = 0; i < n; i += 3) {
+      a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2);
+      nr.crossVectors(e1.subVectors(b, a), e2.subVectors(c, a));
+      const area = nr.length() / 2;
+      if (area < 1e-9) continue;
+      nr.normalize();
+      const key = `${Math.round(nr.x * 25)},${Math.round(nr.y * 25)},${Math.round(nr.z * 25)},${Math.round(nr.dot(a) * 40)}`;
+      let G = groups.get(key);
+      if (!G) groups.set(key, (G = { n: nr.clone(), tris: [], area: 0 }));
+      G.tris.push(i); G.area += area;
+    }
+    const t = new THREE.Vector3(), bt = new THREE.Vector3(), v = new THREE.Vector3();
+    for (const G of groups.values()) {
+      t.crossVectors(Math.abs(G.n.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0), G.n).normalize();
+      bt.crossVectors(G.n, t).normalize();
+      let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+      for (const i of G.tris) for (let k = 0; k < 3; k++) {
+        v.fromBufferAttribute(p, i + k);
+        const u = v.dot(t), w = v.dot(bt);
+        u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, w); v1 = Math.max(v1, w);
+      }
+      const W = u1 - u0, H = v1 - v0, lo = Math.min(W, H), hi = Math.max(W, H);
+      let sx = 0, sy = 0;
+      if (strokes && lo < 0.075 && hi > lo * 3) { sx = -1; sy = -1; }                    // chamfer / fold strip
+      else if (lines && lo > 0.12 && G.area / (W * H) > 0.9) { sx = W; sy = H; }          // rectangular panel
+      for (const i of G.tris) for (let k = 0; k < 3; k++) {
+        v.fromBufferAttribute(p, i + k);
+        fu[(i + k) * 2] = v.dot(t) - u0; fu[(i + k) * 2 + 1] = v.dot(bt) - v0;
+        fs[(i + k) * 2] = sx; fs[(i + k) * 2 + 1] = sy;
+      }
+    }
+  }
+  g.setAttribute('faceUv', new THREE.BufferAttribute(fu, 2));
+  g.setAttribute('faceSize', new THREE.BufferAttribute(fs, 2));
+  return g;
+}
+
+const SHADER_HEAD = `
+  varying vec2 vFU; varying vec2 vFS; varying vec3 vOP;
+  float pHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  float pNoise(vec3 x) {
+    vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(pHash(i), pHash(i + vec3(1,0,0)), f.x), mix(pHash(i + vec3(0,1,0)), pHash(i + vec3(1,1,0)), f.x), f.y),
+               mix(mix(pHash(i + vec3(0,0,1)), pHash(i + vec3(1,0,1)), f.x), mix(pHash(i + vec3(0,1,1)), pHash(i + vec3(1,1,1)), f.x), f.y), f.z);
+  }`;
+
+/**
+ * Matte cardstock material. `grain` scales the fibre texture, `ink` the strength of drawn lines,
+ * `fold` how much darker chamfer strips are (a light "folded edge").
+ */
+export function paperMaterial(color, { map = null, emissive = 0x000000, emissiveIntensity = 1, grain = 1, ink = 1, fold = 0.74, roughness = 0.93, side = THREE.FrontSide, vertexColors = true, scale = 1 } = {}) {
+  const m = new THREE.MeshStandardMaterial({ color, map, emissive, emissiveIntensity, roughness, metalness: 0, vertexColors, side });
+  m.userData.paper = { grain, ink, fold, scale };
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.pGrain = { value: grain }; sh.uniforms.pInk = { value: ink }; sh.uniforms.pFold = { value: fold }; sh.uniforms.pScale = { value: scale };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute vec2 faceUv; attribute vec2 faceSize; varying vec2 vFU; varying vec2 vFS; varying vec3 vOP;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vFU = faceUv; vFS = faceSize; vOP = position;
+        #ifdef USE_INSTANCING
+          vOP = (instanceMatrix * vec4(position, 1.0)).xyz;
+        #endif`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform float pGrain; uniform float pInk; uniform float pFold; uniform float pScale;` + SHADER_HEAD)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        {
+          // fibre grain: soft blotches plus fine streaks, like cardstock
+          vec3 q = vOP * pScale;
+          float fib = pNoise(q * 9.0) * 0.45 + pNoise(q * vec3(55.0, 31.0, 55.0)) * 0.35 + pNoise(q * 140.0) * 0.2;
+          diffuseColor.rgb *= 1.0 + (fib - 0.5) * 0.22 * pGrain;
+          if (vFS.x < -0.5) diffuseColor.rgb *= pFold;
+          else if (vFS.x > 0.0) {
+            vec2 e = min(vFU, vFS - vFU);
+            float d = min(e.x, e.y), fw = max(fwidth(d), 1e-4);
+            float outline = 1.0 - smoothstep(0.018, 0.018 + fw * 1.5, d);
+            float inset = min(vFS.x, vFS.y) > 0.45 ? 1.0 - smoothstep(fw * 0.6, fw * 1.6 + 0.006, abs(d - 0.09)) : 0.0;
+            diffuseColor.rgb *= 1.0 - pInk * (0.36 * outline + 0.3 * inset);
+          }
+        }`);
+  };
+  m.customProgramCacheKey = () => 'paper';
+  return m;
+}
+
+/** Box with all twelve edges chamfered (folded card look). Size is the outer size. */
+export function chamferBox(w, h, d, c = 0.035) {
+  c = Math.min(c, w * 0.25, h * 0.25, d * 0.25);
+  const x = w / 2 - c, y = h / 2 - c, k = c * 0.6;
+  const s = new THREE.Shape();
+  s.moveTo(-x + k, -y); s.lineTo(x - k, -y); s.lineTo(x, -y + k); s.lineTo(x, y - k); s.lineTo(x - k, y); s.lineTo(-x + k, y); s.lineTo(-x, y - k); s.lineTo(-x, -y + k); s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, { depth: d - 2 * c, bevelEnabled: true, bevelThickness: c, bevelSize: c, bevelSegments: 1, curveSegments: 1 });
+  g.translate(0, 0, -(d - 2 * c) / 2);
+  return g;
+}
+
+/** Ink decal (nation emblem and vehicle number) for turret sides. */
+const DECALS = {};
+export function decalMaterial(nation, number) {
+  const key = `${nation}:${number}`;
+  if (DECALS[key]) return DECALS[key];
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 128;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, 256, 128);
+  const ink = 'rgba(245,240,226,0.92)';
+  g.strokeStyle = ink; g.fillStyle = ink; g.lineWidth = 7; g.lineJoin = 'round';
+  const cx = 64, cy = 64;
+  if (nation === 'ussr') { // outlined five-point star
+    g.beginPath();
+    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 19 : 46; g[i ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * r, cy + Math.sin(a) * r); }
+    g.closePath(); g.stroke();
+  } else if (nation === 'usa') { // filled star in a ring
+    g.beginPath(); g.arc(cx, cy, 48, 0, Math.PI * 2); g.stroke();
+    g.beginPath();
+    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 15 : 38; g[i ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * r, cy + Math.sin(a) * r); }
+    g.closePath(); g.fill();
+  } else if (nation === 'germany') { // outlined cross
+    g.lineWidth = 6;
+    g.beginPath(); g.moveTo(cx - 12, cy - 46); g.lineTo(cx + 12, cy - 46); g.lineTo(cx + 12, cy - 12); g.lineTo(cx + 46, cy - 12); g.lineTo(cx + 46, cy + 12); g.lineTo(cx + 12, cy + 12);
+    g.lineTo(cx + 12, cy + 46); g.lineTo(cx - 12, cy + 46); g.lineTo(cx - 12, cy + 12); g.lineTo(cx - 46, cy + 12); g.lineTo(cx - 46, cy - 12); g.lineTo(cx - 12, cy - 12); g.closePath(); g.stroke();
+  } else { // reward: a flame-like chevron
+    g.beginPath(); g.moveTo(cx - 40, cy + 30); g.lineTo(cx, cy - 40); g.lineTo(cx + 40, cy + 30); g.lineTo(cx, cy + 6); g.closePath(); g.stroke();
+  }
+  g.font = '700 70px Rajdhani, Inter, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
+  g.fillText(String(number), 128, 70);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const m = new THREE.MeshStandardMaterial({ map: t, transparent: true, alphaTest: 0.35, roughness: 0.95, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  return (DECALS[key] = m);
+}
+
+/** Scrolling track-link texture drawn as paper: plates, link seams, guide horns. */
+export function trackTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 32;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, 128, 32);
+  for (let i = 0; i < 4; i++) {
+    const x = i * 32;
+    g.fillStyle = 'rgba(0,0,0,0.42)'; g.fillRect(x, 0, 3, 32);            // link seam
+    g.fillStyle = 'rgba(0,0,0,0.14)'; g.fillRect(x + 6, 4, 20, 24);       // raised plate shadow
+    g.fillStyle = 'rgba(255,255,255,0.5)'; g.fillRect(x + 6, 4, 20, 3);  // plate highlight
+    g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(x + 13, 12, 6, 8);        // guide horn
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
