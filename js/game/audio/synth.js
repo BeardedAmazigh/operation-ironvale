@@ -12,6 +12,14 @@ function make(dur, sr, ch = 1) {
   const out = ctx.createGain(); out.connect(ctx.destination);
   const R = {
     ctx, out,
+    /** Saturation bus (tanh): thickens and loudens a blast the way a real report clips the air and the mic. */
+    drive(amount = 2.5, to = out) {
+      const ws = ctx.createWaveShaper(), n = 2048, c = new Float32Array(n);
+      for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = Math.tanh(x * amount) / Math.tanh(amount); }
+      ws.curve = c; ws.oversample = '2x';
+      const g = ctx.createGain(); g.connect(ws).connect(to);
+      return g;
+    },
     /** Filtered noise burst: filter sweeps f0 -> f1, attack then exponential decay. */
     noise({ t = 0, dur: d0 = 0.2, gain = 0.5, type = 'lowpass', f0 = 1000, f1 = null, q = 0.7, attack = 0.002, to = out, curve = 'exp' }) {
       const s = ctx.createBufferSource(); s.buffer = nb; s.loop = true;
@@ -23,9 +31,9 @@ function make(dur, sr, ch = 1) {
       return g;
     },
     /** Oscillator with a pitch sweep and an exponential decay. */
-    tone({ t = 0, dur: d0 = 0.3, gain = 0.5, type = 'sine', f0 = 100, f1 = null, attack = 0.003, to = out }) {
+    tone({ t = 0, dur: d0 = 0.3, gain = 0.5, type = 'sine', f0 = 100, f1 = null, attack = 0.003, to = out, sweep = null }) {
       const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t);
-      if (f1) o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + d0);
+      if (f1) o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + (sweep ?? d0));
       const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + d0);
       o.connect(g).connect(to); o.start(t); o.stop(t + d0 + 0.02);
     },
@@ -56,24 +64,32 @@ const rnd = (a, b) => a + Math.random() * (b - a);
  */
 export async function gun(cal, { far = false, howitzer = false } = {}) {
   const k = Math.min(1, Math.max(0, (cal - 30) / 170));            // 0: 30 mm ... 1: 200 mm
-  const dur = far ? 1.6 + k * 1.4 : 0.9 + k * 0.9 + (howitzer ? 0.5 : 0);
+  const dur = far ? 2.2 + k * 1.6 : 1.4 + k * 1.6 + (howitzer ? 0.9 : 0);
   const R = make(dur, far ? SR_DULL : SR_HI);
+  const D = R.drive(2.2 + k * 1.6);                                    // the blast is driven into saturation
   if (!far) {
-    R.noise({ dur: 0.012 + k * 0.03, gain: 0.9 - k * 0.3, type: 'highpass', f0: 4200 - k * 2600, attack: 0.0008 });                   // crack
-    R.noise({ dur: 0.18 + k * 0.5, gain: 0.9, type: 'lowpass', f0: 9000 - k * 6500, f1: 520 - k * 380, q: 0.9, attack: 0.001 });       // blast body
-    R.tone({ dur: 0.14 + k * 0.45, gain: 0.55 + k * 0.6, f0: 150 - k * 105, f1: 42 - k * 18, attack: 0.002 });                       // thump
-    R.tone({ t: 0.01, dur: 0.1 + k * 0.25, gain: 0.25 + k * 0.3, type: 'triangle', f0: 95 - k * 50, f1: 30, attack: 0.004 });
-    // breech / recoil mechanics, heavier and later on big guns
-    R.metal({ t: 0.07 + k * 0.06, dur: 0.12 + k * 0.12, gain: 0.09, f: 900 - k * 500 });
-    R.noise({ t: 0.06 + k * 0.05, dur: 0.07, gain: 0.12, type: 'bandpass', f0: 1800 - k * 900, q: 3 });
+    // 1. muzzle crack: a very short broadband snap (not distorted, keeps it sharp)
+    R.noise({ dur: 0.006 + k * 0.012, gain: 0.7, type: 'highpass', f0: 2600 - k * 1400, attack: 0.0004 });
+    // 2. blast: wide noise that closes quickly, saturated; plus its reflection off the ground a few ms later
+    R.noise({ dur: 0.16 + k * 0.32, gain: 1.0, type: 'lowpass', f0: 7500 - k * 4200, f1: 380 - k * 230, q: 0.6, attack: 0.0008, to: D });
+    R.noise({ t: 0.014 + k * 0.006, dur: 0.14 + k * 0.28, gain: 0.45, type: 'lowpass', f0: 2600 - k * 1400, f1: 260, attack: 0.002, to: D });
+    // 3. pressure kick: the chest punch. The pitch drop is over in ~50 ms (a kick, not a sweep), then a low sustain
+    R.tone({ dur: 0.22 + k * 0.5, gain: 0.95, f0: 125 - k * 60, f1: 46 - k * 16, sweep: 0.045, attack: 0.0015, to: D });
+    R.tone({ dur: 0.12 + k * 0.2, gain: 0.4, type: 'triangle', f0: 230 - k * 110, f1: 90 - k * 40, sweep: 0.03, attack: 0.001, to: D });
+    // 4. depth: a low rolling rumble that outlasts the blast (bigger guns roll longer)
+    R.noise({ t: 0.02, dur: dur - 0.1, gain: 0.5 + k * 0.25, type: 'lowpass', f0: 240 - k * 110, f1: 45, q: 0.9, attack: 0.03 });
+    // 5. recoil: a dull mechanical thud and a short, damped breech clack (no bell ring)
+    R.noise({ t: 0.06 + k * 0.05, dur: 0.12, gain: 0.22, type: 'bandpass', f0: 320 - k * 120, q: 1.2 });
+    R.metal({ t: 0.08 + k * 0.06, dur: 0.07, gain: 0.035, f: 700 - k * 300 });
     if (howitzer) { // long rolling boom of a big howitzer charge
-      R.noise({ t: 0.08, dur: dur - 0.1, gain: 0.45, type: 'lowpass', f0: 380, f1: 60, attack: 0.05 });
-      R.tone({ t: 0.03, dur: 0.9, gain: 0.5, f0: 55, f1: 22, attack: 0.01 });
+      R.noise({ t: 0.05, dur: dur - 0.1, gain: 0.55, type: 'lowpass', f0: 320, f1: 45, attack: 0.06 });
+      R.tone({ t: 0.01, dur: 1.1, gain: 0.6, f0: 70, f1: 30, sweep: 0.08, to: D });
     }
   } else {
-    R.noise({ dur: 0.45 + k * 0.6, gain: 0.8, type: 'lowpass', f0: 1100 - k * 600, f1: 90, attack: 0.008 });
-    R.tone({ dur: 0.5 + k * 0.7, gain: 0.6 + k * 0.4, f0: 75 - k * 35, f1: 24, attack: 0.01 });
-    R.noise({ t: 0.25 + k * 0.2, dur: dur - 0.4 - k * 0.2, gain: 0.35, type: 'lowpass', f0: 420, f1: 60, attack: 0.15 });     // rolling echo off the terrain
+    // far: the crack is gone; a deep thud, then the report rolling off the terrain
+    R.noise({ dur: 0.5 + k * 0.6, gain: 0.85, type: 'lowpass', f0: 900 - k * 450, f1: 80, attack: 0.006, to: D });
+    R.tone({ dur: 0.5 + k * 0.7, gain: 0.8, f0: 80 - k * 30, f1: 32 - k * 8, sweep: 0.08, attack: 0.006, to: D });
+    R.noise({ t: 0.2 + k * 0.2, dur: dur - 0.35 - k * 0.2, gain: 0.45, type: 'lowpass', f0: 360, f1: 50, attack: 0.18 });
   }
   return render(R);
 }
@@ -81,9 +97,10 @@ export async function gun(cal, { far = false, howitzer = false } = {}) {
 export async function autocannon(barrel) {
   const R = make(0.32, SR_HI), f = barrel ? 1.06 : 0.95;
   R.noise({ dur: 0.01, gain: 0.85, type: 'highpass', f0: 4800 * f, attack: 0.0006 });
-  R.noise({ dur: 0.13, gain: 0.7, type: 'lowpass', f0: 7000 * f, f1: 700, attack: 0.0008 });
-  R.tone({ dur: 0.1, gain: 0.45, f0: 210 * f, f1: 80 });
-  R.metal({ t: 0.03, dur: 0.06, gain: 0.05, f: 2100 * f });
+  const D = R.drive(2.5);
+  R.noise({ dur: 0.12, gain: 0.8, type: 'lowpass', f0: 6500 * f, f1: 500, attack: 0.0008, to: D });
+  R.tone({ dur: 0.13, gain: 0.7, f0: 170 * f, f1: 70, sweep: 0.025, attack: 0.001, to: D });
+  R.noise({ t: 0.01, dur: 0.25, gain: 0.25, type: 'lowpass', f0: 260, f1: 60, attack: 0.01 });
   return render(R);
 }
 /** Spent cases tinkling on the deck. */
@@ -131,28 +148,33 @@ export async function acReload() {
 // ---------------------------------------------------------------- impacts and explosions
 /** Shell hitting armour without getting through: a struck bell, deeper on thick plates. */
 export async function clang(thick) {
-  const k = Math.min(1, thick / 250), R = make(1.0, SR_HI);
-  R.noise({ dur: 0.05, gain: 0.8, type: 'highpass', f0: 2500, attack: 0.0006 });
-  R.metal({ dur: 0.8 - k * 0.2, gain: 0.45, f: 640 - k * 330, partials: [1, 2.32, 4.25, 6.63, 9.1] });
-  R.tone({ dur: 0.25, gain: 0.35, f0: 160 - k * 60, f1: 70 });
+  const k = Math.min(1, thick / 250), R = make(0.8, SR_HI), D = R.drive(2);
+  R.noise({ dur: 0.02, gain: 0.8, type: 'highpass', f0: 2200, attack: 0.0005 });
+  R.noise({ dur: 0.14, gain: 0.8, type: 'bandpass', f0: 1500 - k * 600, f1: 500, q: 0.9, attack: 0.001, to: D });   // the strike
+  R.tone({ dur: 0.22, gain: 0.6, f0: 140 - k * 50, f1: 60, sweep: 0.04, to: D });                                     // mass of the plate
+  R.metal({ dur: 0.28 - k * 0.08, gain: 0.12, f: 520 - k * 260, partials: [1, 2.32, 4.25, 6.63] });                 // short, damped ring
+  R.noise({ t: 0.02, dur: 0.5, gain: 0.25, type: 'lowpass', f0: 600, f1: 90, attack: 0.02 });
   return render(R);
 }
 /** Penetration: a dull punch through the plate and a crash of things inside. */
 export async function penetrate() {
-  const R = make(1.1, SR_LO);
-  R.noise({ dur: 0.08, gain: 0.7, type: 'bandpass', f0: 1500, q: 1 });
-  R.tone({ dur: 0.35, gain: 0.7, f0: 110, f1: 45 });
-  R.noise({ t: 0.03, dur: 0.5, gain: 0.6, type: 'lowpass', f0: 1200, f1: 180 });
-  for (let i = 0; i < 4; i++) R.metal({ t: 0.1 + i * rnd(0.06, 0.12), dur: 0.15, gain: 0.07, f: rnd(700, 1600), partials: [1, 2.6, 4.4] });
+  const R = make(1.1, SR_LO), D = R.drive(3);
+  R.noise({ dur: 0.05, gain: 0.8, type: 'highpass', f0: 1800 });
+  R.noise({ dur: 0.3, gain: 1, type: 'lowpass', f0: 3000, f1: 220, attack: 0.001, to: D });                        // punch through
+  R.tone({ dur: 0.4, gain: 0.8, f0: 105, f1: 42, sweep: 0.05, to: D });
+  R.noise({ t: 0.05, dur: 0.7, gain: 0.45, type: 'lowpass', f0: 900, f1: 120, attack: 0.02 });                      // spall and crew compartment
+  for (let i = 0; i < 4; i++) R.noise({ t: 0.08 + i * rnd(0.05, 0.1), dur: 0.05, gain: 0.15, type: 'bandpass', f0: rnd(900, 2200), q: 3 });
   return render(R);
 }
 /** Ricochet: a whining skid off the plate (pitch and length vary per variant). */
 export async function ricochet(v) {
-  const R = make(0.9, SR_HI), f = [1, 1.25, 0.82][v % 3];
-  R.noise({ dur: 0.04, gain: 0.6, type: 'highpass', f0: 3000 });
-  R.metal({ dur: 0.18, gain: 0.18, f: 900 * f });
-  R.tone({ t: 0.02, dur: 0.55 + v * 0.1, gain: 0.22, f0: 3400 * f, f1: 600 * f, attack: 0.01 });
-  R.tone({ t: 0.03, dur: 0.45, gain: 0.1, type: 'triangle', f0: 2300 * f, f1: 450 * f, attack: 0.02 });
+  // a hard metallic strike, then the shell tearing away: a short falling whizz (noise), only a hint of tone
+  const R = make(0.75, SR_HI), f = [1, 1.2, 0.85][v % 3];
+  R.noise({ dur: 0.03, gain: 0.8, type: 'highpass', f0: 2500 });
+  R.metal({ dur: 0.12, gain: 0.14, f: 850 * f });
+  R.tone({ dur: 0.1, gain: 0.4, f0: 150, f1: 70, sweep: 0.03 });
+  R.noise({ t: 0.02, dur: 0.45 + v * 0.08, gain: 0.45, type: 'bandpass', f0: 3800 * f, f1: 900 * f, q: 4, attack: 0.01 });
+  R.tone({ t: 0.03, dur: 0.35, gain: 0.06, f0: 2600 * f, f1: 900 * f });
   return render(R);
 }
 /** Track knocked off: links clattering, a heavy drop. */
@@ -174,12 +196,12 @@ export async function groundHit(surf) {
 }
 /** HE / tank explosion: size 0.5 (small shell) ... 2.2 (big artillery). far: the dull version. */
 export async function explosion(size, far = false) {
-  const k = Math.min(1, size / 2.2), dur = far ? 2.4 : 1.4 + k * 1.6, R = make(dur, far ? SR_DULL : SR_LO);
-  if (!far) R.noise({ dur: 0.03, gain: 0.8, type: 'highpass', f0: 2500 - k * 1200, attack: 0.001 });
-  R.noise({ dur: dur * 0.8, gain: 1, type: 'lowpass', f0: far ? 700 : 3500 - k * 2200, f1: 70, attack: 0.004 });
-  R.tone({ dur: 0.5 + k * 0.9, gain: 0.8 + k * 0.4, f0: 70 - k * 30, f1: 20, attack: 0.006 });
-  R.noise({ t: 0.15, dur: dur - 0.2, gain: 0.4, type: 'lowpass', f0: 380, f1: 50, attack: 0.2 });                         // rumble
-  if (!far && k > 0.4) for (let i = 0; i < 10; i++) R.noise({ t: 0.5 + Math.random() * (dur - 0.7), dur: 0.05, gain: 0.08, type: 'bandpass', f0: rnd(800, 3000), q: 3 });   // falling debris
+  const k = Math.min(1, size / 2.2), dur = far ? 2.6 : 1.8 + k * 1.8, R = make(dur, far ? SR_DULL : SR_LO), D = R.drive(2.5 + k * 1.5);
+  if (!far) R.noise({ dur: 0.02, gain: 0.7, type: 'highpass', f0: 2000 - k * 800, attack: 0.0008 });
+  R.noise({ dur: 0.35 + k * 0.6, gain: 1, type: 'lowpass', f0: far ? 650 : 4200 - k * 2600, f1: 90, attack: 0.002, to: D });
+  R.tone({ dur: 0.5 + k * 0.9, gain: 0.95, f0: 95 - k * 40, f1: 34 - k * 10, sweep: 0.06, attack: 0.002, to: D });
+  R.noise({ t: 0.05, dur: dur - 0.1, gain: 0.55, type: 'lowpass', f0: 300 - k * 120, f1: 40, attack: 0.08 });     // long rumble
+  if (!far && k > 0.3) for (let i = 0; i < 12; i++) R.noise({ t: 0.4 + Math.random() * (dur - 0.6), dur: 0.05, gain: 0.07, type: 'bandpass', f0: rnd(700, 2600), q: 3 });   // falling debris
   return render(R);
 }
 /** Ammunition cooking off inside a wreck: irregular pops and a whoosh. */
@@ -279,6 +301,22 @@ export async function distantBattle() {
   R.noise({ dur: 2.6, gain: 0.5, type: 'lowpass', f0: 260, f1: 50, attack: 0.03 });
   R.tone({ dur: 1.2, gain: 0.4, f0: 50, f1: 25, attack: 0.02 });
   return render(R);
+}
+
+/** Air-raid siren for the flag capture: one full wail (rise, hold, fall), seamless as a loop. */
+export async function siren() {
+  const D = 7, R = make(D, SR_LO), ctx = R.ctx;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400; lp.connect(R.out);
+  const fm = ctx.createBiquadFilter(); fm.type = 'peaking'; fm.frequency.value = 1100; fm.Q.value = 1.2; fm.gain.value = 8; fm.connect(lp);
+  const g = ctx.createGain(); g.gain.value = 0.5; g.connect(fm);
+  const chop = ctx.createGain(); chop.gain.value = 0.88; chop.connect(g);           // rotor chop: a fast flutter on the tone
+  const lfo = ctx.createOscillator(); lfo.frequency.value = 22; const lg = ctx.createGain(); lg.gain.value = 0.12; lfo.connect(lg).connect(chop.gain); lfo.start();
+  for (const [type, mul, gain] of [['sawtooth', 1, 0.5], ['square', 1.5, 0.18], ['sine', 0.5, 0.35]]) {
+    const o = ctx.createOscillator(); o.type = type; const og = ctx.createGain(); og.gain.value = gain;
+    const fq = o.frequency; fq.setValueAtTime(170 * mul, 0); fq.exponentialRampToValueAtTime(560 * mul, 2.6); fq.linearRampToValueAtTime(575 * mul, 4.0); fq.exponentialRampToValueAtTime(170 * mul, D);
+    o.connect(og).connect(chop); o.start(); o.stop(D);
+  }
+  return render(R, 0.8);
 }
 
 // ---------------------------------------------------------------- interface

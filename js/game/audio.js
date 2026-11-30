@@ -29,8 +29,8 @@ export class GameAudio extends AudioManager {
       if (Math.random() < 0.3) this.play('casings', { pos: origin, cat: 'weapons', gain: 0.7, ref: 5, prio: 0, send: 0, rate: jitter(0.2) });
       return;
     }
-    this.play(P.key, { pos: origin, cat: 'weapons', gain: P.loud, ref: 18 + P.cal * 0.12, prio: mine ? 3 : 2, send: P.reverb, rate: jitter(0.07), far: `${P.key}_far`, farFrom: 150 });
-    if (mine) this.duckFor(Math.min(0.35, P.cal / 500), 0.35);
+    this.play(P.key, { pos: origin, cat: 'weapons', gain: P.loud, ref: 24 + P.cal * 0.18, prio: mine ? 3 : 2, send: P.reverb, rate: jitter(0.07), far: `${P.key}_far`, farFrom: 150 });
+    if (mine) this.duckFor(Math.min(0.45, 0.12 + P.cal / 450), 0.45);   // your own shot dominates the mix for a moment
   }
   /** Reload mechanics, heard from the vehicle (yours loud and clear, others only up close). */
   mech(kind, v, mine) {
@@ -85,6 +85,15 @@ export class GameAudio extends AudioManager {
   hydro(pos, long, mine) { this.play(long ? 'hydroLong' : 'hydro', { pos, cat: 'engines', gain: mine ? 0.7 : 0.5, ref: mine ? 10 : 6, prio: mine ? 3 : 0, send: 0 }); }
 
   // ---------------------------------------------------------------- interface
+  /** Flag capture siren: winds up while a team is capturing, winds down when it stops. */
+  siren(on, pos, enemy) {
+    if (!this.ctx) return;
+    if (on && !this.sirenL && this.buffers.siren) { this.sirenL = this.loop('siren', { pos, cat: 'ui', gain: 0, ref: 160 }); this.loops.delete(this.sirenL); }
+    if (this.sirenL) {
+      this.sirenL.set(on ? (enemy ? 0.5 : 0.32) : 0, on ? 1 : 0.85);
+      if (!on) { const L = this.sirenL; this.sirenL = null; setTimeout(() => L.stop(), 1500); }
+    }
+  }
   ui(kind, gain = 1) { this.play(`ui_${kind}`, { cat: 'ui', gain, prio: 3, send: 0 }); }
   click() { this.ui('click', 0.9); }
   spotted() { this.ui('spotted'); }

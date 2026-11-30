@@ -11,9 +11,9 @@ const nearest = (list, v) => list.reduce((b, x) => (Math.abs(x - v) < Math.abs(b
 export function gunProfile(spec) {
   const W = spec.weapon || {}, cal = spec.caliber || 90;
   if (spec.arty) return { key: `how${nearest(HOWITZER_BUCKETS, cal)}`, cal, type: 'howitzer', loud: 1.25 + Math.min(0.5, cal / 400), reverb: 0.55 };
-  if (W.type === 'autocannon') return { key: 'ac', cal, type: 'autocannon', loud: 0.75, reverb: 0.2 };
+  if (W.type === 'autocannon') return { key: 'ac', cal, type: 'autocannon', loud: 0.85, reverb: 0.2 };
   const b = nearest(GUN_BUCKETS, cal);
-  return { key: `gun${b}`, cal, type: W.type || 'cannon', loud: 0.7 + Math.min(0.7, cal / 240), reverb: 0.25 + Math.min(0.3, cal / 600), light: W.type === 'autoloader' && cal < 80 };
+  return { key: `gun${b}`, cal, type: W.type || 'cannon', loud: 0.95 + Math.min(0.6, cal / 260), reverb: 0.25 + Math.min(0.3, cal / 600), light: W.type === 'autoloader' && cal < 80 };
 }
 
 /**

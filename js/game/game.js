@@ -925,7 +925,7 @@ class Game {
     this.camYaw = Math.PI / 2; this.camPitch = -0.08; this.camDist = 13; this.setSniper(false);
     this.stats = { shots: 0, hits: 0, damage: 0, kills: 0, taken: 0 };
     this.state = 'playing';
-    this.audio.stopAll(); this.servoT = this.servoE = null; this.audio.hold(false); this.audio.startAmbience(this.mapKey);
+    this.audio.siren(false); this.audio.stopAll(); this.servoT = this.servoE = null; this.audio.hold(false); this.audio.startAmbience(this.mapKey);
     this.mechState = new WeakMap(); this.hpWarned = false;
     if (this.world.breakables) this.world.breakables.onSmash = (it) => this.audio.splinter({ x: it.x, y: it.y + 0.5, z: it.z }, !!it.tall);
     this.controls.clear();
@@ -971,7 +971,7 @@ class Game {
   }
   gameOver() {
     this.state = 'over';
-    this.audio.stopAll(); this.servoT = this.servoE = null;
+    this.audio.siren(false); this.audio.stopAll(); this.servoT = this.servoE = null;
     if (document.pointerLockElement) document.exitPointerLock();
     const s = this.stats, o = this.outcome || { result: 'lose', reason: '' }, score = this.score();
     const best = Math.max(store.get('game:best', 0), score);
@@ -1015,7 +1015,7 @@ class Game {
   }
   exit() {
     this.state = 'preview';
-    this.audio.stopAll(); this.servoT = this.servoE = null;
+    this.audio.siren(false); this.audio.stopAll(); this.servoT = this.servoE = null;
     if (document.pointerLockElement) document.exitPointerLock();
     this.shell.hidden = true;
     this.ui.menu.hidden = true;
@@ -1539,6 +1539,9 @@ class Game {
       this.gpPrev = p.gunPitch;
       this.servoE.set(er * 0.06, 0.8 + er * 0.3);
     }
+    // flag capture: an air-raid siren from the flag while either team is capturing (louder when it's the enemy)
+    const cap = this.cap, capping = cap.team !== null && !cap.contested && cap.progress[cap.team] > 0 && cap.progress[cap.team] < 100;
+    A.siren(capping, { x: CAP.x, y: this.world.heightAt(CAP.x, CAP.y) + 6, z: CAP.y }, cap.team === 1);
     // low health: a warning when you drop under a quarter
     if (p.alive && p.hp < p.spec.hp * 0.25 && !this.hpWarned) { this.hpWarned = true; A.ui('lowhp'); }
   }

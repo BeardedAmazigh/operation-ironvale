@@ -7,7 +7,7 @@ import * as S from './synth.js';
 import { GUN_BUCKETS, HOWITZER_BUCKETS, engineProfile } from './profiles.js';
 
 export const CATEGORIES = ['master', 'weapons', 'engines', 'impacts', 'ambience', 'ui'];
-const DEFAULT_VOL = { master: 0.85, weapons: 1, engines: 0.8, impacts: 1, ambience: 0.6, ui: 0.8 };
+const DEFAULT_VOL = { master: 0.9, weapons: 1, engines: 0.8, impacts: 1, ambience: 0.5, ui: 0.8 };
 const MAX_VOICES = 28, MAX_ENGINES = 4, CULL = 750, SOUND_SPEED = 343;
 const store = { get: (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } } };
 
@@ -31,7 +31,7 @@ export class AudioManager {
     if (!C) return;
     const ctx = (this.ctx = new C({ latencyHint: 'interactive' }));
     const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -12; comp.knee.value = 8; comp.ratio.value = 5; comp.attack.value = 0.003; comp.release.value = 0.25;
+    comp.threshold.value = -10; comp.knee.value = 6; comp.ratio.value = 4; comp.attack.value = 0.006; comp.release.value = 0.2;   // attack lets the transient punch through
     this.out = ctx.createGain(); this.out.gain.value = this.muted ? 0 : 1;
     this.out.connect(comp).connect(ctx.destination);
     this.bus = {};
@@ -62,7 +62,7 @@ export class AudioManager {
     job('cookoff', S.cookoff()); job('flyby', S.flyby()); job('splinter', S.splinter()); job('treeFall', S.splinter(true)); job('crash', S.crash());
     job('hydro', S.hydro()); job('hydroLong', S.hydro(true));
     job('trackLoop', S.trackLoop()); job('servoT', S.servo(420)); job('servoE', S.servo(780)); job('fire', S.fireLoop());
-    job('distant', S.distantBattle());
+    job('distant', S.distantBattle()); job('siren', S.siren());
     for (const k of ['spotted', 'lock', 'unlock', 'ready', 'kill', 'hurt', 'lowhp', 'click']) job(`ui_${k}`, S.ui(k));
     await Promise.all(jobs);
     this.bankReady = true;
@@ -214,7 +214,7 @@ export class AudioManager {
     }
     const L = this.loop(key, { cat: 'ambience', gain: 0 });
     if (!L) return;
-    L.set(0.55);
+    L.set({ valley: 0.2, desert: 0.13, snow: 0.12, city: 0.17, canyon: 0.15 }[kind] ?? 0.15);   // a bed under the battle, not over it
     this.amb = { kind, L };
     this.loops.delete(L);              // ambience survives stopAll of battle loops only via stopAmbience
   }
