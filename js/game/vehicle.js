@@ -694,12 +694,13 @@ export class Vehicle {
         if (impact > 4) this.game.onCrash?.(this, impact);
       }
     }
-    // other tanks: two circles along each hull
-    const mine = this.hullCircles();
+    // other tanks: two circles along each hull; momentum exchange, and ram damage between enemies
+    const mine = this.hullCircles(), rg2 = this.right(), now = this.game.time;
     for (const o of this.game.vehicles) {
       if (o === this) continue;
       if ((this.pos.x - o.pos.x) ** 2 + (this.pos.z - o.pos.z) ** 2 > (this.diag + o.diag) ** 2) continue;
       const theirs = o.hullCircles();
+      let contact = null, deepest = 0;
       for (const a of mine) for (const b of theirs) {
         const dx = a.x - b.x, dz = a.z - b.z, rr = a.r + b.r, dd = Math.hypot(dx, dz);
         if (dd >= rr || dd < 1e-3) continue;
@@ -707,10 +708,44 @@ export class Vehicle {
         const push = (rr - dd) / dd;
         this.pos.x += dx * push * (1 - share); this.pos.z += dz * push * (1 - share);
         if (o.alive) { o.pos.x -= dx * push * share; o.pos.z -= dz * push * share; }
-        const into = -((dx * f.x + dz * f.z) / dd) * Math.sign(this.speed);
-        if (into > 0) this.speed *= 1 - 0.5 * into;
+        if (rr - dd > deepest) { deepest = rr - dd; contact = { a, b, dx, dz, dd }; }
       }
+      if (contact) ((contact) => {                                     // one impulse per pair: the deepest contact
+        const { a, b, dx, dz, dd } = contact;
+        // closing speed along the contact normal n (points from the other tank to this one)
+        const nx = dx / dd, nz = dz / dd, of = o.forward(), or = o.right();
+        const vAx = f.x * this.speed + rg2.x * this.vSide, vAz = f.z * this.speed + rg2.z * this.vSide;
+        const vBx = o.alive ? of.x * o.speed + or.x * o.vSide : 0, vBz = o.alive ? of.z * o.speed + or.z * o.vSide : 0;
+        const vc = (vBx - vAx) * nx + (vBz - vAz) * nz;
+        if (vc <= 0) return;
+        // slightly inelastic impulse; wrecks are treated as very heavy and don't move
+        const mA = this.mass, mB = o.alive ? o.mass : o.mass * 4, mu = (mA * mB) / (mA + mB), J = 1.15 * mu * vc;
+        const dA = J / mA, dB = o.alive ? J / mB : 0;
+        this.speed += dA * (nx * f.x + nz * f.z); this.vSide += dA * (nx * rg2.x + nz * rg2.z);
+        if (dB) { o.speed -= dB * (nx * of.x + nz * of.z); o.vSide -= dB * (nx * or.x + nz * or.z); }
+        // ram damage: only a real hit between enemies, once per collision
+        if (vc < 2.5 || !o.alive || !this.alive || o.team === this.team) return;
+        if ((this.ramCd?.get(o) ?? 0) > now || (o.ramCd?.get(this) ?? 0) > now) return;
+        (this.ramCd ||= new Map()).set(o, now + 0.8); (o.ramCd ||= new Map()).set(this, now + 0.8);
+        const px = (a.x + b.x) / 2, pz = (a.z + b.z) / 2;
+        const E = 0.5 * mu * vc * vc;                                  // collision energy (tonnes, m/s -> kJ)
+        const armA = this.contactArmor(px, pz), armB = o.contactArmor(px, pz);
+        const K = 0.17, clampF = (x) => Math.max(0.5, Math.min(2, x));
+        // each tank's share falls with its own weight; hitting thin armour with thick armour hurts the thin side more
+        const dmgToO = Math.min(o.spec.hp * 0.45, 700, E * K * (mA / (mA + mB)) * clampF(Math.sqrt(armA / armB)));
+        const dmgToMe = Math.min(this.spec.hp * 0.45, 700, E * K * (mB / (mA + mB)) * clampF(Math.sqrt(armB / armA)));
+        this.game.onRam?.(this, o, dmgToMe, dmgToO, new THREE.Vector3(px, (this.pos.y + o.pos.y) / 2 + 0.9, pz), vc);
+      })(contact);
     }
+  }
+  /** Armour thickness on the hull face nearest to point (x, z): front, side or rear. */
+  contactArmor(x, z) {
+    const f = this.forward(), r = this.right(), d = this.spec.dims, A = this.spec.armor;
+    const u = (x - this.pos.x) * f.x + (z - this.pos.z) * f.z, w = (x - this.pos.x) * r.x + (z - this.pos.z) * r.z;
+    const fu = u / (d.L / 2), fw = Math.abs(w) / (d.W / 2);
+    if (fu > fw) return (A.ufp + A.lfp) / 2;
+    if (-fu > fw) return A.rear;
+    return A.side;
   }
   hullCircles() {
     const d = this.spec.dims, r = d.W * 0.52, off = Math.max(0, d.L / 2 - r), f = this.forward();

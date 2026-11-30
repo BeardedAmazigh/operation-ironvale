@@ -35,6 +35,9 @@ It's a 7 vs 7 battle: you and 6 AI allies against 7 AI enemies. Each team fields
 - **AI:** if a tank's gun can't depress or elevate enough to hit its target, it drives forward or backs up (or flanks) until it can.
 - **Feedback:** the aiming circle widens while you move and tightens as you hold still, and the reticle colour predicts penetration. There's a battle timer, capture bar, team rosters, a minimap, health bars, hit messages, muzzle flash, smoke, tracers, sparks, explosions, burning wrecks with turrets thrown off, and synthesized sound.
 
+- **Ramming:** tanks that hit each other exchange momentum (a heavy tank shoves a light one aside and loses less speed). Between enemies, a hit faster than about 9 km/h deals damage to both, from the collision energy (½ x reduced mass x closing speed²), each tank's share shrinking with its own weight, and the contact armour: thick front plate into a thin side hurts the side more, and the reverse hurts the rammer. Capped at 45% of a tank's health per hit. Example: a 47 t medium at 40 km/h into a stationary light tank's side takes about a quarter of its health and 57 damage back.
+- **AI:** snipers and scouts wait in their bushes, then go hunting after 30-60 s without a target, straight away if the flag is being captured or the team is losing. Tanks advance toward enemies their team has spotted, defend the flag from further away, and when stuck (not moving, or not getting closer) back off and take a detour that is checked clear of rocks, buildings and water.
+
 ## Run it locally
 Any static file server works, for example `python3 -m http.server 8080` in the repo root, then open http://localhost:8080.
 Add `?debug` to the URL for the test hook (`window.__game`), and `?unlock` to try the Strider reward tank.

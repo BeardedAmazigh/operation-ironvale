@@ -42,6 +42,9 @@ class AI {
     const a = Math.random() * Math.PI * 2, r = Math.random() * CAP_R * 0.55;
     this.capSpot = new THREE.Vector3(CAP.x + Math.cos(a) * r, 0, CAP.y + Math.sin(a) * r);
     this.firstShot = game.time + 3 + Math.random() * 3;
+    this.idleT = 0;                                       // time spent in position with nothing to shoot at
+    this.patience = (this.role === 'sniper' ? 40 : 30) + Math.random() * 20;
+    this.progressT = 0; this.progressD = Infinity;         // for "not getting closer" detection
     if (this.role === 'scout') this.bush = this.pickBush(40, 220);
     if (this.role === 'sniper') this.bush = this.pickBush(160, 330);
   }
@@ -68,6 +71,52 @@ class AI {
     for (const [o] of foes) if (this.g.lineOfSight(v, o)) { this.target = o; this.los = true; this.lastSeen = o.pos.clone(); return; }
     this.los = false;
     if (this.target && !this.target.alive) this.target = null;
+  }
+  /** Is the battle going badly for us (fewer tanks, or late with the flag in danger)? */
+  losing() {
+    const g = this.g, v = this.v;
+    let mine = 0, theirs = 0;
+    for (const o of g.vehicles) if (o.alive) (o.team === v.team ? mine++ : theirs++);
+    return mine < theirs || (g.battleLeft < 180 && g.cap.progress[1 - v.team] > g.cap.progress[v.team]);
+  }
+  /** Nearest enemy our team has spotted in the last few seconds (no line of sight needed). */
+  huntTarget() {
+    const v = this.v, g = this.g;
+    let best = null, bd = Infinity;
+    for (const o of g.vehicles) {
+      if (!o.alive || o.team === v.team || !(o.spottedBy[v.team] > g.time - 8)) continue;
+      const d = o.pos.distanceTo(v.pos);
+      if (d < bd) { bd = d; best = o; }
+    }
+    return best ? best.pos.clone() : null;
+  }
+  /** Is the straight drive from (ax, az) to (bx, bz) clear of solid obstacles? */
+  pathClear(ax, az, bx, bz) {
+    const v = this.v, w = this.g.world, len = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(len / 2.5));
+    for (let i = 1; i <= n; i++) {
+      const x = ax + ((bx - ax) * i) / n, z = az + ((bz - az) * i) / n;
+      if (Math.abs(x) > MAP / 2 - 15 || Math.abs(z) > MAP / 2 - 15 || w.groundAt(x, z) === 2) return false;
+      if (w.city?.inBuilding(x, z, v.radius * 0.8)) return false;
+      for (const c of w.near(x, z)) {
+        if ((c.kind === 'tree' && (c.ref.fallen || v.cls === 'heavy')) || (c.h !== undefined && c.h <= v.climb)) continue;
+        if ((x - c.x) ** 2 + (z - c.z) ** 2 < (c.r + v.radius * 0.9) ** 2) return false;
+      }
+    }
+    return true;
+  }
+  /** Stuck: pick a detour point to the side that is clear and still heads roughly toward the goal. */
+  planDetour(goal) {
+    const v = this.v, base = Math.atan2(-(goal.z - v.pos.z), goal.x - v.pos.x);
+    let best = null, bs = -Infinity;
+    for (const off of [0.6, -0.6, 1.1, -1.1, 1.6, -1.6, 2.2, -2.2, Math.PI]) {
+      for (const dist of [18, 30]) {
+        const a = base + off, x = v.pos.x + Math.cos(a) * dist, z = v.pos.z - Math.sin(a) * dist;
+        if (!this.pathClear(v.pos.x, v.pos.z, x, z)) continue;
+        const score = -Math.hypot(goal.x - x, goal.z - z) - Math.abs(off) * 4 + (Math.sign(off) === this.lastDetourSide ? 6 : 0);
+        if (score > bs) { bs = score; best = new THREE.Vector3(x, 0, z); this.detourSide = Math.sign(off); }
+      }
+    }
+    return best;
   }
   update(dt) {
     const v = this.v, g = this.g;
@@ -99,7 +148,15 @@ class AI {
     if (this.strafeT <= 0) { this.strafe *= -1; this.strafeT = 5 + Math.random() * 5; }
     const cap = g.cap, foeTeam = 1 - v.team;
     const dCap = Math.hypot(v.pos.x - CAP.x, v.pos.z - CAP.y);
-    const defend = cap.team === foeTeam && cap.progress[foeTeam] > 5 && dCap < 220 && this.role !== 'scout';
+    const flagThreat = cap.team === foeTeam && cap.progress[foeTeam] > 5;
+    // campers: wait in position, but go and find a fight when nothing shows up, the flag is in danger or we're losing
+    if ((this.role === 'scout' || this.role === 'sniper') && this.bush) {
+      this.idleT = T && this.los ? 0 : this.idleT + dt;
+      if (this.idleT > this.patience || (flagThreat && cap.progress[foeTeam] > 15) || (this.losing() && this.idleT > 10)) {
+        this.bush = null; this.role = 'hunt'; this.lastSeen = null;
+      }
+    }
+    const defend = flagThreat && (dCap < 220 || (cap.progress[foeTeam] > 15 && dCap < 480)) && this.role !== 'scout';
     let target = null, throttle = 1, faceDir = null;
     if (defend) target = this.capSpot;
     else if (T && this.los) {
@@ -115,9 +172,14 @@ class AI {
       if (Math.hypot(this.bush.x - v.pos.x, this.bush.z - v.pos.z) < 2.5) { throttle = 0; faceDir = new THREE.Vector3(0, 0, v.team === 0 ? -1 : 1); }
       else target = this.bush;
     } else if (this.role === 'cap' || !this.lastSeen) {
-      if (dCap < CAP_R * 0.7 && this.role === 'cap') { throttle = 0; faceDir = new THREE.Vector3(0, 0, v.team === 0 ? -1 : 1); }
+      const hunt = this.role !== 'cap' ? this.huntTarget() : null;   // go where the team has spotted enemies
+      if (hunt) target = hunt;
+      else if (dCap < CAP_R * 0.7 && this.role === 'cap') { throttle = 0; faceDir = new THREE.Vector3(0, 0, v.team === 0 ? -1 : 1); }
       else target = this.capSpot;
-    } else target = this.lastSeen;
+    } else {
+      target = this.lastSeen;
+      if (this.lastSeen.distanceTo(v.pos) < 12) this.lastSeen = null;   // reached the last sighting: look elsewhere
+    }
 
     // Gun can't reach the target: drive to a better firing position
     if (T && this.los && v.elevNeed && !defend) {
@@ -134,8 +196,13 @@ class AI {
       if (this.elevT > 8) this.elevT = 0;
     } else this.elevT = 0;
 
+    // detour around an obstacle we got stuck on
+    if (this.detour) {
+      if (!target || this.detourT <= 0 || Math.hypot(this.detour.x - v.pos.x, this.detour.z - v.pos.z) < 5) { this.detour = null; this.lastDetourSide = this.detourSide; }
+      else { this.detourT -= dt; target = this.detour; faceDir = null; throttle = 1; }
+    }
     // city: follow the streets instead of driving into buildings (re-planned twice a second)
-    if (target && g.world.city) {
+    if (target && g.world.city && !this.detour) {
       this.wpT = (this.wpT || 0) - dt;
       if (this.wpT <= 0 || !this.wp || this.wpGoal?.distanceToSquared(target) > 25) { this.wp = g.world.waypoint(v.pos, target); this.wpGoal = target.clone(); this.wpT = 0.5; }
       target = this.wp;
@@ -168,9 +235,21 @@ class AI {
         if ((ax - o.pos.x) ** 2 + (az - o.pos.z) ** 2 < (o.radius + v.radius + 1) ** 2) { steer = this.strafe; throttle = 0.4; break; }
       }
     }
-    if (Math.abs(throttle) > 0.3 && Math.abs(v.speed) < 0.4) this.stuck += dt; else this.stuck = 0;
-    if (this.stuck > 1.8) { this.unstick = 1.4; this.stuck = 0; }
-    if (this.unstick > 0) { this.unstick -= dt; throttle = -0.8; steer = this.strafe; }
+    // stuck detection: not moving, or driving without getting closer to the goal for a while
+    if (Math.abs(throttle) > 0.3 && Math.abs(v.speed) < 0.4) this.stuck += dt; else this.stuck = Math.max(0, this.stuck - dt);
+    if (target && !this.detour) {
+      const d = Math.hypot(target.x - v.pos.x, target.z - v.pos.z);
+      this.progressT += dt;
+      if (this.progressT > 5) { if (d > 15 && d > this.progressD - 4 && throttle > 0.3) this.stuck = 2; this.progressD = d; this.progressT = 0; }
+    }
+    if (this.stuck > 1.8) {
+      this.stuck = 0; this.unstick = 1.0;                  // back off first...
+      const goal = target || this.capSpot;
+      this.detour = this.planDetour(goal);                 // ...then take a clear way round
+      this.detourT = 7;
+      if (!this.detour) this.strafe *= -1;
+    }
+    if (this.unstick > 0) { this.unstick -= dt; throttle = -0.8; steer = -(this.detourSide || this.strafe); }
     v.input.throttle = throttle;
     v.input.steer = steer;
   }
@@ -1081,6 +1160,21 @@ class Game {
       if (s.owner === this.player) { this.msg(`SPLASH −${Math.round(dmg)}`, 'pen'); this.dlog('out', 'pen', v, `HE SPLASH −${Math.round(dmg)}`, dmg); }
       else if (v === this.player) { this.msg(`BLAST DAMAGE −${Math.round(dmg)}`, 'hurt'); this.dlog('in', 'pen', s.owner, `HE BLAST −${Math.round(dmg)}`, dmg); }
       this.applyDamage(v, dmg, s.owner, p);
+    }
+  }
+
+  /** Ram between enemies: both tanks take damage (see Vehicle.collide for the physics). */
+  onRam(a, b, dmgToA, dmgToB, p, vc) {
+    const dist = p.distanceTo(this.camera.position), kmh = Math.round(vc * 3.6);
+    this.fx.sparks(p, 20 + Math.round(vc * 3), null, [1, 0.85, 0.55]);
+    this.audio.armorHit(true, dist);
+    if (a === this.player || b === this.player) this.shake = Math.max(this.shake, Math.min(1, 0.25 + vc * 0.05));
+    for (const [v, other, dmg, mine] of [[b, a, dmgToB, a === this.player], [a, b, dmgToA, b === this.player]]) {
+      const d = Math.round(dmg);
+      if (d < 1) continue;
+      if (mine) { this.msg(`RAM −${d} · ${kmh} km/h`, 'pen'); this.dlog('out', 'pen', v, `RAM −${d} (${kmh} km/h)`, d); }
+      else if (v === this.player) { this.msg(`RAMMED −${d}`, 'hurt'); this.dlog('in', 'pen', other, `RAM −${d} (${kmh} km/h)`, d); }
+      this.applyDamage(v, d, other, p);
     }
   }
 
