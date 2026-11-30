@@ -539,3 +539,8 @@ html.g-playing .home-link, html.g-playing .brand-tag { display: none; }
 .g-siegebtn { position: absolute; right: calc(122px + env(safe-area-inset-right)); bottom: calc(240px + env(safe-area-inset-bottom)); width: 60px; height: 40px;
   border: 1px solid rgba(46, 196, 192, 0.6); background: rgba(10, 11, 9, 0.5); color: #fff; font: 700 10px var(--head); letter-spacing: 1.2px; }
 .g-siegebtn[hidden] { display: none; }
+/* volume categories in the pause menu */
+.g-vols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 14px; margin-top: 10px; font: 600 11px var(--head); letter-spacing: 1px; color: var(--dim); }
+.g-vols label { display: grid; gap: 3px; }
+.g-vols input { width: 100%; accent-color: var(--pri); }
+@media (max-width: 560px) { .g-vols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

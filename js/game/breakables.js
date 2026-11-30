@@ -99,6 +99,7 @@ export class Breakables {
 
   smash(it, vx, vz) {
     it.broken = true;
+    this.onSmash?.(it);
     for (const [K, i] of it.parts) { K.mesh.setMatrixAt(i, HIDDEN); K.mesh.instanceMatrix.needsUpdate = true; }
     if (it.wires) for (const s of it.wires) this.dropWire(s);
     // splinters along the item: several short ones, a couple of long beams for poles

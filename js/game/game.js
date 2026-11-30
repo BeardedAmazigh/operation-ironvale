@@ -11,7 +11,7 @@ import { World, MAP, SPAWN_PLAYER, SPAWN_ENEMY, CAP, CAP_R } from './world.js';
 import { Vehicle, SPECS } from './vehicle.js';
 import { NATIONS, NATION_KEYS, ARTY_NATIONS, CLASS_KEYS, CLASSES, SHELLS } from './nations.js';
 import { Effects } from './fx.js';
-import { GameAudio } from './audio.js';
+import { GameAudio, CATEGORIES } from './audio.js';
 import { Controls, ACTIONS, LAYOUT_NAMES } from './controls.js';
 
 const ZONE_NAMES = { ufp: 'upper plate', lfp: 'lower plate', belly: 'belly', roof: 'hull roof', rear: 'rear', side: 'side', track: 'tracks', tfront: 'turret front', tside: 'turret side', trear: 'turret rear', troof: 'turret roof', mantlet: 'gun mantlet' };
@@ -925,6 +925,9 @@ class Game {
     this.camYaw = Math.PI / 2; this.camPitch = -0.08; this.camDist = 13; this.setSniper(false);
     this.stats = { shots: 0, hits: 0, damage: 0, kills: 0, taken: 0 };
     this.state = 'playing';
+    this.audio.stopAll(); this.servoT = this.servoE = null; this.audio.hold(false); this.audio.startAmbience(this.mapKey);
+    this.mechState = new WeakMap(); this.hpWarned = false;
+    if (this.world.breakables) this.world.breakables.onSmash = (it) => this.audio.splinter({ x: it.x, y: it.y + 0.5, z: it.z }, !!it.tall);
     this.controls.clear();
     this.shell.hidden = false;
     this.ui.menu.hidden = true;
@@ -944,18 +947,20 @@ class Game {
     this.unlockTarget();
     this.state = 'paused';
     this.controls.clear();
-    this.audio.stopEngine();
+    this.audio.hold(true);
     if (document.pointerLockElement) document.exitPointerLock();
     this.menu(`<h3 class="stencil">Paused</h3>
       <div class="g-menu-btns"><button class="btn primary" data-act="resume">Resume</button><button class="btn" data-act="controls">Controls</button><button class="btn" data-act="restart">Restart</button><button class="btn" data-act="quit">Exit game</button></div>
-      <div class="g-menu-help">${this.helpHtml()}</div>
-      <label class="g-mute"><input type="checkbox" ${this.audio.muted ? '' : 'checked'}> Sound</label>`);
+      <label class="g-mute"><input type="checkbox" ${this.audio.muted ? '' : 'checked'}> Sound</label>
+      <div class="g-vols">${CATEGORIES.map((c) => `<label><span>${{ master: 'Master', weapons: 'Weapons', engines: 'Engines', impacts: 'Impacts', ambience: 'Ambience', ui: 'Interface' }[c]}</span><input type="range" min="0" max="100" value="${Math.round(this.audio.vol[c] * 100)}" data-vol="${c}"></label>`).join('')}</div>
+      <div class="g-menu-help">${this.helpHtml()}</div>`);
   }
   resume() {
     this.controls.clear();
     this.ui.menu.hidden = true;
     this.state = 'playing';
     this.last = performance.now();
+    this.audio.hold(false);
     this.lockPointer();
   }
   endBattle(result, reason) {
@@ -966,7 +971,7 @@ class Game {
   }
   gameOver() {
     this.state = 'over';
-    this.audio.stopEngine();
+    this.audio.stopAll(); this.servoT = this.servoE = null;
     if (document.pointerLockElement) document.exitPointerLock();
     const s = this.stats, o = this.outcome || { result: 'lose', reason: '' }, score = this.score();
     const best = Math.max(store.get('game:best', 0), score);
@@ -1006,10 +1011,11 @@ class Game {
       if (a === 'controls') this.openControls();
     }));
     m.querySelector('.g-mute input')?.addEventListener('change', (e) => this.audio.setMuted(!e.target.checked));
+    m.querySelectorAll('[data-vol]').forEach((r) => r.addEventListener('input', (e) => { e.stopPropagation(); this.audio.setVolume(r.dataset.vol, r.value / 100); }));
   }
   exit() {
     this.state = 'preview';
-    this.audio.stopEngine();
+    this.audio.stopAll(); this.servoT = this.servoE = null;
     if (document.pointerLockElement) document.exitPointerLock();
     this.shell.hidden = true;
     this.ui.menu.hidden = true;
@@ -1195,7 +1201,7 @@ class Game {
         if (dir < 0 && this.camDist <= 7) this.setSniper(true);
       }
     }, { passive: false });
-    on(document, 'visibilitychange', () => { if (document.hidden) this.pause(); });
+    on(document, 'visibilitychange', () => { if (document.hidden) this.pause(); this.audio.hold(document.hidden || this.state === 'paused'); });
 
     // Touch: left stick, drag-to-aim on the right, buttons
     if (this.touch) {
@@ -1237,7 +1243,7 @@ class Game {
     if (this.state !== 'playing' || !p.alive) return;
     if (p.spec.hydro?.mode !== 'siege') { this.msg('SIEGE MODE: SWEDISH TANK DESTROYER ONLY', 'nopen'); return; }
     p.toggleSiege();
-    this.audio.tone({ type: 'sawtooth', f0: p.hydro.want ? 90 : 160, f1: p.hydro.want ? 160 : 90, dur: p.spec.hydro.time * 0.6, gain: 0.05 });
+    this.audio.hydro(p.pos, true, true);
     this.msg(p.hydro.want ? `DEPLOYING SIEGE MODE · ${p.spec.hydro.time} s` : `RETRACTING TO TRAVEL MODE · ${p.spec.hydro.time} s`, 'saved');
   }
   playerReload() {
@@ -1295,12 +1301,12 @@ class Game {
     const d = shot.origin.distanceTo(this.camera.position);
     if (shot.rapid) {                            // autocannon: small flash, sharp crack, light shake
       this.fx.muzzleSmall(shot.origin, shot.dir);
-      if (this.state !== 'preview') this.audio.autocannon(d);
+      if (this.state !== 'preview') this.audio.gunshot(v, shot.origin, v === this.player);
       if (v === this.player) this.shake = Math.max(this.shake, 0.12);
       return true;
     }
     this.fx.muzzle(shot.origin, shot.dir, v.spec.blast || 1);
-    if (this.state !== 'preview') this.audio.cannon(d, v.spec.blast || 1);
+    if (this.state !== 'preview') this.audio.gunshot(v, shot.origin, v === this.player);
     if (v === this.player) this.shake = Math.max(this.shake, 0.55 * (v.spec.blast || 1));
     else this.shake = Math.max(this.shake, Math.max(0, 0.3 - d / 400));
     return true;
@@ -1317,7 +1323,13 @@ class Game {
       s.age += dt;
       if (s.arty && !s.whistled && s.vel.y < 0) {   // incoming whistle when it's about to land near the camera
         const gy = this.world.heightAt(s.pos.x, s.pos.z), tl = (s.pos.y - gy) / -s.vel.y, dc = s.pos.distanceTo(this.camera.position);
-        if (tl < 1.3 && dc < 160 && this.state !== 'preview') { s.whistled = true; this.audio.whistle(dc, tl); }
+        if (tl < 1.3 && dc < 160 && this.state !== 'preview') { s.whistled = true; this.audio.whistle(s.pos.clone(), tl); }
+      }
+      // supersonic crack when someone else's shell passes close to the listener
+      if (!s.flew && s.owner !== this.player && this.state === 'playing' && !s.arty) {
+        const c = this.camera.position, ab = s.pos.clone().sub(prev), l2 = ab.lengthSq();
+        const tt = l2 > 0 ? Math.max(0, Math.min(1, c.clone().sub(prev).dot(ab) / l2)) : 0, cp = prev.clone().addScaledVector(ab, tt);
+        if (tt > 0 && tt < 1 && cp.distanceTo(c) < 9) { s.flew = true; this.audio.flyby(cp); }
       }
       const seg = s.pos.clone().sub(prev), len = seg.length();
       ray.set(prev, seg.normalize());
@@ -1353,7 +1365,7 @@ class Game {
       else {
         this.fx.dirt(p);
         if (best.kind === 'block') this.fx.sparks(p, 10, null, [0.9, 0.85, 0.7]);
-        this.audio.ground(dist);
+        this.audio.ground(this.world, p, best.kind === 'block');
         this.fx.decals.add(this.world, p.x, p.z, 1, 0, 1.4, 1.4, [0.1, 0.08, 0.06], 0.6, 60);
       }
       return false;
@@ -1364,7 +1376,8 @@ class Game {
     const cos = Math.abs(dir.dot(n)), angle = (Math.acos(Math.min(1, cos)) * 180) / Math.PI;
     const eff = t / Math.max(cos, 0.08);
     const p = h.point;
-    if (!v.alive) { this.fx.sparks(p, 12, n); this.audio.armorHit(false, dist); return false; }
+    const snd = { thick: t, mine, onMe: v === this.player };
+    if (!v.alive) { this.fx.sparks(p, 12, n); this.audio.armor('nopen', p, snd); return false; }
     const report = (txt, kind, dmg = 0) => {
       if (s.rapid && (mine || v === this.player)) this.burstReport(mine ? 'out' : 'in', kind, mine ? v : s.owner, dmg);
       else if (mine) { this.msg(txt, kind); this.dlog('out', kind, v, txt, dmg); }
@@ -1380,6 +1393,7 @@ class Game {
         const side = lp.z > 0 ? 1 : 0, was = v.tracksBroken[side];
         v.breakTrack(side);
         if (!was) {
+          this.audio.armor('track', p, snd);
           if (mine) { this.msg('TRACKED!', 'pen'); this.dlog('out', 'pen', v, 'TRACK DESTROYED', 0); }
           else if (v === this.player) { this.msg(`TRACK DESTROYED — PRESS ${this.controls.primary('repair')} TO REPAIR`, 'hurt'); this.dlog('in', 'pen', s.owner, 'TRACK DESTROYED', 0); }
         }
@@ -1395,7 +1409,7 @@ class Game {
         s.pen -= overmatch ? t : eff * (SH.spacedMul || 1);
         s.ignore.add(proxy);
         this.fx.sparks(p, 10, n);
-        if (s.pen <= 0) { this.audio.armorHit(false, dist); report('ABSORBED BY TRACKS', 'nopen'); return false; }
+        if (s.pen <= 0) { this.audio.armor('nopen', p, snd); report('ABSORBED BY TRACKS', 'nopen'); return false; }
         s.pos.copy(p).addScaledVector(dir, 0.05);
         return true;
       }
@@ -1408,7 +1422,7 @@ class Game {
         s.ignore.add(proxy);
         s.pos.copy(p).addScaledVector(s.vel.clone().normalize(), 0.15);
         this.fx.sparks(p, 30, n, [1, 0.95, 0.7]);
-        this.audio.ricochet(dist);
+        this.audio.armor('rico', p, snd);
         report(`RICOCHET · ${ZONE_NAMES[zone]} ${Math.round(angle)}°`, 'rico');
         return true;
       }
@@ -1417,12 +1431,12 @@ class Game {
         const dmg = s.ammo.dmg * (0.85 + Math.random() * 0.3);
         this.fx.sparks(p, 26, n);
         this.fx.glow.emit({ x: p.x, y: p.y, z: p.z, life: 0.25, s0: 3, s1: 1, c0: [1, 0.6, 0.2], a0: 1, a1: 0 });
-        this.audio.armorHit(true, dist);
+        this.audio.armor('pen', p, snd);
         report(`${label === 'AP' ? '' : label + ' '}${overmatch && roll < eff ? 'OVERMATCH' : 'PENETRATION'} −${Math.round(dmg)} · ${ZONE_NAMES[zone]}`, 'pen', dmg);
         this.applyDamage(v, dmg, s.owner, p);
       } else {
         this.fx.sparks(p, 18, n);
-        this.audio.armorHit(false, dist);
+        this.audio.armor('nopen', p, snd);
         report(`NO PENETRATION · ${ZONE_NAMES[zone]} ${Math.round(eff)} mm`, 'nopen');
         if (mine) this.stats.hits++;
       }
@@ -1450,7 +1464,7 @@ class Game {
     this.fx.mushroom(p, R, this.quality < 1);           // cosmetic: the cartoon paper mushroom cloud
     this.fx.sparks(p, Math.round(14 * k), null, [1, 0.7, 0.35]);
     this.fx.decals.add(this.world, p.x, p.z, 1, 0, 3.2 * k * 1.6, 3.2 * k * 1.6, [0.06, 0.05, 0.045], 0.8, 120);
-    this.audio.explosion(dist, k);
+    this.audio.explosion(p, k);
     this.shake = Math.max(this.shake, Math.max(0, 1 - dist / (70 * k)) * Math.min(1.5, k));
     const from = p.clone().add(new THREE.Vector3(0, 0.7, 0)), ray = this.ray;
     for (const v of this.vehicles) {
@@ -1477,7 +1491,7 @@ class Game {
     const R = s.ammo.splash || 6, k = Math.min(1, R / 6);      // autocannon HE: a pop, not a shell burst
     this.fx.explosion(p, 0.85 * Math.max(0.3, k));
     this.fx.decals.add(this.world, p.x, p.z, 1, 0, 4.5 * k, 4.5 * k, [0.07, 0.06, 0.05], 0.75, 90);
-    if (k < 0.5) this.audio.ground(dist); else this.audio.explosion(dist);
+    if (k < 0.5) this.audio.ground(this.world, p); else this.audio.explosion(p, 0.6 + 0.5 * k);
     this.shake = Math.max(this.shake, Math.max(0, 0.9 - dist / 90) * k);
     for (const v of this.vehicles) {
       if (!v.alive || v === direct || v === s.owner) continue;
@@ -1492,6 +1506,44 @@ class Game {
     }
   }
 
+  /**
+   * Per-frame audio: the listener on the camera, engines of the nearest tanks, reload mechanics heard from the
+   * vehicle (breech, autoloader rammer, magazine, autocannon box), the player's turret and gun servos,
+   * suspension changes, low-health warning and ambience.
+   */
+  updateAudio(dt) {
+    const A = this.audio, p = this.player;
+    if (!A.ctx) return;
+    A.setListener(this.camera);
+    A.updateEngines(this.vehicles, p, dt, this.world);
+    A.ambientTick(dt);
+    for (const v of this.vehicles) {
+      if (!v.alive || (v !== p && A.dist(v.pos) > 60)) continue;
+      const mine = v === p, W = v.weapon, st = this.mechState.get(v) || { rl: v.reloadLeft, mag: v.magReloading, hs: v.hydro?.state };
+      const r0 = st.rl, r1 = v.reloadLeft;
+      if (W.type === 'autocannon') { if (v.magReloading && r0 > 1.0 && r1 <= 1.0) A.mech('acReload', v, mine); }
+      else if (v.magazine) {
+        if (v.magReloading && r0 > 1.3 && r1 <= 1.3) A.mech('magLoad', v, mine);                  // ends on the slam as the magazine is ready
+        else if (!v.magReloading && r0 > 0.32 && r1 <= 0.32 && r1 > 0) A.mech('rammer', v, mine);     // next shell rammed home
+      } else if (r0 > 0.22 && r1 <= 0.22 && r1 > 0) A.mech('breech', v, mine);
+      if (v.hydro && st.hs !== v.hydro.state && v.spec.hydro.mode === 'auto' && (v.hydro.state === 'deploying' || v.hydro.state === 'retracting')) A.hydro(v.pos, false, mine);
+      this.mechState.set(v, { rl: r1, mag: v.magReloading, hs: v.hydro?.state });
+    }
+    // turret traverse and gun elevation servos (yours only)
+    if (!this.servoT && A.buffers.servoT) { this.servoT = A.loop('servoT', { cat: 'engines' }); this.servoE = A.loop('servoE', { cat: 'engines' }); }
+    if (this.servoT) {
+      const tr = p.alive ? Math.min(1, Math.abs(p.turretRate) / Math.max(0.2, p.spec.turretSpeed)) : 0;
+      this.servoT.set(tr * 0.12, 0.7 + tr * 0.5);
+      this.gpPrev ??= p.gunPitch;
+      const er = p.alive ? Math.min(1, Math.abs(p.gunPitch - this.gpPrev) / Math.max(1e-3, dt) / Math.max(0.2, p.spec.elevSpeed) + Math.abs(p.hydro?.rate || 0) * 3) : 0;
+      this.gpPrev = p.gunPitch;
+      this.servoE.set(er * 0.06, 0.8 + er * 0.3);
+    }
+    // low health: a warning when you drop under a quarter
+    if (p.alive && p.hp < p.spec.hp * 0.25 && !this.hpWarned) { this.hpWarned = true; A.ui('lowhp'); }
+  }
+  onTreeKnocked(t, v) { if (this.state === 'playing') this.audio.splinter({ x: t.x, y: t.y + 1, z: t.z }, true); }
+
   /** Hard landing after a jump: dust, a thump, a jolt for the player. */
   onLand(v, impact) {
     if (impact < 2.5) return;
@@ -1500,7 +1552,7 @@ class Game {
       const a = Math.random() * 6.283, sp = 2 + Math.random() * impact * 0.8;
       this.fx.smoke.emit({ x: v.pos.x + Math.cos(a) * v.radius, y: v.pos.y + 0.3, z: v.pos.z + Math.sin(a) * v.radius, vx: Math.cos(a) * sp, vy: 1 + Math.random() * 2, vz: Math.sin(a) * sp, life: 1.6 + Math.random(), s0: 1, s1: 4, c0: [0.55, 0.5, 0.42], a0: 0.5, a1: 0, drag: 2 });
     }
-    if (this.state !== 'preview') { this.audio.ground(d); this.audio.armorHit(false, d * 1.5); }
+    if (this.state !== 'preview') this.audio.landing(this.world, v.pos, impact);
     if (v === this.player) this.shake = Math.max(this.shake, Math.min(0.9, impact * 0.08));
   }
   /** A tank went over (or was righted by its crew). */
@@ -1514,7 +1566,7 @@ class Game {
   onRam(a, b, dmgToA, dmgToB, p, vc) {
     const dist = p.distanceTo(this.camera.position), kmh = Math.round(vc * 3.6);
     this.fx.sparks(p, 20 + Math.round(vc * 3), null, [1, 0.85, 0.55]);
-    this.audio.armorHit(true, dist);
+    this.audio.crash(p, a === this.player || b === this.player);
     if (a === this.player || b === this.player) this.shake = Math.max(this.shake, Math.min(1, 0.25 + vc * 0.05));
     for (const [v, other, dmg, mine] of [[b, a, dmgToB, a === this.player], [a, b, dmgToA, b === this.player]]) {
       const d = Math.round(dmg);
@@ -1550,7 +1602,8 @@ class Game {
   onDestroyed(v, attacker) {
     const c = v.center;
     this.fx.explosion(c, 1.6);
-    this.audio.explosion(c.distanceTo(this.camera.position) * 0.6);
+    this.audio.vehicleDestroyed(c);
+    if (attacker === this.player && v.team !== this.player.team) this.audio.ui('kill');
     // turret thrown by the ammunition detonation
     this.scene.attach(v.turret);
     this.fx.debris.push({ obj: v.turret, vel: new THREE.Vector3((Math.random() - 0.5) * 5, 9 + Math.random() * 6, (Math.random() - 0.5) * 5), spin: new THREE.Vector3((Math.random() - 0.5) * 5, 0, (Math.random() - 0.5) * 5) });
@@ -1774,10 +1827,10 @@ class Game {
   toggleLock() {
     if (this.state !== 'playing' || !this.player.alive) return;
     const T = this.lockCandidate();
-    if (this.lock && (!T || T === this.lock.target)) { this.unlockTarget(); this.audio.tone({ type: 'triangle', f0: 700, f1: 420, dur: 0.07, gain: 0.1 }); return; }
+    if (this.lock && (!T || T === this.lock.target)) { this.unlockTarget(); this.audio.ui('unlock', 0.8); return; }
     if (!T) return;
     this.lock = { target: T, blockedT: 0, lostT: 0, checkT: 0, blocked: false };
-    this.audio.tone({ type: 'square', f0: 1250, f1: 1250, dur: 0.05, gain: 0.07 });
+    this.audio.ui('lock', 0.8);
   }
   unlockTarget(reason) {
     if (!this.lock) return;
@@ -2330,8 +2383,7 @@ class Game {
 
     if (this.state !== 'preview') {
       const p = this.player;
-      this.audio.engine(Math.min(1, Math.abs(p.speed) / p.spec.maxF + Math.abs(p.yawRate) * 0.4 + Math.abs(p.input.throttle) * 0.15), p.alive && this.state === 'playing');
-      this.audio.tracks(Math.abs(p.speed) + Math.abs(p.yawRate) * 2, dt);
+      if (this.state === 'playing') this.updateAudio(dt);
       this.updateHud();
       if ((this.frameN = (this.frameN || 0) + 1) % 3 === 0) this.drawMinimap();
       if (this.frameN % 2 === 0) this.drawTankView();
@@ -2351,7 +2403,7 @@ class Game {
   dispose() {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
-    this.audio.stopEngine();
+    this.audio.stopAll();
     this.unbind?.forEach((f) => f());
     this.ro.disconnect();
     this.io.disconnect();
