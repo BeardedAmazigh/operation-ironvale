@@ -190,7 +190,7 @@ export class Effects {
   tracer(shell) {
     const color = shell.ammoType === 'HE' ? 0xff7a2a : 0xffd27a;
     const m = new THREE.Mesh(this.tracerGeo, new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-    if (shell.rapid) m.scale.set(2.6, 0.7, 0.7); else m.scale.set(4, 1.4, 1.4);
+    if (shell.rapid) m.scale.set(2.6, 0.7, 0.7); else if (shell.big) m.scale.set(5, 2.2 * shell.big, 2.2 * shell.big); else m.scale.set(4, 1.4, 1.4);
     this.scene.add(m);
     shell.tracer = m;
   }

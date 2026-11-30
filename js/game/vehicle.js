@@ -16,6 +16,8 @@ const TURRETS = {
   cast: [[-0.56, -0.34], [-0.32, -0.5], [0.12, -0.5], [0.4, -0.38], [0.52, -0.14], [0.52, 0.14], [0.4, 0.38], [0.12, 0.5], [-0.32, 0.5], [-0.56, 0.34]],
   // French oscillating turret: tapered nose, long bustle that carries the magazine
   osc: [[-0.6, -0.34], [-0.28, -0.46], [0.12, -0.5], [0.4, -0.4], [0.55, -0.16], [0.55, 0.16], [0.4, 0.4], [0.12, 0.5], [-0.28, 0.46], [-0.6, 0.34]],
+  // French artillery: angular modern turret with a long bustle that houses the three-shell autoloader
+  spgfr: [[-0.7, -0.38], [-0.3, -0.5], [0.22, -0.5], [0.5, -0.3], [0.55, -0.12], [0.55, 0.12], [0.5, 0.3], [0.22, 0.5], [-0.3, 0.5], [-0.7, 0.38]],
   slab: [[-0.55, -0.5], [0.44, -0.5], [0.52, -0.43], [0.52, 0.43], [0.44, 0.5], [-0.55, 0.5]],
 };
 const BEVEL = { round: [0.14, 0.12, 4], cast: [0.15, 0.13, 4], dome: [0.24, 0.2, 5] };
@@ -300,7 +302,7 @@ function buildModel(spec, team) {
   });
 
   // ---- turret (tank destroyers: fixed casemate with a small traversing gun mount)
-  const casemate = d.turret === 'casemate';
+  const casemate = d.turret === 'casemate';   // fixed superstructure: tank destroyers and most artillery
   const turret = new THREE.Group();
   turret.position.set(d.tx, H, 0);
   body.add(turret);
@@ -347,10 +349,19 @@ function buildModel(spec, team) {
     for (let i = 0; i < rp.count; i++) { const x = rp.getX(i), z = rp.getZ(i), rn = Math.hypot(x, z), a = Math.atan2(z, x), R0 = polyR(a); rp.setXYZ(i, Math.cos(a) * rn * R0, rp.getY(i), Math.sin(a) * rn * R0); }
     add(ring, N.shade, oscTop, [0, -0.005, 0], smooth);
   } else {
-    const tGeo = new THREE.ExtrudeGeometry(tShape, { depth: d.th - 0.08, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 1, curveSegments: 6 });
-    tGeo.rotateX(-Math.PI / 2); tGeo.translate(0, 0.04, 0);
-    add(tGeo, paint, housing);
-    add(cylY(Math.min(d.tl, d.tw) * 0.44, Math.min(d.tl, d.tw) * 0.46, 0.07, 12), N.shade, oscTop, [0, 0.03, 0], smooth);
+    const tGeo = new THREE.ExtrudeGeometry(tShape, { depth: d.th - 0.08 - collar, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 1, curveSegments: 6 });
+    tGeo.rotateX(-Math.PI / 2); tGeo.translate(0, 0.04 + collar, 0);
+    add(tGeo, paint, oscTop);
+    if (osc) { // collar: a drum on the turret ring that the upper turret rocks on, trunnions either side
+      const cr = Math.min(d.tl, d.tw) * 0.47;
+      add(cylY(cr, cr + 0.05, collar + 0.04, 16), N.shade, housing, [0, collar / 2, 0], smooth);
+      for (const sg of [-1, 1]) add(cylZ(0.17, 0.12, 10), N.shade, oscTop, [0, collar + 0.12, sg * (polyR(sg * Math.PI / 2) + 0.02)], smooth);
+    } else add(cylY(Math.min(d.tl, d.tw) * 0.44, Math.min(d.tl, d.tw) * 0.46, 0.07, 12), N.shade, oscTop, [0, 0.03, 0], smooth);
+    if (d.open) { // open-topped fighting compartment: dark well inside a thin rim, crew seat and shell racks visible
+      const inset = new THREE.ShapeGeometry(new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x * 0.86, -z * 0.86)))).rotateX(-Math.PI / 2);
+      add(inset, M.dark, oscTop, [0, d.th + 0.005, 0], { lines: false });
+      for (const sg of [-1, 1]) add(chamferBox(d.tl * 0.42, 0.22, 0.14, 0.02), N.shade, oscTop, [back * 0.4, d.th + 0.08, sg * d.tw * 0.36]);
+    }
   }
   // team stripe around the turret ring (readable from every side)
   { const st = new THREE.LatheGeometry([new THREE.Vector2(1.015, 0), new THREE.Vector2(1.015, 0.06)], 20), sp = st.attributes.position;
@@ -385,6 +396,7 @@ function buildModel(spec, team) {
   /** Base height for a part of radius r at (x, z): the lowest roof point under its footprint, so no edge floats. */
   const seat = (x, z, r) => Math.min(...[[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].map(([dx, dz]) => roofY(x + dx, z + dz))) - 0.015;
   // commander's cupola: drum standing on the roof, vision blocks, open hatch on a hinge
+  if (!d.open) {
   const cupX = back * 0.32, cupZ = -d.tw * 0.18, cupR = 0.3, cupH = 0.24;
   const cupB = seat(cupX, cupZ, cupR), cupTop = roofY(cupX, cupZ) + cupH;
   add(cylY(cupR, cupR + 0.04, cupTop - cupB, 10), paint, oscTop, [cupX, (cupTop + cupB) / 2, cupZ], smooth);
@@ -401,6 +413,7 @@ function buildModel(spec, team) {
   add(chamferBox(0.38, 0.12, 0.12, 0.025), M.dark, mg, [0.1, 0, 0]);
   add(cylX(0.035, 0.035, 0.62, 6), M.dark, mg, [0.58, 0.02, 0], smooth);
   add(chamferBox(0.08, mg.position.y - mgBase, 0.08, 0.015), M.dark, oscTop, [mgX, (mg.position.y + mgBase) / 2, mgZ]);
+  }
   // handrail: follows the turret wall a hand's width out, on brackets that reach the surface
   if (!casemate) {
     const railY = d.th * 0.5, pts = [], wall = [];
@@ -442,6 +455,32 @@ function buildModel(spec, team) {
     add(chamferBox(bl * 0.6, 0.05, d.tw * 0.3, 0.015), M.dark, oscTop, [bx, d.th + d.th * 0.2, 0]);
   }
   if (spec.reward) addDragon(add, M, oscTop, [-d.tl * 0.16, d.th + 0.02, d.tw * 0.04], 1.3);
+  // ---- artillery fittings: recoil spade, ammunition, autoloader drum
+  if (d.spg) {
+    // folded recoil spade on the hull rear (digs in when firing on real guns)
+    const sw = d.W * 0.62;
+    const spade = add(chamferBox(0.12, 0.75, sw, 0.03), N.shade, body, [-L / 2 - 0.12, H * 0.62, 0]);
+    spade.rotation.z = -0.35;
+    for (const sg of [-1, 1]) add(chamferBox(0.6, 0.1, 0.1, 0.02), M.steel, body, [-L / 2 + 0.12, H * 0.5, sg * sw * 0.42]);
+    for (let k = 0; k < 5; k++) add(chamferBox(0.06, 0.6, 0.04, 0.01), M.dark, body, [-L / 2 - 0.2 + k * 0.004, H * 0.62, -sw / 2 + 0.15 + k * (sw - 0.3) / 4]).rotation.z = -0.35;
+    if (d.spg === 'france') {
+      // three-shell autoloader drum across the bustle, shell bases showing at the end
+      const dx = back + 0.42, dy = d.th * 0.62;
+      add(cylZ(0.42, d.tw * 0.7, 12), N.shade, oscTop, [dx, dy, 0], smooth);
+      for (let k = 0; k < 3; k++) { const a = (k / 3) * Math.PI * 2 + 0.5; add(cylZ(0.11, 0.06, 10), M.steel, oscTop, [dx + Math.cos(a) * 0.22, dy + Math.sin(a) * 0.22, d.tw * 0.35 + 0.02], smooth); }
+      add(chamferBox(0.5, 0.06, d.tw * 0.5, 0.015), M.dark, oscTop, [front * 0.3, d.th + 0.03, 0]);
+    } else if (!d.open) {
+      // closed casemate: ammunition lockers on the engine deck
+      for (const sg of [-1, 1]) add(chamferBox(0.9, 0.34, 0.6, 0.03), N.shade, body, [-L * 0.3, H + 0.17, sg * d.W * 0.27]);
+    } else {
+      // shells racked upright along the open compartment walls
+      const n = d.spg === 'usa' ? 4 : 6, sx = back * 0.1;
+      for (let k = 0; k < n; k++) for (const sg of [-1, 1]) {
+        const z = sg * d.tw * 0.33, x = sx + (k - (n - 1) / 2) * (d.spg === 'usa' ? 0.38 : 0.26);
+        add(cylY(d.spg === 'usa' ? 0.12 : 0.08, d.spg === 'usa' ? 0.12 : 0.08, d.spg === 'usa' ? 0.5 : 0.38, 8), M.steel, oscTop, [x, d.th - 0.1, z], smooth);
+      }
+    }
+  }
   // antenna with a base
   { const ax = back * 0.62, az = d.tw * 0.24, ab = seat(ax, az, 0.08), at = roofY(ax, az) + 0.1;
     add(cylY(0.07, 0.09, at - ab, 6), M.dark, oscTop, [ax, (at + ab) / 2, az], smooth);
@@ -487,6 +526,13 @@ function buildModel(spec, team) {
     for (const sg of [-1, 1]) for (let k = 0; k < 3; k++) add(chamferBox(gr * 0.45, gr * 1.6, 0.02, 0.005), M.dark, barrel, [bo + gl - gr * 2.2 + k * gr * 0.9, ay0, sg * gr * 1.36]);
   }
   add(cylX(gr * 0.75, gr * 0.75, 0.02, 10), M.dark, barrel, [bo + gl + 0.005, ay0, 0], smooth);   // bore
+  if (d.spg) {   // howitzer cradle: recoil and recuperator cylinders over and under the tube
+    for (const yy of [gr * 1.9, -gr * 1.8]) add(cylX(gr * 0.6, gr * 0.6, gl * 0.36, 8), N.shade, barrel, [bo + gl * 0.2, ay0 + yy, 0], smooth);
+    add(chamferBox(gl * 0.12, gr * 4.4, gr * 3.4, 0.02), N.shade, barrel, [bo + gl * 0.06, ay0, 0]);
+  }
+  if (d.spg === 'usa' || d.spg === 'germany') { // gun shield on the mount
+    add(chamferBox(0.1, d.th * 1.1, d.tw * 0.7, 0.02), paint, turret, [tf - 0.05, d.th * 0.5, 0]);
+  }
   const muzzle = new THREE.Object3D();
   muzzle.position.set(bo + gl + 0.05, ay0, 0);
   barrel.add(muzzle);
@@ -589,6 +635,7 @@ export class Vehicle {
     this.cls = this.spec.cls;
     this.mass = this.spec.mass || 50;
     this.spLeft = this.spec.ammo.SP?.count || 0;
+    this.shellsLeft = this.spec.arty ? this.spec.arty.shells : Infinity;   // artillery carries a limited load
     this.climb = 0.95 + 0.6 * (this.mass / 70);              // tallest obstacle the tank can crawl over (m)
     this.diag = Math.hypot(this.spec.dims.L / 2, this.spec.dims.W / 2);
     this.recoil = 9;
@@ -809,7 +856,8 @@ export class Vehicle {
     const dist = Math.max(0.1, Math.hypot(dx, dz));
     const v = s.ammo[this.ammo]?.speed || 300;
     const disc = v ** 4 - G * (G * dist * dist + 2 * dy * v * v);
-    const ang = disc >= 0 ? Math.atan((v * v - Math.sqrt(disc)) / (G * dist)) : Math.PI / 4;
+    let ang = disc >= 0 ? Math.atan((v * v - Math.sqrt(disc)) / (G * dist)) : Math.PI / 4;
+    if (s.arty) { this.artySol = this.artySolve(this.muzzles[0].getWorldPosition(new THREE.Vector3()), point); this.artyAim = point.clone(); ang = s.arty.angle; }
     const dir = new THREE.Vector3((dx / dist) * Math.cos(ang), Math.sin(ang), (dz / dist) * Math.cos(ang));
     // into hull space
     this.body.getWorldQuaternion(tmpQ);
@@ -830,6 +878,21 @@ export class Vehicle {
     this.gunPitch += Math.max(-stepP, Math.min(stepP, pitch - this.gunPitch));
     this.aimError = Math.abs(wrapA(yaw - this.turretYaw)) + Math.abs(pitch - this.gunPitch);
     this.elevLimited = pitch === s.elev[0] || pitch === s.elev[1];
+  }
+
+  /**
+   * Artillery fire control: the gun fires at its fixed elevation and picks the charge (muzzle speed) that
+   * lands the shell on `point` under artillery gravity. Exact for a parabola:
+   *   dy = dx tan(a) - g dx² / (2 v² cos²(a))   ->   v² = g dx² / (2 cos²(a) (dx tan(a) - dy))
+   * status: ok | range (needs more than the top charge) | min (too close for the arc).
+   */
+  artySolve(from, point) {
+    const A = this.spec.arty, dx = Math.max(0.1, Math.hypot(point.x - from.x, point.z - from.z)), dy = point.y - from.y;
+    const c = Math.cos(A.angle), den = 2 * c * c * (dx * Math.tan(A.angle) - dy);
+    const need = den > 0 ? Math.sqrt((A.g * dx * dx) / den) : Infinity;
+    const v = Math.min(need, A.vmax);
+    const status = dx < A.minRange ? 'min' : need > A.vmax ? 'range' : 'ok';
+    return { v, dx, status, t: dx / (v * c) };
   }
 
   muzzleRay() {
@@ -883,11 +946,14 @@ export class Vehicle {
     if (!this.alive || this.reloadLeft > 0) return null;
     const W = this.weapon, mag = this.magazine;
     if (mag && this.magLeft <= 0) { if (!this.magReloading) this.startMagReload(); return null; }
+    const A = this.spec.arty;
+    if (A && (this.shellsLeft <= 0 || !this.artySol || this.artySol.status === 'min')) return null;
     let type = mag ? this.magAmmo : this.ammo;
     if (type === 'SP' && this.spLeft <= 0) type = this.ammo = 'AP';
     const am = this.spec.ammo[type];
     if (type === 'SP') this.spLeft--;
     const { origin, dir } = this.muzzleRay();
+    if (A) return this.fireArty(origin, dir, am, type, W, mag);
     const a = Math.atan(this.dispersion / 100) * Math.sqrt(Math.random()), t = Math.random() * Math.PI * 2;
     const u = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
     const v = new THREE.Vector3().crossVectors(u, dir).normalize();
@@ -905,6 +971,30 @@ export class Vehicle {
     this.pitchV += kick * Math.cos(this.turretYaw);
     this.rollV -= kick * Math.sin(this.turretYaw);
     return { origin, dir: dir.clone(), vel: dir.multiplyScalar(am.speed), ammoType: type, ammo: am, owner: this, rapid: W.type === 'autocannon' };
+  }
+
+  /**
+   * Artillery shot: launched along the gun at the fire-control charge. Accuracy is a circle on the ground
+   * (radius = dispersion x range / 100): a random point in it becomes a small yaw error (sideways) and a
+   * charge error (range, since range ~ v² at a fixed elevation).
+   */
+  fireArty(origin, dir, am, type, W, mag) {
+    const sol = this.artySol, R = (this.dispersion * sol.dx) / 100, r = R * Math.sqrt(Math.random()), t = Math.random() * Math.PI * 2;
+    const side = (r * Math.cos(t)) / sol.dx, along = (r * Math.sin(t)) / sol.dx;
+    dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), side);
+    const speed = sol.v * (1 + along / 2);
+    this.shellsLeft--;
+    if (!mag) this.reloadLeft = this.reloadTotal = this.spec.reload;
+    else if (--this.magLeft > 0) { this.reloadTotal = W.intra; this.reloadLeft = Math.max(0.01, W.intra - this.spare); }
+    else this.startMagReload();
+    this.barrelIdx++;
+    this.lastFire = this.game.time;
+    this.recoil = 0;
+    this.dispersion *= 1.8;
+    const kick = 0.9 * (this.spec.blast || 1) * Math.sqrt(55 / (this.mass || 55));
+    this.pitchV += kick * Math.cos(this.turretYaw);
+    this.rollV -= kick * Math.sin(this.turretYaw);
+    return { origin, dir: dir.clone(), vel: dir.multiplyScalar(speed), ammoType: type, ammo: am, owner: this, arty: this.spec.arty };
   }
 
   /** A hit on the drive sprocket or idler knocks the track off: the hull can't move until repaired. */

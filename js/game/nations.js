@@ -36,7 +36,7 @@ function applyWeapon(s, w) {
   if (!w || w.type === 'cannon') { s.weapon = { type: 'cannon', mag: 1, reload: s.reload }; return; }
   const W = (s.weapon = { ...w });
   if (w.pen) s.ammo.AP.pen = w.pen;
-  s.ammo.SP.pen = Math.round(s.ammo.AP.pen * 1.25);
+  if (s.ammo.SP) s.ammo.SP.pen = Math.round(s.ammo.AP.pen * 1.25);
   if (W.type === 'autocannon') {
     W.intra = 60 / W.rpm;
     for (const a of Object.values(s.ammo)) a.speed = Math.round(a.speed * (w.speed || 1));
@@ -89,6 +89,61 @@ export const CLASSES = {
   },
 };
 export const CLASS_KEYS = ['light', 'medium', 'heavy', 'td'];
+
+/**
+ * Artillery (self-propelled guns): a separate class, built from its own table below rather than from
+ * the tank baselines. Baseline: fragile (HP ~25% under a light tank, 8-35 mm plates everywhere), slow to
+ * aim, poor view, and firing gives the position away.
+ */
+CLASSES.spg = {
+  label: 'Artillery', role: 'Indirect fire', hp: 620, mass: 40,
+  dims: { L: 6.6, W: 3.2, H: 1.3, trackW: 0.52, wheelR: 0.34, wheels: 6, ufp: 30, tl: 2.9, tw: 2.6, th: 1.1, tx: -1.2, gunLen: 4.6, gunR: 0.12 },
+  armor: { ufp: 30, lfp: 20, belly: 10, roof: 10, rear: 12, side: 15, track: 10, tfront: 25, tside: 14, trear: 12, troof: 8, mantlet: 30 },
+  maxF: 15, maxR: 6, accel: 3.6, turn: 3.2, yaw: 0.8, view: 330, camo: 0.32, camoMove: 0.4, fireCamo: 0.2, turretSpeed: 0.5, elevSpeed: 0.35, elevUp: 1.2,
+  reload: 18, aimTime: 4, disp: 1.4, bloom: 1.3,
+  ammo: { AP: { dmg: 600, pen: 75, speed: 165 } },
+};
+export const ARTY_KEY = 'spg';
+/** All four artillery game-scale gravity (m/s²): about 4x real, so high arcs fly 2-6 s on a 900 m map. */
+export const ARTY_G = 39;
+/**
+ * Per-nation artillery. angle: the gun's firing elevation; the fire control picks the propellant charge
+ * (muzzle velocity, up to vmax) that lands the shell on the aim point at that angle, so the arc shape is
+ * the nation's identity and vmax sets the range. disp: accuracy circle radius in m per 100 m of range.
+ * splash: blast radius (m); direct hits use the normal HE penetration rules.
+ */
+const ARTY = {
+  germany: { name: 'Donner', blurb: 'Balanced: average in everything, the easiest to play.', cal: 150, dmg: 600, splash: 9, reload: 18, angle: 40, vmax: 165, aimTime: 4, disp: 1.4, shells: 30, hp: 620,
+    traverse: 15, maxF: 15, elev: [-3, 65], shape: { turret: 'casemate', open: true, tx: -1.35, th: 1.15, tl: 2.7, tw: 2.7, gunLen: 4.4 } },
+  ussr: { name: 'Zarnitsa', blurb: 'Rapid fire on a flat, fast trajectory: needs clear firing lanes, cannot lob over tall cover.', cal: 122, dmg: 420, splash: 6.5, reload: 10.5, angle: 15, vmax: 235, aimTime: 3.2, disp: 1.2, shells: 40, hp: 600,
+    traverse: 10, maxF: 16.7, elev: [-4, 40], shape: { turret: 'casemate', tx: 0.85, th: 0.85, tl: 2.6, tw: 2.5, gunLen: 6.2, L: 0.93 } },
+  france: { name: 'Orage', blurb: 'Three-shell autoloader in a fully rotating turret: a burst, then a long magazine reload.', cal: 105, dmg: 420, splash: 9, reload: 26, intra: 3.5, mag: 3, angle: 40, vmax: 155, aimTime: 3.4, disp: 1.3, shells: 24, hp: 580,
+    maxF: 16.7, elev: [-5, 65], shape: { turret: 'spgfr', tx: -0.75, th: 0.95, tl: 3.3, tw: 2.5, gunLen: 4.3 } },
+  usa: { name: 'Avalanche', blurb: 'The biggest gun: the highest damage and blast of all, a high arc, but a 30 s reload and slow tracks.', cal: 203, dmg: 1000, splash: 13, reload: 30, angle: 55, vmax: 165, aimTime: 5, disp: 1.6, shells: 16, hp: 680,
+    traverse: 20, maxF: 11.7, elev: [-3, 70], shape: { turret: 'casemate', open: true, tx: -1.75, th: 0.8, tl: 2.4, tw: 3.0, gunLen: 5.2, L: 1.12, W: 1.06 } },
+};
+function artillery(nk) {
+  const A = ARTY[nk], N = NATIONS[nk], C = CLASSES.spg, s = clone(C), D2 = Math.PI / 180;
+  Object.assign(s, { key: `${nk}_spg`, cls: 'spg', nation: nk, name: A.name, label: `${N.name} · Artillery`, hp: A.hp, reload: A.reload, aimTime: A.aimTime, disp: A.disp, maxF: A.maxF });
+  if (A.traverse) s.traverse = A.traverse * D2; else s.turretSpeed = 0.6;
+  s.elev = [A.elev[0] * D2, A.elev[1] * D2];
+  s.mass = Math.round(C.mass * (nk === 'usa' ? 1.35 : nk === 'germany' ? 1 : 0.92));
+  if (nk === 'usa') { s.accel *= 0.75; s.yaw *= 0.8; s.armor.ufp = 35; }
+  const he = { dmg: A.dmg, pen: Math.round(A.cal * 0.5), speed: A.vmax, splash: A.splash, kind: 'he', label: 'HE', cal: A.cal };
+  s.ammo = { AP: he };                                  // one round type: the artillery HE shell (key 1)
+  s.arty = { angle: A.angle * D2, vmax: A.vmax, g: ARTY_G, splash: A.splash, shells: A.shells, minRange: 45, blurb: A.blurb };
+  s.arty.maxRange = Math.round((A.vmax * A.vmax * Math.sin(2 * s.arty.angle)) / ARTY_G);
+  s.caliber = A.cal;
+  const sh = A.shape;
+  Object.assign(s.dims, { turret: sh.turret, open: !!sh.open, tx: sh.tx, th: sh.th, tl: sh.tl, tw: sh.tw, gunLen: sh.gunLen, pike: false, spg: nk });
+  if (sh.L) s.dims.L *= sh.L;
+  if (sh.W) s.dims.W *= sh.W;
+  s.dims.gunR = +(A.cal / 1000 * 0.95).toFixed(3);
+  s.blast = +Math.min(2.2, (A.cal / 115) ** 0.9).toFixed(2);
+  s.camoScheme = N.camo; s.paper = N.paper;
+  applyWeapon(s, A.mag ? { type: 'autoloader', mag: A.mag, intra: A.intra, reload: A.reload } : null);
+  return s;
+}
 
 // ---------------------------------------------------------------- nations
 export const NATIONS = {
@@ -248,6 +303,7 @@ function reward() {
 
 export const SPECS = {};
 for (const nk of NATION_KEYS) for (const ck of CLASS_KEYS) SPECS[`${nk}_${ck}`] = build(nk, ck);
+for (const nk of NATION_KEYS) SPECS[`${nk}_spg`] = artillery(nk);
 SPECS.strider = reward();
 applyCaliber(SPECS.strider, { gunLen: 5.6 });
 applyWeapon(SPECS.strider);

@@ -81,9 +81,14 @@ export class GameAudio {
     this.noiseHit({ type: 'bandpass', freq: dist > 60 ? 900 : 2200, q: 0.8, dur: 0.16, gain: 0.55, dist });
     this.tone({ type: 'triangle', f0: 180, f1: 70, dur: 0.12, gain: 0.45, dist });
   }
-  explosion(dist = 0) {
-    this.noiseHit({ type: 'lowpass', freq: 1600, sweep: 90, dur: 2.0, gain: 1.0, dist });
-    this.tone({ f0: 70, f1: 22, dur: 0.9, gain: 1.1, dist });
+  explosion(dist = 0, size = 1) {
+    // size > 1: artillery shells; a longer, deeper rumble
+    this.noiseHit({ type: 'lowpass', freq: 1600 / Math.sqrt(size), sweep: 90 / size, dur: 2.0 * (0.7 + 0.3 * size), gain: Math.min(1.5, 0.8 + 0.25 * size), dist });
+    this.tone({ f0: 70 / Math.sqrt(size), f1: 22 / Math.sqrt(size), dur: 0.9 * (0.6 + 0.4 * size), gain: Math.min(1.6, 0.9 + 0.25 * size), dist });
+  }
+  /** Incoming artillery shell: a falling whistle that ends as it lands. */
+  whistle(dist = 0, dur = 1) {
+    this.tone({ type: 'sine', f0: 1900, f1: 650, dur: Math.max(0.3, dur), gain: 0.16, dist: dist * 0.5 });
   }
   ricochet(dist = 0) {
     this.tone({ type: 'sine', f0: 2600 + Math.random() * 800, f1: 700, dur: 0.45, gain: 0.18, dist });
