@@ -1,0 +1,1602 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { skyEnvironment, makeSunFlare, makeGradePass, aoSafe } from './lighting.js';
+import { THEMES, THEME_KEYS } from './themes.js';
+import { World, MAP, SPAWN_PLAYER, SPAWN_ENEMY, CAP, CAP_R } from './world.js';
+import { Vehicle, SPECS } from './vehicle.js';
+import { NATIONS, NATION_KEYS, CLASS_KEYS, CLASSES, SHELLS } from './nations.js';
+import { Effects } from './fx.js';
+import { GameAudio } from './audio.js';
+import { Controls, ACTIONS, LAYOUT_NAMES } from './controls.js';
+
+const ZONE_NAMES = { ufp: 'upper plate', lfp: 'lower plate', belly: 'belly', roof: 'hull roof', rear: 'rear', side: 'side', track: 'tracks', tfront: 'turret front', tside: 'turret side', trear: 'turret rear', troof: 'turret roof', mantlet: 'gun mantlet' };
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const randn = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('ti:' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('ti:' + k, JSON.stringify(v)); } catch { /* ignore */ } },
+};
+
+// ---------------------------------------------------------------- AI (both teams)
+const capPoint = new THREE.Vector3(CAP.x, 0, CAP.y);
+class AI {
+  constructor(game, v) {
+    this.g = game; this.v = v;
+    this.strafe = Math.random() < 0.5 ? -1 : 1;
+    this.strafeT = 4 + Math.random() * 5;
+    this.jitter = new THREE.Vector3();
+    this.jitterT = 0;
+    this.scanT = Math.random() * 0.4;
+    this.target = null; this.los = false; this.lastSeen = null;
+    this.stuck = 0; this.unstick = 0;
+    // Soviet crews close in to brawl, German crews keep their distance and snipe
+    this.range = ({ light: 70, medium: 105, heavy: 85 }[v.cls] || 90) * ({ ussr: 0.8, germany: 1.2 }[v.spec.nation] || 1);
+    this.skill = { light: 1.25, medium: 1, heavy: 0.85 }[v.cls] || 1;
+    this.role = v.cls === 'light' ? 'scout' : v.cls === 'td' ? 'sniper' : Math.random() < 0.4 ? 'cap' : 'fight';
+    // personal spot inside the circle so cappers don't stack
+    const a = Math.random() * Math.PI * 2, r = Math.random() * CAP_R * 0.55;
+    this.capSpot = new THREE.Vector3(CAP.x + Math.cos(a) * r, 0, CAP.y + Math.sin(a) * r);
+    this.firstShot = game.time + 3 + Math.random() * 3;
+    if (this.role === 'scout') this.bush = this.pickBush(40, 220);
+    if (this.role === 'sniper') this.bush = this.pickBush(160, 330);
+  }
+  /** Special rounds against targets the standard AP round struggles with (HESH against thin armour). */
+  chooseAmmo(T) {
+    const v = this.v, sp = v.spec.ammo.SP;
+    v.ammo = 'AP';
+    if (!sp || v.spLeft <= 0) return;
+    const front = T.spec.armor.ufp * 1.5;
+    if (sp.kind === 'hesh' ? T.spec.armor.side < sp.pen * 0.9 && Math.random() < 0.6 : v.spec.ammo.AP.pen < front * 1.1 && Math.random() < 0.7) v.ammo = 'SP';
+  }
+  /** A bush on the forward edge of our half, to sit in and spot from. */
+  pickBush(near, far) {
+    const v = this.v, dirZ = v.team === 0 ? -1 : 1;
+    const cands = this.g.world.bushes.filter((b) => (b.z - CAP.y) * -dirZ > near && (b.z - CAP.y) * -dirZ < far && Math.abs(b.x) < 320);
+    if (!cands.length) return null;
+    const b = cands[Math.floor(Math.random() * cands.length)];
+    return new THREE.Vector3(b.x, 0, b.z);
+  }
+  pickTarget() {
+    const v = this.v;
+    const foes = this.g.vehicles.filter((o) => o.alive && o.team !== v.team && o.spottedBy[v.team] > this.g.time)
+      .map((o) => [o, o.pos.distanceTo(v.pos)]).filter(([, d]) => d < 480).sort((a, b) => a[1] - b[1]).slice(0, 3);
+    for (const [o] of foes) if (this.g.lineOfSight(v, o)) { this.target = o; this.los = true; this.lastSeen = o.pos.clone(); return; }
+    this.los = false;
+    if (this.target && !this.target.alive) this.target = null;
+  }
+  update(dt) {
+    const v = this.v, g = this.g;
+    if (!v.alive) return;
+    if (v.immobile) { this.kitT = (this.kitT || 0) + dt; if (this.kitT > 1.5) { v.useKit(); this.kitT = 0; } } else this.kitT = 0;
+    this.scanT -= dt;
+    if (this.scanT <= 0) { this.scanT = 0.4; this.pickTarget(); }
+    const T = this.target && this.target.alive ? this.target : null;
+    const to = T ? new THREE.Vector3().subVectors(T.pos, v.pos).setY(0) : null;
+    const dist = to ? to.length() : Infinity;
+
+    // Aim: at the target with a wandering error, otherwise ahead / toward the flag
+    if (T && (this.los || dist < 140)) {
+      this.jitterT -= dt;
+      if (this.jitterT <= 0) {
+        const e = (0.4 + dist * 0.011) * this.skill;
+        this.jitter.set(randn() * e, randn() * e * 0.5, randn() * e);
+        this.jitterT = 1 + Math.random() * 1.2;
+      }
+      v.input.aim = T.center.add(this.jitter).add(new THREE.Vector3(0, -0.2, 0));
+    } else {
+      const f = v.forward();
+      v.input.aim = new THREE.Vector3(v.pos.x + f.x * 60, v.pos.y + 2, v.pos.z + f.z * 60);
+    }
+    if (T && this.los && v.reloadLeft === 0 && (v.aimError ?? 1) < 0.025 && v.dispersion < v.spec.disp * 2.4 && g.time > this.firstShot && g.clearShot(v, T)) { this.chooseAmmo(T); g.fire(v); }
+
+    // Movement
+    this.strafeT -= dt;
+    if (this.strafeT <= 0) { this.strafe *= -1; this.strafeT = 5 + Math.random() * 5; }
+    const cap = g.cap, foeTeam = 1 - v.team;
+    const dCap = Math.hypot(v.pos.x - CAP.x, v.pos.z - CAP.y);
+    const defend = cap.team === foeTeam && cap.progress[foeTeam] > 5 && dCap < 220 && this.role !== 'scout';
+    let target = null, throttle = 1, faceDir = null;
+    if (defend) target = this.capSpot;
+    else if (T && this.los) {
+      const dirTo = to.clone().normalize(), perp = new THREE.Vector3(-dirTo.z, 0, dirTo.x);
+      if (v.spec.traverse) { throttle = dist < 90 ? -0.6 : 0; faceDir = dirTo; }   // TD: swing the hull, keep distance
+      else if (this.role === 'cap' && dCap < CAP_R * 0.8) { throttle = 0; faceDir = dirTo; }
+      else if (v.cls === 'light') target = T.pos.clone().addScaledVector(perp, this.strafe * 55).addScaledVector(dirTo, -this.range * 0.6);
+      else if (dist > this.range + 25) target = T.pos;
+      else if (dist < this.range - 30) { throttle = -0.7; faceDir = dirTo; }
+      else if (v.cls === 'medium') { target = v.pos.clone().addScaledVector(perp, this.strafe * 30); throttle = 0.6; }
+      else { throttle = 0; faceDir = dirTo; }
+    } else if ((this.role === 'scout' || this.role === 'sniper') && this.bush && (!this.lastSeen || this.role === 'sniper')) {
+      if (Math.hypot(this.bush.x - v.pos.x, this.bush.z - v.pos.z) < 2.5) { throttle = 0; faceDir = new THREE.Vector3(0, 0, v.team === 0 ? -1 : 1); }
+      else target = this.bush;
+    } else if (this.role === 'cap' || !this.lastSeen) {
+      if (dCap < CAP_R * 0.7 && this.role === 'cap') { throttle = 0; faceDir = new THREE.Vector3(0, 0, v.team === 0 ? -1 : 1); }
+      else target = this.capSpot;
+    } else target = this.lastSeen;
+
+    // Gun can't reach the target: drive to a better firing position
+    if (T && this.los && v.elevNeed && !defend) {
+      this.elevT = (this.elevT || 0) + dt;
+      const toward = v.elevNeed < 0 ? 1 : -1;            // target below -> crest forward; above -> back off the slope
+      faceDir = null;
+      target = this.elevT > 4 ? v.pos.clone().add(new THREE.Vector3(-to.z, 0, to.x).normalize().multiplyScalar(this.strafe * 25)) : null;
+      if (!target) {
+        const want = Math.atan2(-to.z, to.x), diff = wrap(want - v.heading);
+        const facing = Math.abs(diff) < Math.PI / 2;      // drive along the line to the target, nose first if possible
+        throttle = 0.65 * toward * (facing ? 1 : -1);
+        faceDir = facing ? to.clone().normalize() : to.clone().normalize().negate();
+      }
+      if (this.elevT > 8) this.elevT = 0;
+    } else this.elevT = 0;
+
+    // city: follow the streets instead of driving into buildings (re-planned twice a second)
+    if (target && g.world.city) {
+      this.wpT = (this.wpT || 0) - dt;
+      if (this.wpT <= 0 || !this.wp || this.wpGoal?.distanceToSquared(target) > 25) { this.wp = g.world.waypoint(v.pos, target); this.wpGoal = target.clone(); this.wpT = 0.5; }
+      target = this.wp;
+    }
+    let steer = 0;
+    if (faceDir) {
+      const want = Math.atan2(-faceDir.z, faceDir.x) + (v.cls === 'heavy' && !v.elevNeed ? 0.35 * this.strafe : 0);
+      if (v.spec.traverse && Math.abs(wrap(want - v.heading)) < 0.12) faceDir = null;
+      if (faceDir) { steer = Math.max(-1, Math.min(1, -wrap(want - v.heading) * 2.5)); if (Math.abs(steer) < 0.15) steer = 0; }
+    }
+    if (!faceDir && target) {
+      if (Math.hypot(target.x - v.pos.x, target.z - v.pos.z) < 6) { throttle = 0; }
+      else {
+        const want = Math.atan2(-(target.z - v.pos.z), target.x - v.pos.x);
+        const diff = wrap(want - v.heading);
+        steer = Math.max(-1, Math.min(1, -diff * 2.2));
+        if (Math.abs(diff) > 1.3) throttle = 0.15;
+      }
+    }
+    // obstacle and teammate avoidance
+    if (throttle > 0.2) {
+      const f = v.forward(), ax = v.pos.x + f.x * 9, az = v.pos.z + f.z * 9;
+      for (const c of g.world.near(ax, az)) {
+        if (c.kind === 'tree' && (c.ref.fallen || v.cls === 'heavy')) continue;
+        if (c.h !== undefined && c.h <= v.climb) continue;
+        if ((ax - c.x) ** 2 + (az - c.z) ** 2 < (c.r + v.radius + 1) ** 2) { steer = this.strafe; throttle = 0.45; break; }
+      }
+      for (const o of g.vehicles) {
+        if (o === v || !o.alive) continue;
+        if ((ax - o.pos.x) ** 2 + (az - o.pos.z) ** 2 < (o.radius + v.radius + 1) ** 2) { steer = this.strafe; throttle = 0.4; break; }
+      }
+    }
+    if (Math.abs(throttle) > 0.3 && Math.abs(v.speed) < 0.4) this.stuck += dt; else this.stuck = 0;
+    if (this.stuck > 1.8) { this.unstick = 1.4; this.stuck = 0; }
+    if (this.unstick > 0) { this.unstick -= dt; throttle = -0.8; steer = this.strafe; }
+    v.input.throttle = throttle;
+    v.input.steer = steer;
+  }
+}
+
+// sniper magnification levels (index 0 = third-person view)
+const ZOOMS = [{ x: 1, fov: 60 }, { x: 2, fov: 30 }, { x: 5, fov: 12 }, { x: 12, fov: 5 }];
+
+const NAMES = [
+  ['Viper', 'Anvil', 'Rook', 'Halberd', 'Talon', 'Mako'],
+  ['Raven', 'Basilisk', 'Cinder', 'Grizzly', 'Onyx', 'Specter', 'Wolfram'],
+];
+const BATTLE_TIME = 600;
+
+// ---------------------------------------------------------------- game
+export function mountGame(stage) {
+  const g = new Game(stage);
+  return { dispose: () => g.dispose() };
+}
+
+class Game {
+  constructor(stage) {
+    this.stage = stage;
+    this.touch = matchMedia('(pointer:coarse)').matches;
+    this.state = 'preview';
+    this.time = 0;
+    this.vehicles = [];
+    this.ais = [];
+    this.shells = [];
+    this.wrecks = [];
+    this.keys = {};
+    this.controls = new Controls();
+    const savedTank = store.get('game:tank', 'usa_medium');
+    this.selectedKey = SPECS[savedTank] && (savedTank !== 'strider' || this.rewardUnlocked()) ? savedTank : 'usa_medium';
+    this.selNation = SPECS[this.selectedKey].nation === 'reward' ? store.get('game:nation', 'usa') : SPECS[this.selectedKey].nation;
+    this.mapKey = THEMES[store.get('game:map', 'valley')] ? store.get('game:map', 'valley') : 'valley';
+    this.camYaw = Math.PI / 2; this.camPitch = -0.1; this.camDist = 13; this.sniper = false; this.zoom = 0;
+    this.shake = 0;
+
+    const small = Math.min(innerWidth, innerHeight) < 700;
+    this.renderer = new THREE.WebGLRenderer({ antialias: !small, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, small ? 1.25 : 1.5));
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.canvas = this.renderer.domElement;
+    this.canvas.className = 'g-canvas';
+    stage.appendChild(this.canvas);
+
+    const scene = (this.scene = new THREE.Scene());
+    scene.fog = new THREE.Fog(0x9a8f7a, 220, 1100);
+    this.camera = new THREE.PerspectiveCamera(60, 1, 0.3, 4000);
+    scene.add((this.hemi = new THREE.HemisphereLight(0xc9d4e0, 0x4a4030, 0.75)));
+    const sun = (this.sun = new THREE.DirectionalLight(0xffe2b8, 2.6));
+    sun.castShadow = true;
+    // shadow box follows the camera's focus; desktop gets a large, sharp map
+    const SH = small ? 1024 : 4096, ext = small ? 70 : 110;
+    sun.shadow.mapSize.set(SH, SH);
+    Object.assign(sun.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext, near: 1, far: 500 });
+    sun.shadow.bias = -0.0003;
+    sun.shadow.normalBias = 0.04;
+    scene.add(sun, sun.target);
+    this.flare = makeSunFlare(small ? 0.7 : 1);
+    scene.add(this.flare);
+    this.sunDir = new THREE.Vector3(-0.55, 0.62, 0.42).normalize();
+
+    this.quality = small ? 0.6 : 1;
+    this.world = this.makeWorld(this.mapKey);
+    this.fx = new Effects(scene, this.world);
+    this.audio = new GameAudio();
+    this.ray = new THREE.Raycaster();
+
+    if (!small) {
+      // multisampled HDR target keeps edges anti-aliased through the effects chain
+      const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+      this.composer = new EffectComposer(this.renderer, rt);
+      this.composer.addPass(new RenderPass(scene, this.camera));
+      // ambient occlusion: contact shading where tanks meet the ground, under trees, in street corners
+      this.ao = aoSafe(new GTAOPass(scene, this.camera, 1, 1), scene);
+      this.ao.updateGtaoMaterial({ radius: 2.2, distanceExponent: 1.5, thickness: 2.5, scale: 1.1, samples: 12 });
+      this.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 12 });
+      this.ao.blendIntensity = 0.85;
+      this.composer.addPass(this.ao);
+      this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.32, 0.5, 1.15));
+      this.grade = makeGradePass();
+      this.composer.addPass(this.grade);
+      this.composer.addPass(new OutputPass());
+    }
+
+    this.buildCapture();
+    this.buildDom();
+    this.setupPreview();
+    this.bindInput();
+    this.ro = new ResizeObserver(() => this.resize());
+    this.ro.observe(stage);
+    this.resize();
+    this.io = new IntersectionObserver(([e]) => { this.stageVisible = e.isIntersecting; });
+    this.io.observe(stage);
+    this.stageVisible = true;
+    this.last = performance.now();
+    this.raf = requestAnimationFrame((t) => this.frame(t));
+    if (/[?&]debug\b/.test(location.search)) { window.__game = this; this.AIClass = AI; } // test hook
+  }
+
+  // ---------------------------------------------------------------- maps
+  makeWorld(key) {
+    const T = THEMES[key], sc = this.scene;
+    const w = new World(sc, { seed: { valley: 11, desert: 23, snow: 37, city: 53 }[key], quality: this.quality, theme: key });
+    sc.fog.color.setHex(T.fog); sc.fog.near = T.fogNear; sc.fog.far = T.fogFar;
+    this.sun.color.setHex(T.sun.color); this.sun.intensity = T.sun.intensity;
+    this.sunDir = new THREE.Vector3(...T.sun.dir).normalize();
+    // sky light comes from the sky itself (image-based lighting); the hemisphere light only tops it up
+    this.envTex?.dispose();
+    this.envTex = sc.environment = skyEnvironment(this.renderer, T.atmo, this.sunDir, T.ground.grass[0]);
+    this.hemi.color.setHex(T.hemi.sky); this.hemi.groundColor.setHex(T.hemi.ground); this.hemi.intensity = T.hemi.intensity * 0.35;
+    this.renderer.toneMappingExposure = T.atmo.exposure;
+    return w;
+  }
+  loadMap(key) {
+    if (key === this.mapKey && this.world) return;
+    this.mapKey = key;
+    store.set('game:map', key);
+    this.clearEntities();
+    this.world.dispose();
+    if (this.capGroup) { this.scene.remove(this.capGroup); this.capGroup.traverse((o) => o.geometry?.dispose()); }
+    this.world = this.makeWorld(key);
+    this.fx.world = this.world;
+    this.buildCapture();
+    this.setupPreview();
+  }
+
+  // ---------------------------------------------------------------- capture point
+  buildCapture() {
+    const w = this.world, cx = CAP.x, cz = CAP.y, y0 = w.heightAt(cx, cz);
+    const grp = (this.capGroup = new THREE.Group());
+    const scene = { add: (...o) => grp.add(...o) };
+    this.scene.add(grp);
+    this.cap = { team: null, progress: [0, 0], contested: false, inside: [0, 0] };
+    // ring that hugs the terrain
+    const seg = 128, pos = [], idx = [];
+    for (let i = 0; i <= seg; i++) {
+      const a = (i / seg) * Math.PI * 2;
+      for (const r of [CAP_R - 0.6, CAP_R]) {
+        const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+        pos.push(x, w.heightAt(x, z) + 0.12, z);
+      }
+      if (i < seg) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+    }
+    const rg = new THREE.BufferGeometry();
+    rg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    rg.setIndex(idx);
+    this.capRingMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false });
+    scene.add(new THREE.Mesh(rg, this.capRingMat));
+    // light beam
+    this.beamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 2.2, 60, 16, 1, true), this.beamMat);
+    beam.position.set(cx, y0 + 30, cz);
+    scene.add(beam);
+    // flag pole and waving cloth
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 10, 8), new THREE.MeshStandardMaterial({ color: 0x8a8a84, metalness: 0.8, roughness: 0.35 }));
+    pole.position.set(cx, y0 + 5, cz);
+    pole.castShadow = true;
+    scene.add(pole);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 0.5, 12), new THREE.MeshStandardMaterial({ color: 0x55524a, roughness: 0.9 }));
+    base.position.set(cx, y0 + 0.2, cz);
+    scene.add(base);
+    this.clothGeo = new THREE.PlaneGeometry(3.2, 2, 14, 6).translate(1.6, 0, 0);
+    this.clothBase = this.clothGeo.attributes.position.array.slice();
+    this.flagMat = new THREE.MeshStandardMaterial({ color: 0xe8e2d0, side: THREE.DoubleSide, roughness: 0.8 });
+    this.flag = new THREE.Mesh(this.clothGeo, this.flagMat);
+    this.flag.position.set(cx, y0 + 8.9, cz);
+    this.flag.castShadow = true;
+    scene.add(this.flag);
+  }
+
+  updateCapture(dt) {
+    const cap = this.cap;
+    // waving cloth
+    const a = this.clothGeo.attributes.position, b = this.clothBase, t = this.time;
+    for (let i = 0; i < a.count; i++) {
+      const x = b[i * 3], y = b[i * 3 + 1];
+      a.setZ(i, Math.sin(x * 2.1 - t * 6 + y * 0.6) * 0.22 * (x / 3.2) + Math.sin(x * 4.3 - t * 9) * 0.05 * (x / 3.2));
+    }
+    a.needsUpdate = true;
+    this.clothGeo.computeVertexNormals();
+    this.flag.rotation.y = Math.sin(t * 0.3) * 0.4 + 0.6;
+    if (this.state !== 'playing' && this.state !== 'over') { this.capRingMat.color.set(0xffffff); return; }
+
+    const inside = [0, 0];
+    for (const v of this.vehicles) if (v.alive && Math.hypot(v.pos.x - CAP.x, v.pos.z - CAP.y) < CAP_R) inside[v.team]++;
+    cap.inside = inside;
+    cap.contested = inside[0] > 0 && inside[1] > 0;
+    if (cap.contested) cap.team = null;
+    else if (inside[0] || inside[1]) {
+      const tm = inside[0] ? 0 : 1;
+      if (cap.progress[1 - tm] > 0) cap.progress[1 - tm] = Math.max(0, cap.progress[1 - tm] - 6 * dt); // push the other team back first
+      else cap.progress[tm] = Math.min(100, cap.progress[tm] + Math.min(3, inside[tm]) * 2.6 * dt);
+      cap.team = tm;
+    } else {
+      cap.team = null;
+      cap.progress = cap.progress.map((p) => Math.max(0, p - 4 * dt));
+    }
+    const col = cap.contested ? 0xffd23f : cap.team === 0 ? 0x4cdb6a : cap.team === 1 ? 0xff4d3a : 0xffffff;
+    this.capRingMat.color.setHex(col);
+    this.capRingMat.opacity = 0.55 + 0.25 * Math.sin(t * 4);
+    this.beamMat.color.setHex(col);
+    const lead = cap.progress[0] >= cap.progress[1] ? 0 : 1, pr = cap.progress[lead] / 100;
+    this.flagMat.color.set(0xe8e2d0).lerp(new THREE.Color(lead === 0 ? 0x3f9a3a : 0xc2321f), pr);
+  }
+
+  // ---------------------------------------------------------------- DOM
+  buildDom() {
+    const best = store.get('game:best', 0);
+    this.welcome = document.createElement('div');
+    this.welcome.className = 'g-welcome';
+    this.welcome.innerHTML = `
+      <div class="g-badge">Mini game</div>
+      <h2 class="stencil">Operation Ironvale</h2>
+      <p>7 vs 7 on a 900 m battlefield. Spot before you're spotted: bushes and fallen trees hide you, moving and firing give you away. Destroy the enemy team or capture the flag.</p>
+      <div class="g-maps" role="radiogroup" aria-label="Choose the battlefield"></div>
+      <div class="g-nations" role="tablist" aria-label="Choose a nation"></div>
+      <div class="g-pick" role="radiogroup" aria-label="Choose your tank"></div>
+      <p class="g-nblurb"></p>
+      <div class="g-actions"><button class="btn primary g-play" type="button">▶ Play</button>${this.touch ? '' : '<button class="btn g-ctrl" type="button">⚙ Controls</button>'}</div>
+      <div class="g-keys"></div>
+      ${best ? `<div class="g-best">Best score <b>${best.toLocaleString('en-US')}</b></div>` : ''}`;
+    this.stage.appendChild(this.welcome);
+    this.welcome.querySelector('.g-play').addEventListener('click', () => this.start());
+    this.welcome.querySelector('.g-ctrl')?.addEventListener('click', () => this.openControls());
+    this.drawPicker();
+    this.drawMaps();
+
+    const shell = (this.shell = document.createElement('div'));
+    shell.className = 'g-shell';
+    shell.hidden = true;
+    shell.innerHTML = `
+      <div class="g-hud">
+        <div class="g-top"><span class="g-count ally">7</span><span class="g-timer">8:00</span><span class="g-count foe">7</span></div>
+        <div class="g-cap"><div class="g-capbar"><i class="a"></i><i class="e"></i></div><span class="g-captxt">CAPTURE POINT</span></div>
+        <div class="g-roster ally"></div><div class="g-roster foe"></div>
+        <div class="g-spec"></div>
+        <div class="g-dlog" aria-live="polite"></div>
+        <div class="g-lamp" title="You have been spotted">SPOTTED!</div>
+        <div class="g-camo"></div>
+        <div class="g-board" hidden></div>
+        <canvas class="g-minimap" width="180" height="180"></canvas>
+        <div class="g-tankview"><canvas width="150" height="150"></canvas><div class="g-kit"></div></div>
+        <div class="g-xhair"><svg viewBox="-60 -60 120 120"><circle class="g-disp" r="20"/><circle class="g-reload" r="26" transform="rotate(-90)"/><path class="g-tick" d="M-6 0H-2M2 0H6M0 -6V-2M0 2V6"/></svg><span class="g-xinfo"></span></div>
+        <div class="g-dot"></div>
+        <div class="g-msgs"></div>
+        <div class="g-bars"></div>
+        <div class="g-dmgdir"></div>
+        <div class="g-flash"></div>
+        <div class="g-scope"></div>
+        <div class="g-zoom"></div>
+        <div class="g-status">
+          <div class="g-hp"><span>HULL</span><div><i></i></div><b></b></div>
+          <div class="g-speed"><b>0</b><span>km/h</span></div>
+          <div class="g-ammo"><button data-ammo="AP" class="on"><kbd>1</kbd><span>AP</span><small>270 mm</small></button><button data-ammo="HE"><kbd>2</kbd><span>HE</span><small>splash</small></button><button data-ammo="SP" class="sp"><kbd>3</kbd><span>SP</span><small></small></button></div>
+          <div class="g-rl"><span>READY</span></div>
+        </div>
+        <button class="g-pausebtn" type="button" aria-label="Pause">❚❚</button>
+        <div class="g-banner"></div>
+        <div class="g-touch" ${this.touch ? '' : 'hidden'}>
+          <div class="g-stick"><i></i></div>
+          <button class="g-fire" type="button">FIRE</button>
+          <button class="g-scopebtn" type="button">SCOPE</button>
+          <button class="g-repairbtn" type="button">REPAIR</button>
+        </div>
+      </div>
+      <div class="g-menu" hidden></div>`;
+    document.body.appendChild(shell);
+    const $ = (s) => shell.querySelector(s);
+    this.ui = {
+      countA: $('.g-count.ally'), countE: $('.g-count.foe'), timer: $('.g-timer'), capA: $('.g-capbar .a'), capE: $('.g-capbar .e'), capTxt: $('.g-captxt'),
+      rosterA: $('.g-roster.ally'), rosterE: $('.g-roster.foe'), spec: $('.g-spec'), dlog: $('.g-dlog'), board: $('.g-board'), lamp: $('.g-lamp'), camo: $('.g-camo'), tankview: $('.g-tankview canvas'), kit: $('.g-kit'), mini: $('.g-minimap'), xhair: $('.g-xhair'), disp: $('.g-disp'), reload: $('.g-reload'),
+      xinfo: $('.g-xinfo'), msgs: $('.g-msgs'), bars: $('.g-bars'), dmgdir: $('.g-dmgdir'), flash: $('.g-flash'), scope: $('.g-scope'), zoom: $('.g-zoom'),
+      hp: $('.g-hp i'), hpTxt: $('.g-hp b'), speed: $('.g-speed b'), ammo: [...shell.querySelectorAll('.g-ammo button')], rl: $('.g-rl span'),
+      menu: $('.g-menu'), banner: $('.g-banner'), stick: $('.g-stick'), knob: $('.g-stick i'),
+    };
+    this.ui.ammo.forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); this.setAmmo(b.dataset.ammo); }));
+    $('.g-pausebtn').addEventListener('click', (e) => { e.stopPropagation(); this.pause(); });
+    this.barPool = [];
+    this.refreshLabels();
+    this.controls.ready.then(() => this.refreshLabels());
+  }
+
+  rewardWins() { return store.get('game:wins', {}) || {}; }
+  rewardUnlocked() { return /[?&]unlock\b/.test(location.search) || THEME_KEYS.filter((k) => this.rewardWins()[k]).length >= 3; }
+
+  drawPicker() {
+    const all = Object.values(SPECS);
+    const norm = (f) => { const vals = all.map(f), lo = Math.min(...vals), hi = Math.max(...vals); return (s) => 0.12 + 0.88 * ((f(s) - lo) / (hi - lo || 1)); };
+    const armour = norm((s) => s.armor.ufp + s.armor.tfront * 0.8 + s.armor.side * 0.6);
+    const fire = norm((s) => ((s.ammo.AP.dmg * 60) / s.reload) * 0.5 + s.ammo.AP.dmg * 2 + s.ammo.AP.pen * 3);
+    const acc = norm((s) => -s.disp);
+    const mob = norm((s) => s.maxF * 0.6 + s.yaw * 8);
+    const view = norm((s) => s.view);
+    const bar = (l, v) => `<span class="g-pbar"><em>${l}</em><i style="--w:${Math.min(100, v * 100).toFixed(0)}%"></i></span>`;
+    const card = (sp, extra = '', locked = false) => `<button type="button" class="g-pcard ${sp.key === this.selectedKey ? 'on' : ''} ${locked ? 'locked' : ''} ${sp.reward ? 'reward' : ''}" data-k="${sp.key}" role="radio" aria-checked="${sp.key === this.selectedKey}" ${locked ? 'aria-disabled="true"' : ''}>
+        <b>${sp.name}</b><small>${sp.reward ? 'Reward tank' : CLASSES[sp.cls].label} · ${sp.hp} HP · −${Math.round((-sp.elev[0] * 180) / Math.PI)}°<br>${sp.caliber} mm gun · ${sp.ammo.AP.dmg} dmg · ${sp.reload.toFixed(1)} s</small>
+        ${extra || `${bar('Armour', armour(sp))}${bar('Firepower', fire(sp))}${bar('Accuracy', acc(sp))}${bar('Mobility', mob(sp))}${bar('View', view(sp))}`}</button>`;
+    const nat = this.welcome.querySelector('.g-nations');
+    nat.innerHTML = NATION_KEYS.map((k) => { const N = NATIONS[k]; return `<button type="button" class="g-ncard ${k === this.selNation ? 'on' : ''}" data-n="${k}" style="--nc:${N.color}" role="tab" aria-selected="${k === this.selNation}"><b>${N.name}</b><small>${N.style}</small></button>`; }).join('');
+    this.welcome.querySelector('.g-nblurb').textContent = `${NATIONS[this.selNation].blurb} Special round: ${NATIONS[this.selNation].special.label} (${NATIONS[this.selNation].special.hint.toLowerCase()}).`;
+    const unlocked = this.rewardUnlocked(), wins = this.rewardWins();
+    const lockInfo = `<span class="g-lock">🔒 Win on 3 different maps</span>${THEME_KEYS.map((k) => `<span class="g-lockmap ${wins[k] ? 'done' : ''}">${wins[k] ? '✓' : '·'} ${THEMES[k].name}</span>`).join('')}`;
+    const el = this.welcome.querySelector('.g-pick');
+    el.innerHTML = CLASS_KEYS.map((ck) => card(SPECS[`${this.selNation}_${ck}`])).join('') + card(SPECS.strider, unlocked ? '' : lockInfo, !unlocked);
+    nat.querySelectorAll('[data-n]').forEach((b) => b.addEventListener('click', () => {
+      const cls = SPECS[this.selectedKey].reward ? null : SPECS[this.selectedKey].cls;
+      this.selNation = b.dataset.n;
+      store.set('game:nation', this.selNation);
+      if (cls) this.pickTank(`${this.selNation}_${cls}`); else this.drawPicker();
+    }));
+    el.querySelectorAll('[data-k]').forEach((b) => b.addEventListener('click', () => {
+      if (b.classList.contains('locked')) { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); return; }
+      this.pickTank(b.dataset.k);
+    }));
+  }
+  pickTank(k) {
+    this.selectedKey = k;
+    store.set('game:tank', k);
+    this.drawPicker();
+    if (this.state === 'preview') this.setupPreview();
+  }
+
+  drawMaps() {
+    const el = this.welcome.querySelector('.g-maps');
+    el.innerHTML = THEME_KEYS.map((k) => {
+      const T = THEMES[k];
+      return `<button type="button" class="g-mcard m-${k} ${k === this.mapKey ? 'on' : ''}" data-m="${k}" role="radio" aria-checked="${k === this.mapKey}"><b>${T.name}</b><small>${T.blurb}</small></button>`;
+    }).join('');
+    el.querySelectorAll('[data-m]').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.m === this.mapKey) return;
+      el.classList.add('busy');
+      // let the button state paint before the (blocking) terrain rebuild
+      setTimeout(() => { this.loadMap(b.dataset.m); el.classList.remove('busy'); this.drawMaps(); }, 30);
+    }));
+  }
+
+  keysHint() {
+    if (this.touch) return 'Left stick drives · drag right side to aim · on-screen fire and ammo buttons';
+    const c = this.controls;
+    return `${c.moveKeys()} drive · Mouse aim · Click fire · ${c.primary('ap')} AP / ${c.primary('he')} HE / ${c.primary('sp')} special · ${c.primary('sniper')} or wheel: sniper · Esc pause`;
+  }
+  refreshLabels() {
+    const k = this.welcome?.querySelector('.g-keys');
+    if (k) k.textContent = this.keysHint();
+    this.ui?.ammo.forEach((b) => { const kb = b.querySelector('kbd'); if (kb) kb.textContent = this.controls.primary({ AP: 'ap', HE: 'he', SP: 'sp' }[b.dataset.ammo]); });
+  }
+
+  /** Controls settings: keyboard layout, key bindings, mouse sensitivity. */
+  openControls() {
+    const c = this.controls;
+    let el = document.querySelector('.g-settings');
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'g-settings';
+      document.body.appendChild(el);
+      el.addEventListener('click', (e) => { if (e.target === el) this.closeControls(); });
+    }
+    const opt = (v, l) => `<option value="${v}" ${c.layoutPref === v ? 'selected' : ''}>${l}</option>`;
+    el.innerHTML = `<div class="g-panel g-ctrl-panel" role="dialog" aria-label="Controls">
+      <h3 class="stencil">Controls</h3>
+      <label class="g-row"><span>Keyboard layout</span>
+        <select class="field g-layout">${opt('auto', `Auto (${LAYOUT_NAMES[c.detected.layout]})`)}${opt('qwerty', 'QWERTY')}${opt('azerty', 'AZERTY (French)')}${opt('qwertz', 'QWERTZ (German)')}</select></label>
+      <p class="g-note">Detected: ${c.detectedText()}. Keys are matched by their position, so the defaults sit under your left hand on any layout; the labels below follow your layout.</p>
+      <div class="g-binds">${ACTIONS.map(([a, l]) => `<div class="g-bind"><span>${l}</span>
+        <button class="g-key ${this.rebinding === a ? 'wait' : ''}" data-bind="${a}" type="button">${this.rebinding === a ? 'Press a key…' : c.primary(a)}</button>
+        <small>${(c.binds[a] || []).slice(1).map((k) => c.label(k)).join(' · ')}</small></div>`).join('')}</div>
+      <label class="g-row"><span>Mouse sensitivity <b class="g-sensv">${c.sens.toFixed(1)}×</b></span><input class="g-sens" type="range" min="0.3" max="3" step="0.1" value="${c.sens}"></label>
+      <label class="g-row g-check"><input class="g-inv" type="checkbox" ${c.invertY ? 'checked' : ''}><span>Invert vertical aim</span></label>
+      <label class="g-row g-check"><input class="g-rev" type="checkbox" ${c.carReverse ? 'checked' : ''}><span>Car-style reverse steering (reverse + left backs toward the left)</span></label>
+      <div class="g-menu-btns"><button class="btn" data-x="reset" type="button">Reset to defaults</button><button class="btn primary" data-x="close" type="button">Done</button></div>
+    </div>`;
+    el.hidden = false;
+    el.querySelector('.g-layout').addEventListener('change', (e) => { c.layoutPref = e.target.value; c.save(); this.refreshLabels(); this.openControls(); });
+    el.querySelectorAll('[data-bind]').forEach((b) => b.addEventListener('click', () => { this.rebinding = b.dataset.bind; this.openControls(); }));
+    el.querySelector('.g-sens').addEventListener('input', (e) => { c.sens = +e.target.value; c.save(); el.querySelector('.g-sensv').textContent = `${c.sens.toFixed(1)}×`; });
+    el.querySelector('.g-inv').addEventListener('change', (e) => { c.invertY = e.target.checked; c.save(); });
+    el.querySelector('.g-rev').addEventListener('change', (e) => { c.carReverse = e.target.checked; c.save(); });
+    el.querySelector('[data-x="reset"]').addEventListener('click', () => { c.reset(); this.rebinding = null; this.refreshLabels(); this.openControls(); });
+    el.querySelector('[data-x="close"]').addEventListener('click', () => this.closeControls());
+  }
+  closeControls() {
+    this.rebinding = null;
+    const el = document.querySelector('.g-settings');
+    if (el) el.hidden = true;
+    this.refreshLabels();
+    if (this.state === 'paused') this.pause(true);
+  }
+
+  // ---------------------------------------------------------------- preview (behind the welcome screen)
+  setupPreview() {
+    this.clearEntities();
+    const sx = SPAWN_PLAYER.x, sz = SPAWN_PLAYER.y;
+    this.player = this.addVehicle(this.selectedKey, sx, sz - 20, Math.PI / 2 + 0.3, 0);
+    const e1 = this.addVehicle(this.selNation === 'germany' ? 'ussr_heavy' : 'germany_heavy', sx - 16, sz - 48, -Math.PI / 2 + 0.5, 1);
+    const e2 = this.addVehicle(this.selNation === 'usa' ? 'ussr_medium' : 'usa_medium', sx + 18, sz - 52, -Math.PI / 2 - 0.4, 1);
+    this.previewTanks = [this.player, e1, e2];
+    this.previewT = 0;
+  }
+
+  addVehicle(key, x, z, heading, team, name) {
+    const v = new Vehicle(this, key, { x, z, heading, team, name });
+    this.vehicles.push(v);
+    this.proxies = this.vehicles.flatMap((o) => o.proxies);
+    return v;
+  }
+  clearEntities() {
+    for (const s of this.shells) this.fx.removeTracer(s);
+    this.shells = [];
+    for (const v of this.vehicles) { if (v.turret.parent && v.turret.parent !== v.body) v.turret.parent.remove(v.turret); v.dispose(); }
+    this.vehicles = []; this.ais = []; this.wrecks = []; this.proxies = [];
+    this.fx.clear();
+    this.fx.decals.meta.fill(0);
+    this.fx.decals.col.fill(0);
+    this.fx.decals.mesh.geometry.attributes.color.needsUpdate = true;
+    for (const t of this.world.trees) { if (t.fallen) { t.fallen = false; t.fall = 0; this.world.setTreeMatrix(t); } }
+  }
+
+  // ---------------------------------------------------------------- flow
+  start() {
+    this.audio.init();
+    this.audio.click();
+    this.clearEntities();
+    this.player = this.addVehicle(this.selectedKey, SPAWN_PLAYER.x, SPAWN_PLAYER.y, Math.PI / 2, 0, `You · ${SPECS[this.selectedKey].name}`);
+    this.ui.ammo.forEach((b) => { const am = this.player.spec.ammo[b.dataset.ammo]; b.querySelector('span').textContent = am.label; b.querySelector('small').textContent = b.dataset.ammo === 'HE' ? `${am.dmg} dmg` : `${am.pen} mm`; });
+    this.spShown = -1;
+    this.ui.dlog.innerHTML = '';
+    this.player.ammo = 'AP';
+    // equal class mix on both sides (1 light, 2 medium, 2 heavy, 2 TD); each AI tank's nation is random
+    const COMP = ['light', 'medium', 'heavy', 'td', 'medium', 'heavy', 'td'];
+    const mine = COMP.indexOf(this.player.spec.cls);
+    const pickNation = () => NATION_KEYS[Math.floor(Math.random() * NATION_KEYS.length)];
+    const lineups = [COMP.filter((_, i) => i !== mine), COMP.slice()].map((l) => l.map((c) => `${pickNation()}_${c}`));
+    const slots = [[[-60, 6], [-36, -8], [-18, 16], [18, 16], [36, -8], [60, 6]], [[-60, 6], [-36, -8], [-14, 14], [16, 14], [38, -8], [62, 6], [0, 24]]];
+    for (const team of [0, 1]) {
+      const sp = team === 0 ? SPAWN_PLAYER : SPAWN_ENEMY, dir = team === 0 ? 1 : -1;
+      lineups[team].forEach((k, i) => {
+        const [ox, oz] = slots[team][i];
+        const x = sp.x + ox, z = sp.y + oz * dir;
+        const v = this.addVehicle(k, x, z, team === 0 ? Math.PI / 2 : -Math.PI / 2, team, `${NAMES[team][i]} · ${SPECS[k].name}`);
+        this.ais.push(new AI(this, v));
+      });
+    }
+    this.battleLeft = BATTLE_TIME;
+    this.spectate = null;
+    this.outcome = null;
+    this.overT = 0;
+    this.cap.progress = [0, 0]; this.cap.team = null;
+    this.setAmmo('AP', true);
+    this.camYaw = Math.PI / 2; this.camPitch = -0.08; this.camDist = 13; this.setSniper(false);
+    this.stats = { shots: 0, hits: 0, damage: 0, kills: 0, taken: 0 };
+    this.state = 'playing';
+    this.controls.clear();
+    this.shell.hidden = false;
+    this.ui.menu.hidden = true;
+    this.showBoard(false);
+    this.shell.prepend(this.canvas);
+    document.documentElement.classList.add('g-playing');
+    this.resize();
+    this.lockPointer();
+    this.banner('BATTLE STARTS', 'Destroy the enemy team or capture the flag');
+  }
+  lockPointer() {
+    if (this.touch) return;
+    try { const r = this.canvas.requestPointerLock?.({ unadjustedMovement: true }); r?.catch?.(() => this.canvas.requestPointerLock?.()); } catch { /* ignore */ }
+  }
+  pause(rerender = false) {
+    if (this.state !== 'playing' && !(rerender && this.state === 'paused')) return;
+    this.state = 'paused';
+    this.controls.clear();
+    this.audio.stopEngine();
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.menu(`<h3 class="stencil">Paused</h3>
+      <div class="g-menu-btns"><button class="btn primary" data-act="resume">Resume</button><button class="btn" data-act="controls">Controls</button><button class="btn" data-act="restart">Restart</button><button class="btn" data-act="quit">Exit game</button></div>
+      <div class="g-menu-help">${this.helpHtml()}</div>
+      <label class="g-mute"><input type="checkbox" ${this.audio.muted ? '' : 'checked'}> Sound</label>`);
+  }
+  resume() {
+    this.controls.clear();
+    this.ui.menu.hidden = true;
+    this.state = 'playing';
+    this.last = performance.now();
+    this.lockPointer();
+  }
+  endBattle(result, reason) {
+    if (this.outcome) return;
+    this.outcome = { result, reason };
+    this.banner(result === 'win' ? 'VICTORY' : result === 'lose' ? 'DEFEAT' : 'DRAW', reason);
+    this.overT = 3;
+  }
+  gameOver() {
+    this.state = 'over';
+    this.audio.stopEngine();
+    if (document.pointerLockElement) document.exitPointerLock();
+    const s = this.stats, o = this.outcome || { result: 'lose', reason: '' }, score = this.score();
+    const best = Math.max(store.get('game:best', 0), score);
+    store.set('game:best', best);
+    const ps = this.player.stats, acc = ps.shots ? Math.round((Math.min(ps.hits, ps.shots) / ps.shots) * 100) : 0;
+    const title = { win: 'Victory', lose: 'Defeat', draw: 'Draw' }[o.result];
+    let unlockNote = '';
+    if (o.result === 'win') {
+      const before = this.rewardUnlocked(), wins = this.rewardWins();
+      if (!wins[this.mapKey]) { wins[this.mapKey] = 1; store.set('game:wins', wins); }
+      const left = Math.max(0, 3 - THEME_KEYS.filter((k) => wins[k]).length);
+      unlockNote = !before && this.rewardUnlocked() ? '<p class="g-unlock">🐉 Reward unlocked: the <b>Strider</b> is now in your garage!</p>'
+        : !before ? `<p class="g-unlock small">Strider reward: win on ${left} more map${left === 1 ? '' : 's'} to unlock.</p>` : '';
+      this.drawPicker();
+    }
+    this.menu(`<h3 class="stencil g-res-${o.result}">${title}</h3><p class="g-reason">${o.reason}</p>${unlockNote}
+      <div class="g-result">
+        <div><span>Score</span><b>${score.toLocaleString('en-US')}</b></div><div><span>Best</span><b>${best.toLocaleString('en-US')}</b></div>
+        <div><span>Your kills</span><b>${s.kills}</b></div><div><span>Damage dealt</span><b>${Math.round(s.damage).toLocaleString('en-US')}</b></div>
+        <div><span>Accuracy</span><b>${acc}%</b></div><div><span>Survived</span><b>${this.player.alive ? 'Yes' : 'No'}</b></div>
+      </div>
+      ${this.scoreboardHtml()}
+      <div class="g-menu-btns"><button class="btn primary" data-act="restart">Play again</button><button class="btn" data-act="quit">Exit game</button></div>`);
+    this.ui.menu.querySelector('.g-panel').classList.add('wide');
+  }
+  menu(html) {
+    const m = this.ui.menu;
+    m.innerHTML = `<div class="g-panel">${html}</div>`;
+    m.hidden = false;
+    m.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.audio.click();
+      const a = b.dataset.act;
+      if (a === 'resume') this.resume();
+      if (a === 'restart') this.start();
+      if (a === 'quit') this.exit();
+      if (a === 'controls') this.openControls();
+    }));
+    m.querySelector('.g-mute input')?.addEventListener('change', (e) => this.audio.setMuted(!e.target.checked));
+  }
+  exit() {
+    this.state = 'preview';
+    this.audio.stopEngine();
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.shell.hidden = true;
+    this.ui.menu.hidden = true;
+    document.documentElement.classList.remove('g-playing');
+    this.stage.prepend(this.canvas);
+    this.setSniper(false);
+    this.setupPreview();
+    const best = store.get('game:best', 0);
+    const b = this.welcome.querySelector('.g-best');
+    if (best) { if (b) b.innerHTML = `Best score <b>${best.toLocaleString('en-US')}</b>`; else this.welcome.insertAdjacentHTML('beforeend', `<div class="g-best">Best score <b>${best.toLocaleString('en-US')}</b></div>`); }
+    this.resize();
+  }
+  helpHtml() {
+    return this.touch
+      ? '<p>Left stick: drive and turn · Drag on the right: aim the turret · FIRE: shoot · AP/HE: switch ammo · SCOPE: sniper view</p>'
+      : `<table><tr><td>${this.controls.primary('forward')} / ${this.controls.primary('back')}</td><td>Forward / reverse</td></tr><tr><td>${this.controls.primary('left')} / ${this.controls.primary('right')}</td><td>Turn (on the spot when stopped)</td></tr>
+        <tr><td>Mouse</td><td>Aim turret and gun</td></tr><tr><td>Left click</td><td>Fire</td></tr><tr><td>${this.controls.primary('ap')} / ${this.controls.primary('he')}</td><td>Armour piercing / high explosive</td></tr>
+        <tr><td>${this.controls.primary('sniper')} · wheel</td><td>Sniper view · zoom</td></tr><tr><td>${this.controls.primary('repair')}</td><td>Repair kit (fixes a broken track, 30 s cooldown)</td></tr><tr><td>Click (when destroyed)</td><td>Watch the next ally</td></tr><tr><td>${this.controls.primary('board')} (hold)</td><td>Scoreboard</td></tr><tr><td>${this.controls.primary('mute')}</td><td>Mute</td></tr><tr><td>Esc · ${this.controls.primary('pause')}</td><td>Pause</td></tr></table>
+        <p>Tank destroyers have a fixed casemate: the gun only swings ±12°, so turn the hull to aim. They hit hardest, aim best and hide best, but reload slowly and have weak sides. A hit on a tank's front or rear wheel knocks its track off and immobilises it until repaired (automatically after 15 s, or instantly with the repair kit).</p>
+        <p>Spotting: you see enemies inside your view range minus their camouflage, if nothing blocks the line of sight; allies share what they spot. Scouts see furthest and hide best, heavies the least. Standing in a bush (+28%) or beside a tree you knocked down (+18%) boosts camo; moving lowers it for heavier tanks; firing cuts it sharply for 4 s. The SPOTTED! lamp means the enemy can see you.</p>
+        <p>Win by destroying all 7 enemies or by holding the flag circle until the capture bar fills (more tanks inside = faster, up to 3; enemies inside freeze it; damaging a capturer knocks it back). AP penetrates armour; angled plates are effectively thicker and steep hits ricochet. Lower plates, sides and rear are weaker. HE barely penetrates but its blast damages tanks behind cover. The reticle turns green where your shell should penetrate.</p>`;
+  }
+  score() { return Math.round(this.stats.damage + this.stats.kills * 400 + (this.outcome?.result === 'win' ? 2000 : this.outcome?.result === 'draw' ? 500 : 0)); }
+  setAmmo(a, silent) {
+    if (!this.player?.spec.ammo[a]) return;
+    if (a === 'SP' && this.player.spLeft <= 0) { if (!silent) this.msg(`NO ${this.player.spec.ammo.SP.label} LEFT`, 'nopen'); return; }
+    if (this.player.ammo !== a && !silent) {
+      // switching rounds forces a partial reload, as in the real thing
+      this.player.reloadLeft = Math.max(this.player.reloadLeft, this.player.spec.reload * 0.6);
+      this.audio.click();
+    }
+    this.player.ammo = a;
+    this.ui.ammo.forEach((b) => b.classList.toggle('on', b.dataset.ammo === a));
+  }
+  setZoom(z) {
+    this.zoom = Math.max(1, Math.min(ZOOMS.length - 1, z));
+    this.ui.zoom.textContent = `×${ZOOMS[this.zoom].x}`;
+    this.ui.zoom.classList.remove('pop'); void this.ui.zoom.offsetWidth; this.ui.zoom.classList.add('pop');
+  }
+  setSniper(on) {
+    this.sniper = on;
+    if (on) this.setZoom(Math.max(this.zoom, 1)); else this.zoom = 0;
+    this.shell.classList.toggle('sniping', on);
+    if (this.player) this.player.root.visible = !on;
+  }
+  banner(title, sub = '') {
+    const b = this.ui.banner;
+    b.innerHTML = `<b class="stencil">${title}</b>${sub ? `<span>${sub}</span>` : ''}`;
+    b.classList.remove('show');
+    void b.offsetWidth;
+    b.classList.add('show');
+  }
+  /** Running battle log of damage dealt (out) and received (in). */
+  dlog(dir, kind, who, text, dmg) {
+    if (!this.ui?.dlog || this.state === 'preview') return;
+    const el = document.createElement('div');
+    el.className = `g-dl ${dir} ${kind}`;
+    const name = who ? who.name.replace(' · ', ' <small>') + (who.name.includes(' · ') ? '</small>' : '') : '';
+    el.innerHTML = `<span class="g-dl-arrow">${dir === 'out' ? '▶' : '◀'}</span><span class="g-dl-who">${name}</span><span class="g-dl-what">${text}</span>`;
+    this.ui.dlog.prepend(el);
+    while (this.ui.dlog.children.length > 7) this.ui.dlog.lastChild.remove();
+  }
+  vehicleScore(v) { return Math.round(v.stats.damage + v.stats.kills * 400 + v.stats.blocked * 0.3); }
+  scoreboardHtml() {
+    const all = this.vehicles.filter((v) => v.stats);
+    const mvp = all.reduce((a, b) => (this.vehicleScore(b) > this.vehicleScore(a) ? b : a), all[0]);
+    const table = (team) => {
+      const rows = all.filter((v) => v.team === team).sort((a, b) => this.vehicleScore(b) - this.vehicleScore(a));
+      const tot = rows.reduce((a, v) => ({ dmg: a.dmg + v.stats.damage, kills: a.kills + v.stats.kills }), { dmg: 0, kills: 0 });
+      return `<table class="g-sb ${team === 0 ? 'ally' : 'foe'}"><caption>${team === 0 ? 'Your team' : 'Enemy team'} <span>${Math.round(tot.dmg).toLocaleString('en-US')} dmg · ${tot.kills} kills</span></caption>
+        <thead><tr><th>Commander</th><th>Tank</th><th>Damage</th><th>Blocked</th><th>Kills</th><th>Hits</th><th>Score</th></tr></thead><tbody>
+        ${rows.map((v) => `<tr class="${v.alive ? '' : 'dead'} ${v === this.player ? 'me' : ''}">
+          <td>${v === mvp ? '<span class="g-mvp">MVP</span> ' : ''}${v.name.split(' · ')[0]}</td><td>${v.spec.name}</td>
+          <td>${Math.round(v.stats.damage).toLocaleString('en-US')}</td><td>${Math.round(v.stats.blocked).toLocaleString('en-US')}</td>
+          <td>${v.stats.kills}</td><td>${v.stats.hits}/${v.stats.shots}</td><td><b>${this.vehicleScore(v).toLocaleString('en-US')}</b></td></tr>`).join('')}
+        </tbody></table>`;
+    };
+    return `<div class="g-sbwrap">${table(0)}${table(1)}</div>`;
+  }
+  showBoard(on) {
+    const b = this.ui.board;
+    if (on) { b.innerHTML = `<div class="g-panel">${this.scoreboardHtml()}</div>`; b.hidden = false; } else b.hidden = true;
+  }
+
+  msg(text, kind) {
+    const el = document.createElement('div');
+    el.className = `g-msg ${kind}`;
+    el.textContent = text;
+    this.ui.msgs.prepend(el);
+    while (this.ui.msgs.children.length > 4) this.ui.msgs.lastChild.remove();
+    setTimeout(() => el.remove(), 2200);
+  }
+
+  // ---------------------------------------------------------------- input
+  bindInput() {
+    const on = (t, ev, fn, opt) => { t.addEventListener(ev, fn, opt); (this.unbind ||= []).push(() => t.removeEventListener(ev, fn, opt)); };
+    on(window, 'keydown', (e) => {
+      if (this.rebinding) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.code !== 'Escape' && e.code) this.controls.rebind(this.rebinding, e.code);
+        this.rebinding = null;
+        this.openControls();
+        return;
+      }
+      if (this.state !== 'playing') return;
+      this.controls.press(e);
+      const acts = this.controls.actionsFor(e);
+      if (acts.length || ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+      if (e.repeat) return;
+      if (acts.includes('ap')) this.setAmmo('AP');
+      if (acts.includes('he')) this.setAmmo('HE');
+      if (acts.includes('sp')) this.setAmmo('SP');
+      if (acts.includes('sniper')) this.setSniper(!this.sniper);
+      if (acts.includes('mute')) this.audio.setMuted(!this.audio.muted);
+      if (acts.includes('pause')) this.pause();
+      if (acts.includes('board')) this.showBoard(true);
+      if (acts.includes('repair')) this.playerRepair();
+    }, true);
+    on(window, 'keyup', (e) => { this.controls.release(e); if (this.controls.actionsFor(e).includes('board')) this.showBoard(false); });
+    on(window, 'blur', () => this.controls.clear());
+    on(document, 'pointerlockchange', () => {
+      if (!document.pointerLockElement && this.state === 'playing' && !this.touch) this.pause();
+    });
+    on(document, 'mousemove', (e) => {
+      if (this.state !== 'playing' || this.touch) return;
+      if (!document.pointerLockElement && !e.buttons) return;
+      this.look(e.movementX, e.movementY);
+    });
+    on(this.shell, 'mousedown', (e) => {
+      if (this.state !== 'playing' || this.touch || e.button !== 0) return;
+      if (!document.pointerLockElement) this.lockPointer();
+      this.playerFire();
+    });
+    on(this.shell, 'contextmenu', (e) => e.preventDefault());
+    on(this.shell, 'wheel', (e) => {
+      if (this.state !== 'playing') return;
+      e.preventDefault();
+      // smooth-scrolling mice and touchpads send bursts of small events: one step per notch
+      const now = performance.now();
+      if (now - (this.wheelAt || 0) > 220) this.wheelAcc = 0;
+      this.wheelAcc = (this.wheelAcc || 0) + (e.deltaMode ? e.deltaY * 40 : e.deltaY);
+      if (Math.abs(this.wheelAcc) < 40 || now - (this.wheelStep || 0) < 140) { this.wheelAt = now; return; }
+      const dir = Math.sign(this.wheelAcc);
+      this.wheelAcc = 0; this.wheelAt = this.wheelStep = now;
+      if (this.sniper) {
+        if (dir < 0) this.setZoom(this.zoom + 1);
+        else if (this.zoom <= 1) this.setSniper(false);
+        else this.setZoom(this.zoom - 1);
+      } else {
+        this.camDist = Math.max(7, Math.min(30, this.camDist + dir * 2));
+        if (dir < 0 && this.camDist <= 7) this.setSniper(true);
+      }
+    }, { passive: false });
+    on(document, 'visibilitychange', () => { if (document.hidden) this.pause(); });
+
+    // Touch: left stick, drag-to-aim on the right, buttons
+    if (this.touch) {
+      this.stick = { id: null, x: 0, y: 0 };
+      const stick = this.ui.stick;
+      on(stick, 'pointerdown', (e) => { e.preventDefault(); this.stick.id = e.pointerId; stick.setPointerCapture(e.pointerId); this.moveStick(e); });
+      on(stick, 'pointermove', (e) => { if (e.pointerId === this.stick.id) this.moveStick(e); });
+      const end = (e) => { if (e.pointerId === this.stick.id) { this.stick = { id: null, x: 0, y: 0 }; this.ui.knob.style.transform = ''; } };
+      on(stick, 'pointerup', end); on(stick, 'pointercancel', end);
+      let aimId = null, lx = 0, ly = 0;
+      on(this.shell, 'pointerdown', (e) => {
+        if (this.state !== 'playing' || e.target.closest('button,.g-stick,.g-menu')) return;
+        aimId = e.pointerId; lx = e.clientX; ly = e.clientY;
+      });
+      on(this.shell, 'pointermove', (e) => { if (e.pointerId !== aimId) return; this.look((e.clientX - lx) * 1.6, (e.clientY - ly) * 1.6); lx = e.clientX; ly = e.clientY; });
+      on(this.shell, 'pointerup', (e) => { if (e.pointerId === aimId) aimId = null; });
+      on(this.shell.querySelector('.g-fire'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.playerFire(); });
+      on(this.shell.querySelector('.g-repairbtn'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.playerRepair(); });
+      on(this.shell.querySelector('.g-scopebtn'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (!this.sniper) this.setSniper(true); else if (this.zoom < ZOOMS.length - 1) this.setZoom(this.zoom + 1); else this.setSniper(false); });
+    }
+  }
+  moveStick(e) {
+    const r = this.ui.stick.getBoundingClientRect();
+    let x = (e.clientX - (r.left + r.width / 2)) / (r.width / 2), y = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+    const l = Math.hypot(x, y);
+    if (l > 1) { x /= l; y /= l; }
+    this.stick.x = x; this.stick.y = y;
+    this.ui.knob.style.transform = `translate(${x * 34}px, ${y * 34}px)`;
+  }
+  playerRepair() {
+    const p = this.player;
+    if (!p.alive) return;
+    if (p.useKit()) { this.msg('TRACKS REPAIRED', 'saved'); this.audio.reload(); }
+    else if (p.immobile) this.msg(`REPAIR KIT READY IN ${Math.ceil(p.kitReadyAt - this.time)} s`, 'nopen');
+  }
+  nextSpectate() {
+    const allies = this.vehicles.filter((v) => v.team === 0 && v.alive && v !== this.player);
+    if (!allies.length) return;
+    const i = allies.indexOf(this.spectate);
+    this.spectate = allies[(i + 1) % allies.length];
+  }
+  look(dx, dy) {
+    const c = this.controls;
+    const k = (this.sniper ? 0.0008 * (ZOOMS[this.zoom].fov / 30) ** 0.8 : 0.0024) * c.sens;
+    this.camYaw -= dx * k;
+    this.camPitch = Math.max(-0.7, Math.min(0.45, this.camPitch - dy * k * (c.invertY ? -1 : 1)));
+  }
+  playerFire() {
+    if (this.state === 'playing' && !this.player.alive) { this.nextSpectate(); return; }
+    if (this.state !== 'playing' || !this.player.alive) return;
+    if (this.fire(this.player)) this.stats.shots++;
+  }
+
+  // ---------------------------------------------------------------- combat
+  fire(v) {
+    const shot = v.fire();
+    if (!shot) return false;
+    v.shotsFired = (v.shotsFired || 0) + 1;
+    v.stats.shots++;
+    const shell = { pos: shot.origin.clone(), start: shot.origin.clone(), vel: shot.vel, ammoType: shot.ammoType, ammo: shot.ammo, owner: v, pen: shot.ammo.pen, age: 0, ignore: new Set(), ricochets: 0 };
+    this.shells.push(shell);
+    this.fx.tracer(shell);
+    this.fx.muzzle(shot.origin, shot.dir, v.spec.blast || 1);
+    const d = shot.origin.distanceTo(this.camera.position);
+    if (this.state !== 'preview') this.audio.cannon(d, v.spec.blast || 1);
+    if (v === this.player) this.shake = Math.max(this.shake, 0.55 * (v.spec.blast || 1));
+    else this.shake = Math.max(this.shake, Math.max(0, 0.3 - d / 400));
+    return true;
+  }
+
+  updateShells(dt) {
+    const ray = this.ray;
+    for (let i = this.shells.length - 1; i >= 0; i--) {
+      const s = this.shells[i];
+      const prev = s.pos.clone();
+      s.vel.y -= 9.81 * dt;
+      s.pos.addScaledVector(s.vel, dt);
+      s.age += dt;
+      const seg = s.pos.clone().sub(prev), len = seg.length();
+      ray.set(prev, seg.normalize());
+      ray.near = 0; ray.far = len;
+      let best = null;
+      for (const h of ray.intersectObjects(this.proxies, false)) {
+        const v = h.object.userData.vehicle;
+        if ((v === s.owner && s.age < 0.4) || s.ignore.has(h.object)) continue;
+        best = { d: h.distance, kind: 'armor', h };
+        break;
+      }
+      const bh = ray.intersectObjects(this.world.blockers, false)[0];
+      if (bh && (!best || bh.distance < best.d)) best = { d: bh.distance, kind: 'block', point: bh.point };
+      const tp = this.world.raycastTerrain(prev, s.pos);
+      if (tp) { const d = tp.distanceTo(prev); if (!best || d < best.d) best = { d, kind: 'ground', point: tp }; }
+      if (prev.y > this.world.water && s.pos.y <= this.world.water && (!best || best.kind === 'ground')) this.splash(s.pos);
+      let keep = true;
+      if (best) keep = this.impact(s, best);
+      else if (s.age > 6 || Math.abs(s.pos.x) > MAP || Math.abs(s.pos.z) > MAP) keep = false;
+      if (!keep) { this.fx.removeTracer(s); this.shells.splice(i, 1); } else this.fx.orientTracer(s);
+    }
+  }
+  splash(p) {
+    for (let i = 0; i < 18; i++) this.fx.smoke.emit({ x: p.x, y: this.world.water, z: p.z, vx: (Math.random() - 0.5) * 4, vy: 6 + Math.random() * 8, vz: (Math.random() - 0.5) * 4, life: 1.2, s0: 0.6, s1: 2.5, c0: [0.8, 0.88, 0.92], a0: 0.7, a1: 0, grav: 12 });
+  }
+
+  impact(s, best) {
+    const dist = (best.point || best.h.point).distanceTo(this.camera.position);
+    const mine = s.owner === this.player;
+    if (best.kind === 'ground' || best.kind === 'block') {
+      const p = best.point;
+      if (SHELLS[s.ammo.kind]?.explosive) this.explode(p, s, null);
+      else {
+        this.fx.dirt(p);
+        if (best.kind === 'block') this.fx.sparks(p, 10, null, [0.9, 0.85, 0.7]);
+        this.audio.ground(dist);
+        this.fx.decals.add(this.world, p.x, p.z, 1, 0, 1.4, 1.4, [0.1, 0.08, 0.06], 0.6, 60);
+      }
+      return false;
+    }
+    const h = best.h, proxy = h.object, v = proxy.userData.vehicle, zone = proxy.userData.zone, t = proxy.userData.armor;
+    const n = h.face.normal.clone().transformDirection(proxy.matrixWorld).normalize();
+    const dir = s.vel.clone().normalize();
+    const cos = Math.abs(dir.dot(n)), angle = (Math.acos(Math.min(1, cos)) * 180) / Math.PI;
+    const eff = t / Math.max(cos, 0.08);
+    const p = h.point;
+    if (!v.alive) { this.fx.sparks(p, 12, n); this.audio.armorHit(false, dist); return false; }
+    const report = (txt, kind, dmg = 0) => {
+      if (mine) { this.msg(txt, kind); this.dlog('out', kind, v, txt, dmg); }
+      else if (v === this.player) { this.msg(txt, kind === 'pen' ? 'hurt' : 'saved'); this.dlog('in', kind, s.owner, txt, dmg); }
+      if (s.owner.team !== v.team && !s.hitCounted) { s.owner.stats.hits++; s.hitCounted = true; }
+      if (kind !== 'pen' && s.owner.team !== v.team) v.stats.blocked += s.ammo.dmg;
+    };
+
+    // hits on the drive sprocket or idler knock the track off
+    if (zone === 'track') {
+      const lp = v.body.worldToLocal(p.clone()), [tx0, tx1, R] = v.trackEnds;
+      if (lp.x > tx1 - R * 1.4 || lp.x < tx0 + R * 1.4) {
+        const side = lp.z > 0 ? 1 : 0, was = v.tracksBroken[side];
+        v.breakTrack(side);
+        if (!was) {
+          if (mine) { this.msg('TRACKED!', 'pen'); this.dlog('out', 'pen', v, 'TRACK DESTROYED', 0); }
+          else if (v === this.player) { this.msg(`TRACK DESTROYED — PRESS ${this.controls.primary('repair')} TO REPAIR`, 'hurt'); this.dlog('in', 'pen', s.owner, 'TRACK DESTROYED', 0); }
+        }
+      }
+    }
+    const SH = SHELLS[s.ammo.kind] || SHELLS.ap, label = s.ammo.label || s.ammoType;
+    // sub-calibre rounds lose some penetration over distance
+    if (SH.falloff && !s.fell) { s.fell = true; s.pen *= 1 - SH.falloff * Math.min(1, s.start.distanceTo(p) / 500); }
+    if (!SH.explosive) {
+      if (proxy.userData.spaced) {
+        s.pen -= eff * (SH.spacedMul || 1);
+        s.ignore.add(proxy);
+        this.fx.sparks(p, 10, n);
+        if (s.pen <= 0) { this.audio.armorHit(false, dist); report('ABSORBED BY TRACKS', 'nopen'); return false; }
+        s.pos.copy(p).addScaledVector(dir, 0.05);
+        return true;
+      }
+      // steep hits skid off unless the shell hugely overmatches the plate
+      // overmatch: a shell more than 3x the plate's thickness in calibre bites instead of skidding off
+      if (angle > SH.ricochet && s.ricochets < 1 && (s.ammo.cal || 100) < t * 3) {
+        s.vel.reflect(n).multiplyScalar(0.55);
+        s.pen *= 0.7;
+        s.ricochets++;
+        s.ignore.add(proxy);
+        s.pos.copy(p).addScaledVector(s.vel.clone().normalize(), 0.15);
+        this.fx.sparks(p, 30, n, [1, 0.95, 0.7]);
+        this.audio.ricochet(dist);
+        report(`RICOCHET · ${ZONE_NAMES[zone]} ${Math.round(angle)}°`, 'rico');
+        return true;
+      }
+      const roll = s.pen * (0.85 + Math.random() * 0.3);
+      if (roll >= eff) {
+        const dmg = s.ammo.dmg * (0.85 + Math.random() * 0.3);
+        this.fx.sparks(p, 26, n);
+        this.fx.glow.emit({ x: p.x, y: p.y, z: p.z, life: 0.25, s0: 3, s1: 1, c0: [1, 0.6, 0.2], a0: 1, a1: 0 });
+        this.audio.armorHit(true, dist);
+        report(`${label === 'AP' ? '' : label + ' '}PENETRATION −${Math.round(dmg)} · ${ZONE_NAMES[zone]}`, 'pen', dmg);
+        this.applyDamage(v, dmg, s.owner, p);
+      } else {
+        this.fx.sparks(p, 18, n);
+        this.audio.armorHit(false, dist);
+        report(`NO PENETRATION · ${ZONE_NAMES[zone]} ${Math.round(eff)} mm`, 'nopen');
+        if (mine) this.stats.hits++;
+      }
+      return false;
+    }
+    // High explosive: shallow penetration, big blast
+    const effHE = proxy.userData.spaced ? eff + v.spec.armor.side : eff;
+    const pens = !proxy.userData.spaced && s.pen * (0.85 + Math.random() * 0.3) >= eff;
+    const [kd, ka] = s.ammo.kind === 'hesh' ? [0.6, 0.8] : [0.5, 1.1];   // squash head transfers more of its blast through the plate
+    const dmg = pens ? s.ammo.dmg * (0.85 + Math.random() * 0.3) : Math.max(0, s.ammo.dmg * kd - effHE * ka);
+    report(pens ? `${label} PENETRATION −${Math.round(dmg)}` : dmg > 0 ? `${label} HIT −${Math.round(dmg)} · ${ZONE_NAMES[zone]}` : `${label} BLOCKED BY ARMOUR`, pens || dmg > 0 ? 'pen' : 'nopen', dmg);
+    if (dmg > 0) this.applyDamage(v, dmg, s.owner, p);
+    else if (mine) this.stats.hits++;
+    this.explode(p, s, v);
+    return false;
+  }
+
+  explode(p, s, direct) {
+    const dist = p.distanceTo(this.camera.position);
+    this.fx.explosion(p, 0.85);
+    this.fx.decals.add(this.world, p.x, p.z, 1, 0, 4.5, 4.5, [0.07, 0.06, 0.05], 0.75, 90);
+    this.audio.explosion(dist);
+    this.shake = Math.max(this.shake, Math.max(0, 0.9 - dist / 90));
+    const R = s.ammo.splash || 6;
+    for (const v of this.vehicles) {
+      if (!v.alive || v === direct || v === s.owner) continue;
+      const d = Math.max(0, p.distanceTo(v.center) - v.radius * 0.6);
+      if (d >= R) continue;
+      const armorRef = (v.spec.armor.roof + v.spec.armor.side) / 2;
+      const dmg = s.ammo.dmg * 0.5 * (1 - d / R) - armorRef * 0.5;
+      if (dmg <= 0) continue;
+      if (s.owner === this.player) { this.msg(`SPLASH −${Math.round(dmg)}`, 'pen'); this.dlog('out', 'pen', v, `HE SPLASH −${Math.round(dmg)}`, dmg); }
+      else if (v === this.player) { this.msg(`BLAST DAMAGE −${Math.round(dmg)}`, 'hurt'); this.dlog('in', 'pen', s.owner, `HE BLAST −${Math.round(dmg)}`, dmg); }
+      this.applyDamage(v, dmg, s.owner, p);
+    }
+  }
+
+  applyDamage(v, dmg, attacker, point) {
+    dmg = Math.min(dmg, v.hp); // only count damage that actually lands
+    const killed = v.damage(dmg);
+    if (attacker && attacker.team !== v.team) { attacker.stats.damage += dmg; if (killed) attacker.stats.kills++; }
+    v.stats.received += dmg;
+    // hitting a capturing tank knocks its team's capture back
+    if (this.state === 'playing' && Math.hypot(v.pos.x - CAP.x, v.pos.z - CAP.y) < CAP_R && this.cap.progress[v.team] > 0) {
+      this.cap.progress[v.team] = Math.max(0, this.cap.progress[v.team] - Math.min(35, dmg / 12));
+    }
+    if (attacker === this.player && v.team === 0 && v !== this.player) this.msg('FRIENDLY FIRE', 'hurt');
+    if (attacker === this.player && this.state !== 'preview' && v.team !== 0) { this.stats.damage += dmg; this.stats.hits++; }
+    if (v === this.player) {
+      this.stats.taken += dmg;
+      this.ui.flash.classList.remove('hit'); void this.ui.flash.offsetWidth; this.ui.flash.classList.add('hit');
+      const a = Math.atan2(-(attacker.pos.z - v.pos.z), attacker.pos.x - v.pos.x);
+      this.ui.dmgdir.style.setProperty('--a', `${(-(a - this.camYaw) * 180) / Math.PI}deg`);
+      this.ui.dmgdir.classList.remove('show'); void this.ui.dmgdir.offsetWidth; this.ui.dmgdir.classList.add('show');
+      this.shake = Math.max(this.shake, 0.7);
+    }
+    if (killed) this.onDestroyed(v, attacker);
+  }
+
+  onDestroyed(v, attacker) {
+    const c = v.center;
+    this.fx.explosion(c, 1.6);
+    this.audio.explosion(c.distanceTo(this.camera.position) * 0.6);
+    // turret thrown by the ammunition detonation
+    this.scene.attach(v.turret);
+    this.fx.debris.push({ obj: v.turret, vel: new THREE.Vector3((Math.random() - 0.5) * 5, 9 + Math.random() * 6, (Math.random() - 0.5) * 5), spin: new THREE.Vector3((Math.random() - 0.5) * 5, 0, (Math.random() - 0.5) * 5) });
+    v.destroy();
+    this.wrecks.push({ v, t: 0 });
+    if (attacker === this.player && v !== this.player && v.team !== 0) {
+      this.stats.kills++;
+      this.msg(`${v.name.toUpperCase()} DESTROYED`, 'kill');
+      this.dlog('out', 'kill', v, 'DESTROYED', 0);
+    } else if (this.state === 'playing' && v !== this.player) {
+      this.msg(`${v.team === 0 ? 'ALLY' : 'ENEMY'} ${v.name.split(' · ')[0].toUpperCase()} DESTROYED`, v.team === 0 ? 'hurt' : 'saved');
+    }
+    if (v === this.player && this.state === 'playing') {
+      this.msg('YOUR VEHICLE WAS DESTROYED — WATCHING ALLIES', 'hurt');
+      this.dlog('in', 'kill', attacker, 'DESTROYED YOU', 0);
+      this.setSniper(false);
+    }
+    if (this.state === 'playing') this.checkOutcome();
+  }
+
+  checkOutcome() {
+    if (this.outcome) return;
+    const alive = [0, 1].map((t) => this.vehicles.filter((v) => v.team === t && v.alive).length);
+    if (!alive[1]) this.endBattle('win', 'All enemy vehicles destroyed');
+    else if (!alive[0]) this.endBattle('lose', 'Your team was destroyed');
+    else if (this.cap.progress[0] >= 100) this.endBattle('win', 'Capture point secured');
+    else if (this.cap.progress[1] >= 100) this.endBattle('lose', 'The enemy captured the flag');
+    else if (this.battleLeft <= 0) this.endBattle('draw', 'Time ran out');
+  }
+
+  /** True when nothing friendly is between the shooter and its target. */
+  clearShot(v, target) {
+    const { origin } = v.muzzleRay(), to = target.center, d = to.clone().sub(origin), len = d.length();
+    this.ray.set(origin, d.normalize()); this.ray.near = 0; this.ray.far = len;
+    const hit = this.ray.intersectObjects(this.proxies, false).find((h) => h.object.userData.vehicle !== v);
+    return !hit || hit.object.userData.vehicle.team !== v.team || !hit.object.userData.vehicle.alive;
+  }
+
+  /** Camouflage of a vehicle right now (0..0.9). */
+  camoOf(v) {
+    const s = v.spec;
+    const moving = Math.abs(v.speed) > 0.8 || Math.abs(v.yawRate) > 0.12;
+    let c = s.camo * (moving ? s.camoMove : 1);
+    const bush = this.world.bushCamo(v.pos.x, v.pos.z), tree = this.world.fallenCamo(v.pos.x, v.pos.z);
+    c += bush + tree;
+    const fired = this.time - v.lastFire < 4;
+    if (fired) c *= s.fireCamo || 0.3;
+    v.camoInfo = { value: Math.min(0.9, c), moving, bush: bush > 0, tree: tree > 0, fired };
+    return v.camoInfo.value;
+  }
+  sightLine(a, b) {
+    const from = a.pos.clone(); from.y += a.spec.dims.H + a.spec.dims.th + 0.6;
+    for (const yOff of [0.4, a === b ? 0 : b.spec.dims.H + b.spec.dims.th]) {
+      const to = b.pos.clone(); to.y += yOff + 0.3;
+      if (this.world.raycastTerrain(from, to)) continue;
+      const d = to.clone().sub(from), len = d.length();
+      this.ray.set(from, d.normalize()); this.ray.near = 0; this.ray.far = len;
+      if (this.ray.intersectObjects(this.world.blockers, false).length === 0) return true;
+    }
+    return false;
+  }
+  updateSpotting() {
+    const t = this.time, wasSpotted = this.player.spottedBy[1] > t;
+    for (const target of this.vehicles) {
+      if (!target.alive) { target.spottedBy = [Infinity, Infinity]; continue; }
+      const camo = this.camoOf(target);
+      for (const obs of this.vehicles) {
+        if (!obs.alive || obs.team === target.team || target.spottedBy[obs.team] > t + 1.5) continue;
+        const d = obs.pos.distanceTo(target.pos), view = obs.spec.view;
+        const spotDist = Math.max(50, view - (view - 50) * camo);
+        if (d <= spotDist && this.sightLine(obs, target)) target.spottedBy[obs.team] = t + 2;
+      }
+    }
+    const now = this.player.alive && this.player.spottedBy[1] > t;
+    if (now && !wasSpotted && this.state === 'playing') { this.audio.spotted?.(); this.ui.lamp.classList.remove('on'); void this.ui.lamp.offsetWidth; }
+    this.ui.lamp.classList.toggle('on', now);
+    // enemies the team can't see are hidden from the player
+    for (const v of this.vehicles) {
+      if (v.team === 0 || !v.alive) { v.root.visible = !(v === this.player && this.sniper); continue; }
+      const seen = v.spottedBy[0] > t || this.state === 'preview';
+      v.root.visible = seen;
+      if (seen) v.lastSeenAt = v.pos.clone();
+    }
+  }
+
+  lineOfSight(a, b) {
+    const from = a.pos.clone(); from.y += a.spec.dims.H + a.spec.dims.th + 0.3;
+    const to = b.center;
+    if (this.world.raycastTerrain(from, to)) return false;
+    const d = to.clone().sub(from), len = d.length();
+    this.ray.set(from, d.normalize());
+    this.ray.near = 0; this.ray.far = len;
+    return this.ray.intersectObjects(this.world.blockers, false).length === 0;
+  }
+
+  // ---------------------------------------------------------------- per-frame
+  updatePlayer(dt) {
+    const p = this.player, c = this.controls;
+    if (!p.alive) return;
+    let th = (c.isDown('forward') ? 1 : 0) - (c.isDown('back') ? 1 : 0);
+    let st = (c.isDown('right') ? 1 : 0) - (c.isDown('left') ? 1 : 0);
+    if (this.stick && this.stick.id !== null) { th = -this.stick.y; st = this.stick.x; if (Math.abs(th) < 0.2) th = 0; }
+    p.input.throttle = th;
+    p.input.steer = st;
+    p.input.carReverse = c.carReverse;
+    p.input.aim = this.aimPoint;
+  }
+
+  updateCamera(dt) {
+    const p = this.player, cam = this.camera;
+    const dir = new THREE.Vector3(Math.cos(this.camYaw) * Math.cos(this.camPitch), Math.sin(this.camPitch), -Math.sin(this.camYaw) * Math.cos(this.camPitch));
+    if (this.state === 'preview') {
+      this.previewT += dt;
+      const a = this.previewT * 0.07 + 0.6;
+      const c = this.previewTanks.reduce((acc, v) => acc.add(v.pos), new THREE.Vector3()).divideScalar(this.previewTanks.length);
+      cam.position.set(c.x + Math.cos(a) * 46, c.y + 14 + Math.sin(this.previewT * 0.2) * 2, c.z + Math.sin(a) * 46);
+      cam.lookAt(c.x, c.y + 1.5, c.z);
+      cam.fov = 45;
+      cam.updateProjectionMatrix();
+      return;
+    }
+    let follow = p;
+    if (!p.alive) {
+      if (!this.spectate || !this.spectate.alive) { this.spectate = null; this.nextSpectate(); }
+      follow = this.spectate || p;
+    }
+    if (this.sniper && p.alive) {
+      const g = p.gun.getWorldPosition(new THREE.Vector3());
+      cam.position.copy(g).add(new THREE.Vector3(0, 0.55, 0)).addScaledVector(dir, -0.6);
+      cam.fov = ZOOMS[this.zoom].fov;
+    } else {
+      const pivot = follow.pos.clone().add(new THREE.Vector3(0, 2.8, 0));
+      cam.position.copy(pivot).addScaledVector(dir, -this.camDist);
+      cam.position.y += this.camDist * 0.12;
+      const gy = this.world.heightAt(cam.position.x, cam.position.z) + 1;
+      if (cam.position.y < gy) cam.position.y = gy;
+      cam.fov = 60;
+    }
+    cam.updateProjectionMatrix();
+    cam.lookAt(cam.position.clone().add(dir));
+    if (this.shake > 0.01) {
+      cam.position.add(new THREE.Vector3(randn(), randn(), randn()).multiplyScalar(this.shake * 0.18));
+      this.shake *= Math.exp(-dt * 6);
+    }
+    // Aim point: what the camera centre is looking at
+    const far = cam.position.clone().addScaledVector(dir, 700);
+    this.ray.set(cam.position, dir);
+    this.ray.near = this.sniper ? 0 : this.camDist * 0.8; this.ray.far = 700;
+    let best = null;
+    const ph = this.ray.intersectObjects(this.proxies.filter((o) => o.userData.vehicle !== p && o.userData.vehicle !== follow), false)[0];
+    if (ph) best = ph.point;
+    const bh = this.ray.intersectObjects(this.world.blockers, false)[0];
+    if (bh && (!best || bh.distance < best.distanceTo(cam.position))) best = bh.point;
+    const tp = this.world.raycastTerrain(cam.position.clone().addScaledVector(dir, this.ray.near), far);
+    if (tp && (!best || tp.distanceTo(cam.position) < best.distanceTo(cam.position))) best = tp;
+    this.aimPoint = best || far;
+  }
+
+  /** Where the gun is pointing right now (simulated trajectory) and what armour it would meet. */
+  gunMarker() {
+    const p = this.player;
+    const { origin, dir } = p.muzzleRay();
+    const am = p.spec.ammo[p.ammo];
+    const pos = origin.clone(), vel = dir.clone().multiplyScalar(am.speed), prev = new THREE.Vector3();
+    const others = this.proxies.filter((o) => o.userData.vehicle !== p && o.userData.vehicle.alive);
+    for (let i = 0; i < 30; i++) {
+      prev.copy(pos);
+      vel.y -= 9.81 * 0.1;
+      pos.addScaledVector(vel, 0.1);
+      const seg = pos.clone().sub(prev), len = seg.length();
+      this.ray.set(prev, seg.normalize()); this.ray.near = 0; this.ray.far = len;
+      const hits = this.ray.intersectObjects(others, false);
+      const bh = this.ray.intersectObjects(this.world.blockers, false)[0];
+      const tp = this.world.raycastTerrain(prev, pos);
+      const hd = hits[0]?.distance ?? Infinity, bd = bh?.distance ?? Infinity, td = tp ? tp.distanceTo(prev) : Infinity;
+      if (hd < bd && hd < td) {
+        let penLeft = am.pen, info = null;
+        const SH = SHELLS[am.kind] || SHELLS.ap;
+        for (const h of hits) {
+          const n = h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize();
+          const cos = Math.abs(seg.dot(n)), eff = h.object.userData.armor / Math.max(cos, 0.08);
+          const ang = (Math.acos(Math.min(1, cos)) * 180) / Math.PI;
+          if (h.object.userData.spaced) { penLeft -= eff * (SH.spacedMul || 1); continue; }
+          info = { eff, ang, zone: h.object.userData.zone, armor: h.object.userData.armor };
+          break;
+        }
+        let state = 'neutral';
+        if (info) {
+          if (!SH.explosive && info.ang > SH.ricochet && (am.cal || 100) < info.armor * 3) state = 'bad';
+          else state = penLeft >= info.eff * 1.12 ? 'good' : penLeft >= info.eff * 0.88 ? 'maybe' : 'bad';
+          if (SH.explosive) state = 'he';
+        }
+        return { point: hits[0].point, state, info };
+      }
+      if (bd < Infinity || td < Infinity) return { point: bd < td ? bh.point : tp, state: 'none' };
+    }
+    return { point: pos, state: 'none' };
+  }
+
+  updateHud() {
+    const p = this.player, cam = this.camera, w = this.shell.clientWidth, h = this.shell.clientHeight;
+    if (this.spShown !== p.spLeft) {
+      this.spShown = p.spLeft;
+      const b = this.ui.ammo[2];
+      b.querySelector('small').textContent = `${p.spec.ammo.SP.pen} mm · ×${p.spLeft}`;
+      b.classList.toggle('empty', p.spLeft <= 0);
+      if (p.ammo === 'AP') this.ui.ammo.forEach((x) => x.classList.toggle('on', x.dataset.ammo === 'AP'));
+    }
+    const m = this.gunMarker();
+    const sp = m.point.clone().project(cam);
+    const x = (sp.x * 0.5 + 0.5) * w, y = (-sp.y * 0.5 + 0.5) * h;
+    const r = (Math.tan(Math.atan(p.dispersion / 100)) / Math.tan(((cam.fov / 2) * Math.PI) / 180)) * (h / 2);
+    const R = Math.max(8, Math.min(55, r));
+    this.ui.xhair.style.transform = `translate(${x}px, ${y}px)`;
+    this.ui.disp.setAttribute('r', R.toFixed(1));
+    this.ui.reload.setAttribute('r', (R + 6).toFixed(1));
+    const circ = 2 * Math.PI * (R + 6);
+    const rp = 1 - p.reloadLeft / p.spec.reload;
+    this.ui.reload.style.strokeDasharray = `${circ * rp} ${circ}`;
+    this.ui.xhair.dataset.state = m.state;
+    this.ui.xinfo.textContent = m.info && m.state !== 'he' ? `${Math.round(m.info.eff)} mm` : '';
+    const ready = p.reloadLeft === 0;
+    if (this.ui.rl.dataset.r !== String(ready)) {
+      this.ui.rl.dataset.r = String(ready);
+      this.ui.rl.textContent = ready ? 'READY' : 'RELOADING';
+      this.ui.rl.parentElement.classList.toggle('busy', !ready);
+      if (ready && this.state === 'playing') this.audio.reload();
+    }
+    if (!ready) this.ui.rl.textContent = `RELOADING ${p.reloadLeft.toFixed(1)}s`;
+    const hpPct = p.hp / p.spec.hp;
+    this.ui.hp.style.width = `${hpPct * 100}%`;
+    this.ui.hp.style.background = hpPct > 0.5 ? 'var(--lime)' : hpPct > 0.25 ? 'var(--pri)' : '#ff4d3a';
+    this.ui.hpTxt.textContent = `${Math.ceil(p.hp)} / ${p.spec.hp}`;
+    this.ui.speed.textContent = Math.round(Math.abs(p.speed) * 3.6);
+    const aliveA = this.vehicles.filter((v) => v.team === 0 && v.alive).length, aliveE = this.vehicles.filter((v) => v.team === 1 && v.alive).length;
+    this.ui.countA.textContent = aliveA; this.ui.countE.textContent = aliveE;
+    const tl = Math.max(0, this.battleLeft), mm = Math.floor(tl / 60), ss = Math.floor(tl % 60);
+    this.ui.timer.textContent = `${mm}:${String(ss).padStart(2, '0')}`;
+    const cap = this.cap;
+    this.ui.capA.style.width = `${cap.progress[0]}%`;
+    this.ui.capE.style.width = `${cap.progress[1]}%`;
+    this.ui.capTxt.textContent = cap.contested ? 'CONTESTED' : cap.team === 0 ? `ALLIES CAPTURING ${Math.floor(cap.progress[0])}%` : cap.team === 1 ? `ENEMY CAPTURING ${Math.floor(cap.progress[1])}%` : 'CAPTURE POINT';
+    this.ui.capTxt.dataset.s = cap.contested ? 'c' : cap.team === 0 ? 'a' : cap.team === 1 ? 'e' : '';
+    if ((this.frameN || 0) % 10 === 0) {
+      const row = (v) => `<div class="${v.alive ? '' : 'dead'}${v === this.player ? ' me' : ''}${v.team === 1 && v.alive && !(v.spottedBy[0] > this.time) ? ' unseen' : ''}"><span>${v.name.split(' · ')[0]}</span><small>${v.spec.name.split(' ')[0]}</small><i style="width:${(v.hp / v.spec.hp) * 100}%"></i></div>`;
+      this.ui.rosterA.innerHTML = this.vehicles.filter((v) => v.team === 0).map(row).join('');
+      this.ui.rosterE.innerHTML = this.vehicles.filter((v) => v.team === 1).map(row).join('');
+    }
+    this.shell.classList.toggle('dead', !p.alive);
+    if (p.alive && p.camoInfo && (this.frameN || 0) % 6 === 0) {
+      const ci = p.camoInfo, tags = [ci.bush && 'in bush', ci.tree && 'fallen tree', ci.moving && 'moving', ci.fired && 'fired'].filter(Boolean);
+      this.ui.camo.innerHTML = `<span>VIEW <b>${p.spec.view} m</b></span><span>CAMO <b>${Math.round(ci.value * 100)}%</b></span>${tags.length ? `<small>${tags.join(' · ')}</small>` : ''}`;
+    }
+    this.ui.spec.textContent = !p.alive && this.spectate ? `WATCHING ${this.spectate.name.toUpperCase()} · CLICK FOR NEXT` : '';
+
+    // Enemy health bars
+    let used = 0;
+    for (const v of this.vehicles) {
+      if (v === p || !v.alive) continue;
+      const d = v.pos.distanceTo(this.camera.position);
+      if (d > 500 || (v.team === 0 && d > 140) || (v.team === 1 && !(v.spottedBy[0] > this.time))) continue;
+      const q = v.pos.clone(); q.y += v.spec.dims.H + v.spec.dims.th + 1.6;
+      q.project(cam);
+      if (q.z > 1 || Math.abs(q.x) > 1.05 || Math.abs(q.y) > 1.05) continue;
+      let el = this.barPool[used];
+      if (!el) { el = document.createElement('div'); el.className = 'g-ebar'; el.innerHTML = '<span></span><div><i></i></div>'; this.ui.bars.appendChild(el); this.barPool.push(el); }
+      el.classList.toggle('ally', v.team === 0);
+      el.style.display = '';
+      el.style.transform = `translate(${(q.x * 0.5 + 0.5) * w}px, ${(-q.y * 0.5 + 0.5) * h}px)`;
+      el.firstChild.textContent = d < 160 ? `${v.name} · ${Math.round(d)} m` : `${Math.round(d)} m`;
+      el.querySelector('i').style.width = `${(v.hp / v.spec.hp) * 100}%`;
+      used++;
+    }
+    for (let i = used; i < this.barPool.length; i++) this.barPool[i].style.display = 'none';
+  }
+
+  drawMinimap() {
+    const c = this.ui.mini, g = c.getContext('2d'), S = c.width;
+    g.drawImage(this.world.minimap, 0, 0, S, S);
+    const toM = (x, z) => [((x + MAP / 2) / MAP) * S, ((z + MAP / 2) / MAP) * S];
+    const [cxm, czm] = toM(CAP.x, CAP.y);
+    g.strokeStyle = this.cap.contested ? '#ffd23f' : this.cap.team === 0 ? '#4cdb6a' : this.cap.team === 1 ? '#ff4d3a' : '#ffffff';
+    g.lineWidth = 2;
+    g.beginPath(); g.arc(cxm, czm, (CAP_R / MAP) * S, 0, 6.283); g.stroke();
+    g.lineWidth = 1;
+    for (const v of this.vehicles) {
+      const [x, y] = toM(v.pos.x, v.pos.z);
+      if (v === this.player) continue;
+      if (!v.alive) { g.strokeStyle = 'rgba(30,30,30,0.9)'; g.beginPath(); g.moveTo(x - 3, y - 3); g.lineTo(x + 3, y + 3); g.moveTo(x + 3, y - 3); g.lineTo(x - 3, y + 3); g.stroke(); continue; }
+      if (v.team === 1 && !(v.spottedBy[0] > this.time)) {
+        if (v.lastSeenAt) { const [lx, ly] = toM(v.lastSeenAt.x, v.lastSeenAt.z); g.strokeStyle = 'rgba(255,110,90,0.55)'; g.strokeRect(lx - 2.5, ly - 2.5, 5, 5); }
+        continue;
+      }
+      g.fillStyle = v.team === 0 ? '#4cdb6a' : '#ff4d3a';
+      g.beginPath(); g.arc(x, y, 4, 0, 6.283); g.fill();
+    }
+    const p = this.player, [px, py] = toM(p.pos.x, p.pos.z);
+    if (p.alive) { g.strokeStyle = 'rgba(255,255,255,0.35)'; g.setLineDash([3, 3]); g.beginPath(); g.arc(px, py, (p.spec.view / MAP) * S, 0, 6.283); g.stroke(); g.setLineDash([]); }
+    // view cone
+    g.fillStyle = 'rgba(255,240,200,0.18)';
+    g.beginPath(); g.moveTo(px, py);
+    g.arc(px, py, 40, -this.camYaw - 0.45, -this.camYaw + 0.45); g.fill();
+    g.save(); g.translate(px, py); g.rotate(-p.heading);
+    g.fillStyle = '#ffae1a'; g.strokeStyle = '#000';
+    g.beginPath(); g.moveTo(7, 0); g.lineTo(-5, 4.5); g.lineTo(-3, 0); g.lineTo(-5, -4.5); g.closePath(); g.fill(); g.stroke();
+    g.restore();
+  }
+
+  /** Top-down view of your tank: hull always points up; turret, camera and turning shown relative to it. */
+  drawTankView() {
+    const p = this.player, cv = this.ui.tankview, g = cv.getContext('2d'), S = cv.width, c = S / 2;
+    g.clearRect(0, 0, S, S);
+    g.fillStyle = 'rgba(10,11,9,0.55)'; g.beginPath(); g.arc(c, c, c - 2, 0, 6.283); g.fill();
+    g.strokeStyle = 'rgba(255,174,26,0.35)'; g.lineWidth = 1; g.stroke();
+    const d = p.spec.dims, k = (S * 0.36) / d.L, hl = d.L * k, hw = d.W * k;
+    g.save(); g.translate(c, c);
+    // camera direction cone
+    const rel = wrap(this.camYaw - p.heading);
+    g.save(); g.rotate(-rel);
+    const grd = g.createLinearGradient(0, 0, 0, -c);
+    grd.addColorStop(0, 'rgba(255,240,200,0.28)'); grd.addColorStop(1, 'rgba(255,240,200,0)');
+    g.fillStyle = grd; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, c - 6, -Math.PI / 2 - 0.42, -Math.PI / 2 + 0.42); g.closePath(); g.fill();
+    g.restore();
+    // turning arrow
+    if (Math.abs(p.yawRate) > 0.05) {
+      const cw = p.yawRate > 0, r = hl * 0.72;
+      g.strokeStyle = '#ffae1a'; g.lineWidth = 3;
+      g.beginPath(); g.arc(0, 0, r, cw ? -2.3 : -0.84, cw ? -0.84 : -2.3, !cw ? true : false); g.stroke();
+      const a = cw ? -0.84 : -2.3, ax = Math.cos(a) * r, ay = Math.sin(a) * r, dir = cw ? 1 : -1;
+      g.fillStyle = '#ffae1a'; g.beginPath(); g.moveTo(ax + Math.cos(a + dir * 1.57) * 8, ay + Math.sin(a + dir * 1.57) * 8);
+      g.lineTo(ax + Math.cos(a) * 6, ay + Math.sin(a) * 6); g.lineTo(ax - Math.cos(a) * 6, ay - Math.sin(a) * 6); g.fill();
+    }
+    // hull and tracks
+    const tw = d.trackW * k;
+    [0, 1].forEach((sd) => {
+      g.fillStyle = p.tracksBroken[sd] ? '#ff4d3a' : '#3a3d34';
+      g.fillRect(sd ? hw / 2 - tw : -hw / 2, -hl / 2, tw, hl);
+      if (p.tracksBroken[sd]) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(sd ? hw / 2 - tw : -hw / 2, -hl / 2); g.lineTo(sd ? hw / 2 : -hw / 2 + tw, hl / 2); g.stroke(); }
+    });
+    g.fillStyle = '#6d7a55'; g.fillRect(-hw / 2 + tw, -hl / 2, hw - 2 * tw, hl);
+    g.fillStyle = 'rgba(255,255,255,0.35)'; g.beginPath(); g.moveTo(-hw / 2 + tw, -hl / 2); g.lineTo(0, -hl / 2 - 6); g.lineTo(hw / 2 - tw, -hl / 2); g.fill();
+    // speed arrow
+    if (Math.abs(p.speed) > 0.5) { g.fillStyle = '#7dff7a'; const y = p.speed > 0 ? -hl / 2 - 14 : hl / 2 + 14; g.beginPath(); g.moveTo(0, y + (p.speed > 0 ? -6 : 6)); g.lineTo(-6, y); g.lineTo(6, y); g.fill(); }
+    // turret / gun mount
+    const tx = -d.tx * k;
+    g.save(); g.translate(0, d.turret === 'casemate' ? -(d.tx + d.tl * 0.55) * k : tx); g.rotate(-p.turretYaw);
+    if (d.turret !== 'casemate') { g.fillStyle = '#8b9868'; g.beginPath(); g.ellipse(0, 0, d.tw * k * 0.48, d.tl * k * 0.42, 0, 0, 6.283); g.fill(); }
+    g.strokeStyle = '#d8e2b8'; g.lineWidth = Math.max(2, d.gunR * k * 4); g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -d.gunLen * k * 0.95); g.stroke();
+    g.restore();
+    if (d.turret === 'casemate') { g.fillStyle = '#8b9868'; g.fillRect(-d.tw * k * 0.48, -(d.tx + d.tl * 0.55) * k, d.tw * k * 0.96, d.tl * k); }
+    g.restore();
+    // repair kit status
+    const left = Math.max(0, p.kitReadyAt - this.time), key = this.controls.primary('repair');
+    this.ui.kit.className = `g-kit ${p.immobile ? 'need' : ''} ${left > 0 ? 'cool' : ''}`;
+    this.ui.kit.textContent = p.immobile ? (left > 0 ? `TRACKED · kit in ${Math.ceil(left)} s · auto ${Math.ceil(Math.max(0, p.trackRepairAt - this.time))} s` : (this.touch ? 'TRACKED · tap REPAIR' : `TRACKED · press ${key}`)) : left > 0 ? `Repair kit ${Math.ceil(left)} s` : (this.touch ? 'Repair kit ready' : `Repair kit ready (${key})`);
+  }
+
+  vehicleFx(v, dt) {
+    const s = v.spec, d = s.dims, f = v.forward(), r = v.right(), ground = this.world.groundAt(v.pos.x, v.pos.z);
+    const TH = this.world.theme, ice = TH.water === 'ice' && ground === 2;
+    [-1, 1].forEach((side, i) => {
+      if (v.markDist[i] >= 0.55) {
+        v.markDist[i] = 0;
+        if (ground !== 2 || ice) {
+          const off = side * (d.W / 2 - d.trackW / 2);
+          this.fx.decals.add(this.world, v.pos.x + r.x * off, v.pos.z + r.z * off, f.x, f.z, 0.62, d.trackW * 0.95, ground === 3 ? [0.3, 0.29, 0.27] : TH.trackMark, ground === 3 ? 0.25 : ice ? 0.3 : 0.5, 45);
+        }
+      }
+    });
+    const sp = Math.abs(v.speed);
+    if (sp > 2 && Math.random() < sp * 0.05) {
+      const back = -Math.sign(v.speed) * d.L * 0.5, side = Math.random() < 0.5 ? -1 : 1, off = side * (d.W / 2 - d.trackW / 2);
+      const x = v.pos.x + f.x * back + r.x * off, z = v.pos.z + f.z * back + r.z * off;
+      if (ground === 2 && !ice) this.fx.smoke.emit({ x, y: this.world.water + 0.2, z, vx: (Math.random() - 0.5) * 2, vy: 2 + Math.random() * 2, vz: (Math.random() - 0.5) * 2, life: 0.9, s0: 0.5, s1: 2.2, c0: [0.85, 0.9, 0.92], a0: 0.6, a1: 0, grav: 6 });
+      else this.fx.smoke.emit({ x, y: v.pos.y + 0.4, z, vx: -f.x * v.speed * 0.15 + (Math.random() - 0.5), vy: 0.6 + Math.random(), vz: -f.z * v.speed * 0.15 + (Math.random() - 0.5), life: 2 + Math.random() * 1.5, s0: 1, s1: 4, c0: ground === 3 ? [0.55, 0.53, 0.5] : ice ? [0.88, 0.92, 0.96] : TH.dust, a0: TH.key === 'valley' ? 0.2 : 0.3, a1: 0, drag: 0.8 });
+    }
+    // exhaust when the engine works hard
+    if ((Math.abs(v.input.throttle) > 0.3 || Math.abs(v.input.steer) > 0.3) && Math.random() < 0.3) {
+      const x = v.pos.x - f.x * d.L * 0.48, z = v.pos.z - f.z * d.L * 0.48;
+      this.fx.smoke.emit({ x, y: v.pos.y + d.H, z, vx: -f.x * 1.5, vy: 1.2, vz: -f.z * 1.5, life: 1.5, s0: 0.5, s1: 2.4, c0: [0.18, 0.17, 0.16], a0: 0.45, a1: 0, drag: 0.6 });
+    }
+    if (v.alive && v.hp < s.hp * 0.35 && Math.random() < 0.2) {
+      const c = v.center;
+      this.fx.smoke.emit({ x: c.x, y: c.y + 0.5, z: c.z, vx: 0.3, vy: 1.6, vz: 0, life: 3, s0: 0.8, s1: 4, c0: [0.2, 0.2, 0.2], a0: 0.5, a1: 0 });
+    }
+  }
+
+  frame(now) {
+    this.raf = requestAnimationFrame((t) => this.frame(t));
+    if (this.disposed) return;
+    const playing = this.state === 'playing' || this.state === 'over';
+    if (this.state === 'paused') { this.last = now; return; }
+    if (!playing && (!this.stageVisible || document.hidden)) { this.last = now; return; }
+    if (!playing && now - this.last < 33) return; // preview at ~30 fps
+    const dt = Math.min(0.05, (now - this.last) / 1000);
+    this.last = now;
+    const t0 = performance.now();
+    this.tick(dt);
+    this.tickMs = performance.now() - t0;
+    this.render();
+  }
+
+  /** Debug/test helper: advance the simulation by `sec` seconds with a fixed step. */
+  step(sec, h = 1 / 60) {
+    for (let t = 0; t < sec; t += h) this.tick(h);
+    this.render();
+  }
+
+  render() {
+    if (this.composer && this.state !== 'preview') this.composer.render(); else this.renderer.render(this.scene, this.camera);
+  }
+
+  tick(dt) {
+    this.time += dt;
+
+    if (this.state === 'preview') {
+      const t = this.time;
+      this.previewTanks.forEach((v, i) => {
+        const tgt = this.previewTanks[(i + 1) % this.previewTanks.length];
+        v.input.aim = tgt.center.add(new THREE.Vector3(Math.sin(t * 0.3 + i) * 6, 0, Math.cos(t * 0.25 + i) * 6));
+      });
+    } else {
+      if (this.state === 'playing') this.updatePlayer(dt);
+      for (const ai of this.ais) ai.update(dt);
+      if (this.state === 'playing') {
+        this.battleLeft -= dt;
+        this.checkOutcome();
+      }
+      if (this.overT > 0) { this.overT -= dt; if (this.overT <= 0) this.gameOver(); }
+    }
+    for (const v of this.vehicles) { v.update(dt); this.vehicleFx(v, dt); }
+    this.updateShells(dt);
+    this.updateCapture(dt);
+    if (this.state !== 'preview' && (this.spotT = (this.spotT || 0) - dt) <= 0) { this.spotT = 0.25; this.updateSpotting(); }
+    for (const w of this.wrecks) { w.t += dt; if (w.t < 40) this.fx.burn(w.v.center, Math.max(0.15, 1 - w.t / 40)); }
+    this.world.update(dt, this.camera.position);
+    this.fx.update(dt);
+    this.updateCamera(dt);
+
+    // sun shadow follows the action
+    // centre the shadow box a little ahead of the camera, snapped to shadow texels so edges don't shimmer
+    const fwd = this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+    const focus = (this.player.alive || !this.spectate ? this.player : this.spectate).pos.clone().addScaledVector(fwd, this.sniper ? 60 : 30);
+    const texel = (this.sun.shadow.camera.right * 2) / this.sun.shadow.mapSize.x;
+    focus.x = Math.round(focus.x / texel) * texel; focus.z = Math.round(focus.z / texel) * texel;
+    this.sun.target.position.copy(focus);
+    this.sun.position.copy(focus).addScaledVector(this.sunDir, 220);
+    this.world.sky.position.copy(this.camera.position);
+    this.flare.position.copy(this.camera.position).addScaledVector(this.sunDir, 1800);
+    this.fx.setFog(this.scene.fog, this.renderer.getDrawingBufferSize(new THREE.Vector2()).y / (2 * Math.tan((this.camera.fov * Math.PI) / 360)));
+
+    if (this.state !== 'preview') {
+      const p = this.player;
+      this.audio.engine(Math.min(1, Math.abs(p.speed) / p.spec.maxF + Math.abs(p.yawRate) * 0.4 + Math.abs(p.input.throttle) * 0.15), p.alive && this.state === 'playing');
+      this.audio.tracks(Math.abs(p.speed) + Math.abs(p.yawRate) * 2, dt);
+      this.updateHud();
+      if ((this.frameN = (this.frameN || 0) + 1) % 3 === 0) this.drawMinimap();
+      if (this.frameN % 2 === 0) this.drawTankView();
+    }
+  }
+
+
+  resize() {
+    const host = this.state === 'preview' ? this.stage : this.shell;
+    const w = host.clientWidth || innerWidth, h = host.clientHeight || innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.composer?.setSize(w, h);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  dispose() {
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    this.audio.stopEngine();
+    this.unbind?.forEach((f) => f());
+    this.ro.disconnect();
+    this.io.disconnect();
+    if (document.pointerLockElement) document.exitPointerLock();
+    document.documentElement.classList.remove('g-playing');
+    this.clearEntities();
+    this.scene.traverse((o) => { o.geometry?.dispose?.(); const m = o.material; if (m) (Array.isArray(m) ? m : [m]).forEach((x) => { x.map?.dispose?.(); x.dispose?.(); }); });
+    this.envTex.dispose();
+    this.composer?.dispose?.();
+    this.renderer.dispose();
+    this.canvas.remove();
+    this.shell.remove();
+    this.welcome.remove();
+    document.querySelector('.g-settings')?.remove();
+    try { this.audio.ctx?.close(); } catch { /* ignore */ }
+  }
+}

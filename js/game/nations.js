@@ -1,0 +1,197 @@
+/**
+ * Tier X line-up: three nations x four classes, plus the Strider reward tank.
+ * Final stats = class baseline x nation modifiers (+ the nation's hull/turret shape, which changes how armour
+ * actually behaves because hits are resolved against the real plate geometry).
+ * All vehicle names are original.
+ */
+const D2R = Math.PI / 180;
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+/**
+ * Gun calibre from damage per shot: damage grows with the shell's mass, roughly calibre squared
+ * (dmg ~ 0.028 x calibre^2: 80 mm ~ 180, 115 mm ~ 370, 130 mm ~ 470, 145 mm ~ 600, 170 mm ~ 800). Rounded to 5 mm.
+ */
+export const caliberFor = (dmg) => Math.round(Math.sqrt(dmg / 0.028) / 5) * 5;
+
+/** Everything that follows from the calibre: barrel size, HE blast, overmatch, recoil and blast effects. */
+function applyCaliber(s, classDims) {
+  const cal = caliberFor(s.ammo.AP.dmg), classCal = caliberFor(CLASSES[s.cls]?.ammo.AP.dmg ?? s.ammo.AP.dmg);
+  s.caliber = cal;
+  s.dims.gunR = +(cal / 1000 * 0.95).toFixed(3);                                         // barrel outer radius ~ bore
+  s.dims.gunLen = +(classDims.gunLen * (cal / classCal) ** 0.5).toFixed(2);              // bigger guns are longer too
+  for (const a of Object.values(s.ammo)) a.cal = cal;
+  s.ammo.HE.pen = Math.round(cal * 0.5);                                                 // HE penetration ~ half the calibre
+  s.ammo.HE.splash = +(3 + cal / 28).toFixed(1);
+  s.blast = +Math.min(1.7, Math.max(0.6, (cal / 115) ** 0.9)).toFixed(2);               // muzzle flash, smoke, recoil, shake
+}
+
+// ---------------------------------------------------------------- class baselines
+export const CLASSES = {
+  light: {
+    label: 'Light tank', role: 'Scout', hp: 800, mass: 34,
+    dims: { L: 5.6, W: 2.95, H: 1.3, trackW: 0.5, wheelR: 0.3, wheels: 5, ufp: 34, tl: 2.3, tw: 2.0, th: 0.62, tx: -0.2, gunLen: 3.7, gunR: 0.068 },
+    armor: { ufp: 40, lfp: 30, belly: 15, roof: 15, rear: 20, side: 25, track: 15, tfront: 50, tside: 30, trear: 20, troof: 15, mantlet: 60 },
+    maxF: 20, maxR: 9, accel: 6.2, turn: 4.4, yaw: 1.25, view: 445, camo: 0.45, camoMove: 1.0, turretSpeed: 1.3, elevSpeed: 0.6, elevUp: 0.36,
+    reload: 3.2, aimTime: 1.4, disp: 0.4, bloom: 1,
+    ammo: { AP: { dmg: 170, pen: 160, speed: 300 }, HE: { dmg: 240, pen: 40, speed: 220, splash: 5 } },
+  },
+  medium: {
+    label: 'Medium tank', role: 'Flex', hp: 1200, mass: 46,
+    dims: { L: 6.5, W: 3.3, H: 1.55, trackW: 0.56, wheelR: 0.38, wheels: 5, ufp: 27, tl: 2.9, tw: 2.4, th: 0.8, tx: 0, gunLen: 4.6, gunR: 0.088 },
+    armor: { ufp: 100, lfp: 60, belly: 20, roof: 22, rear: 35, side: 50, track: 20, tfront: 170, tside: 85, trear: 45, troof: 25, mantlet: 170 },
+    maxF: 16, maxR: 7, accel: 4.4, turn: 3.6, yaw: 0.92, view: 390, camo: 0.3, camoMove: 0.75, turretSpeed: 0.85, elevSpeed: 0.45, elevUp: 0.33,
+    reload: 5, aimTime: 2, disp: 0.34, bloom: 1,
+    ammo: { AP: { dmg: 260, pen: 220, speed: 310 }, HE: { dmg: 350, pen: 50, speed: 220, splash: 6.5 } },
+  },
+  heavy: {
+    label: 'Heavy tank', role: 'Frontline', hp: 1750, mass: 68,
+    dims: { L: 7.3, W: 3.65, H: 1.85, trackW: 0.66, wheelR: 0.4, wheels: 6, ufp: 34, tl: 3.3, tw: 2.9, th: 1.0, tx: -0.1, gunLen: 5.2, gunR: 0.12 },
+    armor: { ufp: 160, lfp: 90, belly: 25, roof: 30, rear: 60, side: 90, track: 30, tfront: 250, tside: 150, trear: 80, troof: 40, mantlet: 260 },
+    maxF: 11, maxR: 5, accel: 2.8, turn: 2.8, yaw: 0.62, view: 340, camo: 0.12, camoMove: 0.5, turretSpeed: 0.6, elevSpeed: 0.35, elevUp: 0.3,
+    reload: 7, aimTime: 2.4, disp: 0.38, bloom: 1,
+    ammo: { AP: { dmg: 380, pen: 250, speed: 290 }, HE: { dmg: 500, pen: 65, speed: 210, splash: 8 } },
+  },
+  td: {
+    label: 'Tank destroyer', role: 'Sniper', hp: 1300, mass: 55,
+    dims: { L: 7.0, W: 3.5, H: 1.35, trackW: 0.6, wheelR: 0.36, wheels: 6, ufp: 26, tl: 3.4, tw: 3.0, th: 0.9, tx: 0.55, gunLen: 6.2, gunR: 0.11 },
+    armor: { ufp: 200, lfp: 80, belly: 20, roof: 25, rear: 30, side: 55, track: 25, tfront: 240, tside: 70, trear: 35, troof: 25, mantlet: 270 },
+    maxF: 13, maxR: 6, accel: 3.4, turn: 3, yaw: 0.7, view: 370, camo: 0.5, camoMove: 0.55, fireCamo: 0.55, turretSpeed: 0.55, elevSpeed: 0.4, elevUp: 0.3, traverse: 0.21,
+    reload: 7.5, aimTime: 1.5, disp: 0.24, bloom: 1,
+    ammo: { AP: { dmg: 460, pen: 300, speed: 380 }, HE: { dmg: 580, pen: 70, speed: 250, splash: 8.5 } },
+  },
+};
+export const CLASS_KEYS = ['light', 'medium', 'heavy', 'td'];
+
+// ---------------------------------------------------------------- nations
+export const NATIONS = {
+  ussr: {
+    name: 'USSR', style: 'Brawler', color: '#d2402f',
+    blurb: 'Thick sloped armour and big damage per shot. Inaccurate guns, poor gun depression, shorter view range.',
+    names: { light: 'Strizh', medium: 'Volkov', heavy: 'Kolos', td: 'Molot' },
+    depression: { light: 6, medium: 5, heavy: 5, td: 5 },
+    mods: { view: 0.96, disp: 1.1, aimTime: 1.08, bloom: 1.12, dmg: 1.18, dmgBig: 1.22, dpm: 0.97, pen: 1, speed: 0.95, camo: 1.1, hp: 1 },
+    armor: { ufp: 1.2, lfp: 1.2, tfront: 1.1, mantlet: 1.1, tside: 1.05 },
+    mobility: { medium: { maxF: 1.06, yaw: 1.08, accel: 1.05 } },
+    massMul: 0.95,
+    special: { key: 'SP', label: 'HESH', kind: 'hesh', dmg: 1.3, pen: 0.55, speed: 0.85, splash: 3.5, count: 8, hint: 'Squash head: huge damage on thin plates' },
+    shape: { turret: 'dome', pike: true, ufp: 20, td: { turret: 'casemate', tx: -1.0 }, dims: { H: 0.9, th: 0.82, tw: 1.06 } },
+    camo: { pattern: 'soviet', valley: ['#4a5a30', '#3b4826', '#57673a'], desert: ['#b9a273', '#8f7a52', '#c9b386'], snow: ['#e4e8e9', '#4a5a30', '#cfd5d6'] },
+  },
+  usa: {
+    name: 'USA', style: 'Hull-down', color: '#3f7bd6',
+    blurb: 'Rock-solid turrets, the best gun depression and damage per minute. Weak lower hulls, tall silhouettes.',
+    names: { light: 'Pathfinder', medium: 'Liberty', heavy: 'Goliath', td: 'Longbow' },
+    depression: { light: 10, medium: 10, heavy: 9, td: 10 },
+    mods: { view: 1, disp: 1, dispHeavy: 0.95, aimTime: 1, bloom: 1, dmg: 1, dpm: 1.1, pen: 1, speed: 1, camo: 0.95, hp: 1.04 },
+    armor: { tfront: 1.35, mantlet: 1.35, tside: 1.1, ufp: 0.85, lfp: 0.75 },
+    mobility: { all: { maxF: 1.03 } },
+    massMul: 1.02,
+    special: { key: 'SP', label: 'HEAT', kind: 'heat', dmg: 1, pen: 1.3, speed: 0.8, count: 10, hint: 'Shaped charge: high penetration, stopped by spaced armour' },
+    shape: { turret: 'cast', pike: false, ufp: 30, td: { turret: 'cast' }, dims: { H: 1.05, th: 1.08, L: 1.04, tl: 1.05 } },
+    camo: { pattern: 'bands', valley: ['#5b5c3a', '#2b2b23', '#6f5b3d'], desert: ['#c4a87b', '#6f5b3d', '#2b2b23'], snow: ['#e0e4e5', '#5b5c3a', '#2b2b23'] },
+  },
+  germany: {
+    name: 'Germany', style: 'Sniper', color: '#c9c9c9',
+    blurb: 'The most accurate guns, high penetration and fast shells, good view range. Big, boxy, slower heavies.',
+    names: { light: 'Habicht', medium: 'Greif', heavy: 'Bollwerk', td: 'Speer' },
+    // big-calibre heavy and tank destroyer: huge damage per shot, long reloads, thick fronts, slow
+    alpha: { heavy: 600, td: 800 },
+    depression: { light: 8, medium: 8, heavy: 7, td: 8 },
+    mods: { view: 1.03, disp: 0.9, dispHeavy: 1.02, aimTime: 0.94, bloom: 0.92, dmg: 0.95, dpm: 0.97, pen: 1.07, speed: 1.15, camo: 1, camoHeavy: 0.92, camoTD: 1.1, hp: 1, hpHeavy: 1.08 },
+    armor: { light: 0.9, medium: 0.85, heavy: { ufp: 1.28, lfp: 1.2, side: 1.25, rear: 1.15, tfront: 1.18, tside: 1.22, trear: 1.15, mantlet: 1.15 },
+      td: { ufp: 1.3, lfp: 1.15, tfront: 1.3, mantlet: 1.25, side: 1.1 } },
+    mobility: { heavy: { maxF: 0.85, accel: 0.85, yaw: 0.85, turretSpeed: 0.85 }, td: { maxF: 0.85, accel: 0.85, yaw: 0.85, turretSpeed: 0.8 } },
+    massMul: 1, massHeavy: 1.3, massTD: 1.3,
+    special: { key: 'SP', label: 'APCR', kind: 'apcr', dmg: 1, pen: 1.22, speed: 1.3, count: 10, hint: 'Sub-calibre: very fast, high penetration, loses some over distance' },
+    shape: { turret: 'slab', pike: false, ufp: 35, ufpHeavy: 62, td: { turret: 'casemate', tx: 0.7 }, dims: {}, heavyDims: { L: 1.12, W: 1.08, H: 1.15, th: 1.15, tl: 1.1, tw: 1.06, wheelR: 1.1 } },
+    camo: { pattern: 'ambush', valley: ['#b09a60', '#4c5835', '#6b4a32'], desert: ['#cbb27c', '#8e7046', '#6d5c3c'], snow: ['#e2e5e5', '#8a8f8f', '#b09a60'] },
+  },
+};
+export const NATION_KEYS = ['ussr', 'usa', 'germany'];
+
+// The reward tank: unlocked by winning on every map
+export const REWARD = {
+  key: 'strider', name: 'Strider', blurb: 'Reward tank: win a battle on every map to unlock.',
+  camo: { pattern: 'night', valley: ['#0b0b0d', '#18191c', '#232428'], desert: ['#0b0b0d', '#18191c', '#232428'], snow: ['#0b0b0d', '#18191c', '#232428'] },
+};
+
+function build(nk, ck) {
+  const N = NATIONS[nk], C = CLASSES[ck], s = clone(C), m = N.mods;
+  s.key = `${nk}_${ck}`; s.cls = ck; s.nation = nk;
+  s.name = N.names[ck]; s.label = `${N.name} · ${C.label}`;
+  // fire power
+  const big = ck === 'heavy' || ck === 'td';
+  const natMul = big && m.dmgBig ? m.dmgBig : m.dmg;
+  const dmgMul = N.alpha?.[ck] ? N.alpha[ck] / C.ammo.AP.dmg : natMul;
+  // reload follows damage per shot so damage per minute stays in the class's band; bigger shells cost a
+  // little DPM (x alpha^-0.12), smaller ones gain a little, so high alpha is a trade, not a free upgrade
+  const classDPM = (C.ammo.AP.dmg * 60) / C.reload;
+  const dpm = classDPM * m.dpm * dmgMul ** -0.12;
+  s.reload = +((C.ammo.AP.dmg * dmgMul * 60) / dpm).toFixed(2);
+  for (const a of Object.values(s.ammo)) { a.dmg = Math.round(a.dmg * dmgMul); a.speed = Math.round(a.speed * m.speed); }
+  s.ammo.AP.pen = Math.round(C.ammo.AP.pen * m.pen);
+  const sp = N.special;
+  s.ammo.SP = { dmg: Math.round(s.ammo.AP.dmg * sp.dmg), pen: Math.round(s.ammo.AP.pen * sp.pen), speed: Math.round(s.ammo.AP.speed * sp.speed), kind: sp.kind, label: sp.label, count: sp.count };
+  if (sp.splash) s.ammo.SP.splash = sp.splash;
+  s.ammo.AP.kind = 'ap'; s.ammo.AP.label = 'AP'; s.ammo.HE.kind = 'he'; s.ammo.HE.label = 'HE';
+  // gun handling
+  s.disp = +(C.disp * (ck === 'heavy' && m.dispHeavy ? m.dispHeavy : m.disp)).toFixed(3);
+  s.aimTime = +(C.aimTime * m.aimTime * (dmgMul / natMul) ** 0.3).toFixed(2); // heavier guns settle slower
+  s.bloom = m.bloom;
+  s.elev = [-N.depression[ck] * D2R, C.elevUp];
+  // scouting
+  s.view = Math.round(C.view * m.view);
+  s.camo = +(C.camo * (ck === 'heavy' && m.camoHeavy ? m.camoHeavy : ck === 'td' && m.camoTD ? m.camoTD : m.camo)).toFixed(3);
+  s.hp = Math.round((C.hp * (ck === 'heavy' && m.hpHeavy ? m.hpHeavy : m.hp)) / 10) * 10;
+  // armour
+  const am = N.armor[ck] ?? N.armor;
+  for (const z of Object.keys(s.armor)) s.armor[z] = Math.round(s.armor[z] * (typeof am === 'number' ? am : am[z] ?? 1));
+  // mobility
+  for (const grp of [N.mobility.all, N.mobility[ck]]) if (grp) for (const [k, v] of Object.entries(grp)) s[k] = +(s[k] * v).toFixed(3);
+  s.mass = Math.round(C.mass * N.massMul * (ck === 'heavy' && N.massHeavy ? N.massHeavy : ck === 'td' && N.massTD ? N.massTD : 1));
+  // shape
+  const sh = N.shape;
+  Object.assign(s.dims, { turret: sh.turret, pike: sh.pike, ufp: ck === 'heavy' && sh.ufpHeavy ? sh.ufpHeavy : sh.ufp });
+  for (const [k, v] of Object.entries(sh.dims)) s.dims[k] *= v;
+  if (ck === 'heavy' && sh.heavyDims) for (const [k, v] of Object.entries(sh.heavyDims)) s.dims[k] *= v;
+  if (ck === 'td') {
+    s.dims.turret = sh.td.turret;
+    if (sh.td.tx !== undefined) s.dims.tx = sh.td.tx;
+    if (sh.td.turret !== 'casemate') { delete s.traverse; s.turretSpeed = 0.45; s.dims.tx = -0.4; s.dims.tl *= 0.85; s.dims.tw *= 0.85; }
+  }
+  if (nk === 'germany') s.dims.skirts = true;
+  s.camoScheme = N.camo;
+  applyCaliber(s, C.dims);
+  return s;
+}
+
+function reward() {
+  return {
+    key: 'strider', cls: 'medium', nation: 'reward', name: 'Strider', label: 'Reward · Main battle tank', reward: true, hp: 1900, mass: 62,
+    dims: { L: 7.4, W: 3.7, H: 1.55, trackW: 0.62, wheelR: 0.34, wheels: 7, ufp: 12, tl: 3.9, tw: 2.9, th: 0.72, tx: 0.15, turret: 'wedge', gunLen: 5.6, gunR: 0.1 },
+    armor: { ufp: 130, lfp: 70, belly: 20, roof: 30, rear: 45, side: 75, track: 25, tfront: 270, tside: 110, trear: 55, troof: 35, mantlet: 230 },
+    maxF: 19, maxR: 8, accel: 4.6, turn: 3.6, yaw: 0.95, view: 380, camo: 0.2, camoMove: 0.55, turretSpeed: 1.0, elevSpeed: 0.5, elev: [-10 * D2R, 0.36],
+    reload: 5.0, aimTime: 1.7, disp: 0.3, bloom: 0.95,
+    ammo: {
+      AP: { dmg: 360, pen: 270, speed: 330, kind: 'ap', label: 'AP' },
+      HE: { dmg: 480, pen: 60, speed: 230, splash: 8, kind: 'he', label: 'HE' },
+      SP: { dmg: 360, pen: 330, speed: 440, kind: 'apcr', label: 'APFSDS', count: 12 },
+    },
+    camoScheme: REWARD.camo,
+  };
+}
+
+export const SPECS = {};
+for (const nk of NATION_KEYS) for (const ck of CLASS_KEYS) SPECS[`${nk}_${ck}`] = build(nk, ck);
+SPECS.strider = reward();
+applyCaliber(SPECS.strider, { gunLen: 5.6 });
+
+/** Shell behaviour by kind, used in hit resolution. */
+export const SHELLS = {
+  // overmatch: a shell whose calibre is over 3x the plate thickness can't ricochet off it
+  ap: { ricochet: 70, normal: true },
+  apcr: { ricochet: 70, normal: true, falloff: 0.25 },
+  heat: { ricochet: 80, normal: false, spacedMul: 3 },
+  he: { explosive: true },
+  hesh: { explosive: true },
+};
