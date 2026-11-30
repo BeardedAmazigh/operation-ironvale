@@ -60,7 +60,9 @@ class AI {
   /** A bush on the forward edge of our half, to sit in and spot from. */
   pickBush(near, far) {
     const v = this.v, dirZ = v.team === 0 ? -1 : 1;
-    const cands = this.g.world.bushes.filter((b) => (b.z - CAP.y) * -dirZ > near && (b.z - CAP.y) * -dirZ < far && Math.abs(b.x) < 320);
+    const cover = this.g.world.coverSpots?.length ? this.g.world.coverSpots : null;   // city: firing positions behind ruined walls
+    const pool = cover && Math.random() < 0.7 ? cover : this.g.world.bushes;
+    const cands = pool.filter((b) => (b.z - CAP.y) * -dirZ > near && (b.z - CAP.y) * -dirZ < far && Math.abs(b.x) < 320);
     if (!cands.length) return null;
     const b = cands[Math.floor(Math.random() * cands.length)];
     return new THREE.Vector3(b.x, 0, b.z);
@@ -1435,6 +1437,24 @@ class Game {
       else if (v === this.player) { this.msg(`BLAST DAMAGE −${Math.round(dmg)}`, 'hurt'); this.dlog('in', 'pen', s.owner, `HE BLAST −${Math.round(dmg)}`, dmg); }
       this.applyDamage(v, dmg, s.owner, p);
     }
+  }
+
+  /** Hard landing after a jump: dust, a thump, a jolt for the player. */
+  onLand(v, impact) {
+    if (impact < 2.5) return;
+    const d = v.pos.distanceTo(this.camera.position);
+    for (let i = 0; i < Math.min(24, impact * 3); i++) {
+      const a = Math.random() * 6.283, sp = 2 + Math.random() * impact * 0.8;
+      this.fx.smoke.emit({ x: v.pos.x + Math.cos(a) * v.radius, y: v.pos.y + 0.3, z: v.pos.z + Math.sin(a) * v.radius, vx: Math.cos(a) * sp, vy: 1 + Math.random() * 2, vz: Math.sin(a) * sp, life: 1.6 + Math.random(), s0: 1, s1: 4, c0: [0.55, 0.5, 0.42], a0: 0.5, a1: 0, drag: 2 });
+    }
+    if (this.state !== 'preview') { this.audio.ground(d); this.audio.armorHit(false, d * 1.5); }
+    if (v === this.player) this.shake = Math.max(this.shake, Math.min(0.9, impact * 0.08));
+  }
+  /** A tank went over (or was righted by its crew). */
+  onFlip(v, righted) {
+    if (v !== this.player || this.state !== 'playing') return;
+    if (righted) this.msg('BACK ON THE TRACKS', 'saved');
+    else { this.msg('TANK OVERTURNED — THE CREW RIGHTS IT IN 5 s', 'hurt'); this.shake = Math.max(this.shake, 0.8); }
   }
 
   /** Ram between enemies: both tanks take damage (see Vehicle.collide for the physics). */

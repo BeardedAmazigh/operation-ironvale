@@ -50,6 +50,46 @@ export function cityLayout(rng, { cap, spawns }) {
     row(z0 + d, z1 - d, (p, w) => add(x0 + d / 2, p + w / 2, w, d, -Math.PI / 2)); // west side, faces -x
     row(z0 + d, z1 - d, (p, w) => add(x1 - d / 2, p + w / 2, w, d, Math.PI / 2));  // east side, faces +x
   }
+  // ---- ruins: some buildings are collapsed, more of them around the central square.
+  // mound: a rubble hill (high ground) with broken walls on top facing the street;
+  // shell: the ground-floor walls still stand around a rubble-strewn lot, the back is open.
+  const ruins = [];
+  for (let i = buildings.length - 1; i >= 0; i--) {
+    const b = buildings[i], dc = Math.hypot(b.cx - cap.x, b.cz - cap.y);
+    const p = 0.045 + 0.22 * Math.exp(-(((dc - 85) / 120) ** 2));     // ~5% across town, ~25% around the square
+    if (b.w < 7 || rng() >= p) continue;
+    buildings.splice(i, 1);
+    const kind = rng() < 0.55 ? 'mound' : 'shell';
+    ruins.push({ ...b, kind, hm: kind === 'mound' ? 2.6 + rng() * 1.6 : 0.5, seed: Math.floor(rng() * 1e6) });
+  }
+  // broken walls around the square: cover with firing windows next to the flag
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * Math.PI * 2 + 0.35 + rng() * 0.3, r = 36 + rng() * 14;
+    ruins.push({ kind: 'wall', cx: cap.x + Math.cos(a) * r, cz: cap.y + Math.sin(a) * r, w: 9.6 + Math.floor(rng() * 2) * 3.2, d: 0.6, yaw: -a + Math.PI / 2, hm: 0, seed: Math.floor(rng() * 1e6), style: Math.floor(rng() * 1000) });
+  }
+  for (const r of ruins) {
+    const along = Math.abs(Math.sin(r.yaw)) < 0.5, pad = r.kind === 'mound' ? r.hm / 0.4 : 2;
+    const hw = (along ? r.w : r.d) / 2 + pad, hd = (along ? r.d : r.w) / 2 + pad;
+    Object.assign(r, { minx: r.cx - hw, maxx: r.cx + hw, minz: r.cz - hd, maxz: r.cz + hd, c: Math.cos(r.yaw), s: Math.sin(r.yaw) });
+  }
+  /** Building-local coordinates (u along the facade, v toward the street) of a world point. */
+  const toLocal = (r, x, z) => { const dx = x - r.cx, dz = z - r.cz; return [dx * r.c - dz * r.s, dx * r.s + dz * r.c]; };
+  const ruinsNear = (x, z) => ruins.filter((r) => x > r.minx && x < r.maxx && z > r.minz && z < r.maxz);
+  /** Extra terrain height from rubble: a plateau over the collapsed building, ramps spilling out ~30% steep. */
+  const moundAt = (x, z) => {
+    let best = 0;
+    for (const r of ruinsNear(x, z)) {
+      if (r.kind === 'wall') continue;
+      const [u, v] = toLocal(r, x, z), a = r.w / 2 - 1.5, b = r.d / 2 - 1.5;
+      const e = Math.hypot(Math.max(0, Math.abs(u) - a), Math.max(0, Math.abs(v) - b));
+      const R = r.kind === 'mound' ? r.hm / 0.4 : 2.5, k = Math.max(0, 1 - e / R), sm = k * k * (3 - 2 * k);
+      const lumps = r.kind === 'mound' ? (0.35 * Math.sin(u * 0.9 + r.seed) * Math.sin(v * 1.1 - r.seed) + 0.2 * Math.sin(u * 2.3 - v * 1.7 + r.seed)) * sm : 0;
+      best = Math.max(best, r.hm * sm + lumps);
+    }
+    return best;
+  };
+  const inRuin = (x, z) => ruinsNear(x, z).some((r) => r.kind !== 'wall' && moundAt(x, z) > 0.25);
+
   // spatial grid of footprints for fast "inside a building" checks
   const grid = new Map(), CELLS = 20;
   for (const b of buildings) for (let gx = Math.floor(b.minx / CELLS); gx <= Math.floor(b.maxx / CELLS); gx++) for (let gz = Math.floor(b.minz / CELLS); gz <= Math.floor(b.maxz / CELLS); gz++) {
@@ -76,12 +116,13 @@ export function cityLayout(rng, { cap, spawns }) {
     if (Math.hypot(x - cap.x, z - cap.y) < 58) return 4;                      // the square
     for (const L of LINES) { if (Math.abs(x - L) < HALF(L)) return L === 0 && Math.abs(x) < 3.5 ? 0 : 5; if (Math.abs(z - L) < 8) return 5; }
     for (const L of LINES) { if (Math.abs(x - L) < HALF(L) + WALK || Math.abs(z - L) < 8 + WALK) return 4; }
+    if (inRuin(x, z)) return 3;                                                // rubble
     const b = blockAt(x, z);
     if (!b || b.park) return 0;
     return inBuilding(x, z, 1) ? 4 : 0;                                        // courtyards are green
   };
   /** Somewhere trees, bushes and grass may grow. */
-  const green = (x, z) => ground(x, z) === 0 && !inBuilding(x, z, 2.5);
+  const green = (x, z) => ground(x, z) === 0 && !inBuilding(x, z, 2.5) && !ruinsNear(x, z).length;
   // street graph for AI routing: every intersection, linked to its neighbours
   const nodes = [];
   for (const X of LINES) for (const Z of LINES) nodes.push({ x: X, z: Z, links: [] });
@@ -90,7 +131,7 @@ export function cityLayout(rng, { cap, spawns }) {
     if (a + 1 < LINES.length) { at(a, b).links.push(at(a + 1, b)); at(a + 1, b).links.push(at(a, b)); }
     if (b + 1 < LINES.length) { at(a, b).links.push(at(a, b + 1)); at(a, b + 1).links.push(at(a, b)); }
   }
-  return { blocks, buildings, gaps, inBuilding, inCity, streetDist, ground, green, nodes, LINES, HALF, EXTENT };
+  return { blocks, buildings, gaps, ruins, moundAt, inBuilding, inCity, streetDist, ground, green, nodes, LINES, HALF, EXTENT };
 }
 
 // ---------------------------------------------------------------- facade textures (one bay x one floor, tiled)
@@ -228,7 +269,8 @@ export function buildCity(world, rng) {
   const wall = (cx, cz) => world.colliders.push({ x: cx, z: cz, r: 0.8, kind: 'wall' });
   for (const b of C.buildings) {
     const { cx, cz, w, d, yaw } = b, vi = b.style % WALLS.length;
-    const y0 = world.heightAt(cx, cz) - 0.3;
+    const cc = Math.cos(yaw), ss = Math.sin(yaw);
+    const y0 = Math.min(...[[0, 0], [-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, e]) => world.heightAt(cx + (a * w / 2) * cc + (e * d / 2) * ss, cz - (a * w / 2) * ss + (e * d / 2) * cc))) - 0.3;
     const rot = (lx, ly, lz) => M4(cx, 0, cz, yaw).multiply(M4(lx, ly, lz));
     const H = SHOP + FLOOR * (b.floors - 1);
     // ground floor shops on the street side, flats above; damaged buildings lose part of their upper floors
@@ -270,6 +312,7 @@ export function buildCity(world, rng) {
     for (let u = -w / 2 + 0.6; u <= w / 2 - 0.6 + 1e-3; u += 1.3) for (const v of [-d / 2 + 0.6, d / 2 - 0.6]) wall(...loc(u, v));
     for (let v = -d / 2 + 1.9; v < d / 2 - 1.2; v += 1.3) for (const u of [-w / 2 + 0.6, w / 2 - 0.6]) wall(...loc(u, v));
   }
+  buildRuins(world, rng, CM, P);
   // bombed-out lots: rubble mounds you can climb
   for (const gp of C.gaps) {
     const y0 = world.heightAt(gp.cx, gp.cz);
@@ -292,6 +335,89 @@ export function buildCity(world, rng) {
   B.build(world.scene, null);
   addLamps(world, rng, CM);
   addCars(world, rng, CM);
+}
+
+/**
+ * Ruined walls with real window openings: every wall piece (the sill wall, the piers between windows, the
+ * lintels) is its own box for shells and sight, so the openings are true holes. A tank behind a wall hides
+ * its hull and lower plate below the 1.35 m sill and fires through the window.
+ */
+const RUIN_MATS = {};
+function ruinMat(color) { return (RUIN_MATS[color] ||= flat(color, { ink: 0.5 })); }
+function buildRuins(world, rng, CM, P) {
+  const C = world.city;
+  world.coverSpots = world.coverSpots || [];
+  const SILL = 1.35, WIN = 1.5, WW = 1.6, T = 0.55;
+  for (const r of C.ruins) {
+    const R = (() => { let s = r.seed || 1; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
+    const mat = ruinMat(WALLS[(r.style || 0) % WALLS.length]), dark = CM.burnt;
+    const rot = (lx, ly, lz) => M4(r.cx, 0, r.cz, r.yaw).multiply(M4(lx, ly, lz));
+    const world2 = (u, v) => new THREE.Vector3(u, 0, v).applyMatrix4(M4(r.cx, 0, r.cz, r.yaw));
+    const box = (u, v, y0, w, h, tt, m = mat) => {              // one wall piece: render + blocker
+      const p = world2(u, v);
+      P.add(new THREE.BoxGeometry(w, h, tt), m, rot(u, y0 + h / 2, v));
+      blocker(world, p.x, y0, p.z, w, h, tt, r.yaw);
+    };
+    /** A wall along u from u0 to u1 at v, windows every 3.2 m bay; floors: 1 or 2 storeys of windows. */
+    const wall = (u0, u1, v, floors, alongV = false, breach = false) => {
+      const bays = Math.max(1, Math.round((u1 - u0) / BAY)), bw = (u1 - u0) / bays;
+      // a collapsed bay (or two) is the way in for tanks
+      const gap = breach && bays > 2 ? 1 + Math.floor(R() * (bays - 2)) : -9, gap2 = breach && bays > 5 ? gap + 1 : -9;
+      for (let k = 0; k < bays; k++) {
+        if (k === gap || k === gap2) continue;
+        const a = u0 + k * bw, mid = a + bw / 2, base = world.heightAt(...(() => { const q = alongV ? world2(v, mid) : world2(mid, v); return [q.x, q.z]; })()) - 0.4;
+        const place = (u, w, y0, h) => alongV ? boxV(v, u, y0, w, h) : box(u, v, y0, w, h, T);
+        const top = floors === 2 ? 4.6 + R() * 2.6 : 3.1 + R() * 1.3;    // jagged broken top
+        place(mid, bw, base - 0.6, SILL + 0.6 + 0.4);                     // sill wall (hides the lower hull)
+        const pw = bw - WW;                                               // pier beside the window
+        place(a + pw / 2, pw, base + SILL + 0.4, top - SILL);
+        if (top > SILL + WIN + 0.5 && R() > 0.25) place(a + pw + WW / 2, WW, base + 0.4 + SILL + WIN, top - SILL - WIN);   // lintel (some fell)
+        if (R() < 0.5) P.add(new THREE.BoxGeometry(WW + 0.2, 0.12, T + 0.2), CM.trim, alongV ? rot(v, base + 0.4 + SILL, a + pw + WW / 2) : rot(a + pw + WW / 2, base + 0.4 + SILL, v));
+      }
+      // colliders along the wall: tanks stop against it
+      if (gap >= 0) gaps.push([u0 + gap * bw - 1.5, u0 + (gap2 >= 0 ? gap2 + 1 : gap + 1) * bw + 1.5]);
+      for (let u = u0 + 0.4; u <= u1 - 0.4; u += 0.9) { const kb = Math.floor((u - u0) / bw); if (kb === gap || kb === gap2) continue; const q = alongV ? world2(v, u) : world2(u, v); world.colliders.push({ x: q.x, z: q.z, r: 0.55, kind: 'wall' }); }
+    };
+    const boxV = (v, u, y0, w, h) => {                           // piece of a wall running along v (side walls)
+      const p = world2(v, u);
+      P.add(new THREE.BoxGeometry(T, h, w), mat, rot(v, y0 + h / 2, u));
+      blocker(world, p.x, y0, p.z, T, h, w, r.yaw);
+    };
+    const gaps = [];                                             // breaches: not cover
+    const cover = (u, v) => { if (gaps.some(([g0, g1]) => u > g0 && u < g1)) return; const q = world2(u, v); q.ruin = r; world.coverSpots.push(q); };
+    if (r.kind === 'wall') {
+      wall(-r.w / 2, r.w / 2, 0, 1);
+      for (const sg of [-1, 1]) for (let u = -r.w / 2 + 2; u < r.w / 2 - 1; u += 4) cover(u, sg * 3.2);
+      for (let k = 0; k < 6; k++) { const sz = 0.3 + R() * 0.6, q = world2((R() - 0.5) * r.w, (R() - 0.5) * 3); P.add(new THREE.IcosahedronGeometry(sz, 0), CM.rubble, M4(q.x, world.heightAt(q.x, q.z) + sz * 0.3, q.z, R() * 3)); }
+      continue;
+    }
+    const a = r.w / 2 - 1.5, b = r.d / 2 - 1.5;
+    if (r.kind === 'mound') {
+      // broken walls on the crest of the rubble, facing the street, and part of one side
+      const cut = R() < 0.5 ? -1 : 1;
+      wall(-a, a, b, 1, false, true);
+      if (R() < 0.6) wall(cut < 0 ? -b + 2 : -b, cut < 0 ? b : b - 2, cut * a, 1, true);
+      for (let u = -a + 2; u < a - 1; u += 3.6) cover(u, b - 3.6);
+      // a fallen floor slab and broken beams on the slope
+      for (let k = 0; k < 2; k++) {
+        const u = (R() - 0.5) * r.w * 0.6, v = -b + R() * b, q = world2(u, v);
+        P.add(new THREE.BoxGeometry(3 + R() * 2, 0.3, 2 + R() * 1.5), CM.flat, M4(q.x, world.heightAt(q.x, q.z) + 0.1, q.z, r.yaw + R(), (R() - 0.5) * 0.5, (R() - 0.5) * 0.4));
+      }
+    } else {
+      // shell: street facade and one side stand (two storeys in places); the back has collapsed
+      wall(-r.w / 2 + 0.3, r.w / 2 - 0.3, r.d / 2 - 0.3, 2, false, true);
+      const side = R() < 0.5 ? -1 : 1;
+      wall(-r.d / 2 + 2.5, r.d / 2 - 0.6, side * (r.w / 2 - 0.3), 1, true);
+      for (let u = -r.w / 2 + 2; u < r.w / 2 - 1.5; u += 3.6) cover(u, r.d / 2 - 3.8);
+    }
+    // rubble chunks, broken beams and bricks over the ruin and its spill
+    const spread = r.kind === 'mound' ? r.hm / 0.4 * 1.6 : 4, n = Math.round((r.w + spread) * (r.d + spread) * 0.16);
+    for (let k = 0; k < 3; k++) { const q = world2((R() - 0.5) * r.w, (R() - 0.5) * r.d); P.add(new THREE.BoxGeometry(4 + R() * 3, 0.22, 0.22), CM.burnt, M4(q.x, world.heightAt(q.x, q.z) + 0.5, q.z, R() * 3, 0, (R() - 0.5) * 0.9)); }
+    for (let k = 0; k < n; k++) {
+      const sz = 0.25 + R() * 0.5, q = world2((R() - 0.5) * (r.w + spread), (R() - 0.5) * (r.d + spread));
+      P.add(new THREE.IcosahedronGeometry(sz, 0), R() < 0.2 ? dark : CM.rubble, M4(q.x, world.heightAt(q.x, q.z) + sz * 0.2, q.z, R() * 3, R() * 3));
+    }
+  }
 }
 
 function addLamps(world, rng, CM) {

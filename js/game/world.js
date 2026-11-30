@@ -85,6 +85,7 @@ export class World {
         const k = smooth(r0, r1, Math.hypot(x - sx, z - sz));
         y = y * (1 - k) + base * k;
       }
+      if (this.city) y += this.city.moundAt(x, z);              // rubble hills of collapsed buildings
       const edge = Math.max(Math.abs(x), Math.abs(z));
       y += smooth(MAP / 2 - 55, MAP / 2 - 4, edge) * 34;
       h[iz * S + ix] = y;

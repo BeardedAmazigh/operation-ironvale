@@ -611,6 +611,7 @@ export class Vehicle {
     this.heading = heading;
     this.vL = 0; this.vR = 0; this.vSide = 0; this.speed = 0; this.yawRate = 0;
     this.pitch = 0; this.roll = 0; this.pitchV = 0; this.rollV = 0; this.prevSpeed = 0;
+    this.vy = 0; this.riseF = 0; this.air = false; this.airT = 0; this.flip = null;   // jumps and roll-overs
     this.turretYaw = 0; this.gunPitch = 0; this.turretRate = 0;
     this.hp = this.spec.hp;
     this.stats = { damage: 0, kills: 0, blocked: 0, hits: 0, shots: 0, received: 0 };
@@ -652,7 +653,8 @@ export class Vehicle {
     const s = this.spec, w = this.world, d = s.dims;
     const fwd = this.forward(), rgt = this.right();
     const gk = w.groundAt(this.pos.x, this.pos.z), gt = gk === 2 && w.theme?.water === 'ice' ? ICE : GROUND[gk] || GROUND[0];
-    let { throttle: th, steer } = this.alive ? this.input : { throttle: 0, steer: 0 };
+    let { throttle: th, steer } = this.alive && !this.flip ? this.input : { throttle: 0, steer: 0 };
+    const air = this.air;                                       // airborne: no traction, no steering
     // car-like reverse: backing up while steering left swings the tank toward its left
     if (this.input.carReverse && (th < 0 || (th === 0 && this.speed < -1))) steer = -steer;
     const immobile = this.tracksBroken[0] || this.tracksBroken[1];
@@ -674,12 +676,14 @@ export class Vehicle {
     if (belly > 0 && belly + 0.45 > bump) bump = belly + 0.45;
     const slopeSin = (hf - hb) / (d.L * 0.9), sideSin = (hl - hr) / (d.W * 0.9);
     let want = th > 0 ? th * s.maxF * gt[0] : th * s.maxR * gt[0];
+    if (air) want = this.speed;                                 // tracks spin in the air: speed is just carried
     want *= 1 - 0.3 * Math.abs(steer);                         // turning bleeds speed
     const speeding = Math.abs(want) > Math.abs(this.speed) && Math.sign(want || 1) === Math.sign(this.speed || want || 1);
     const rate = (speeding ? s.accel * gt[1] : 8 * gt[1]) * dt;
     this.speed += Math.max(-rate, Math.min(rate, want - this.speed));
     const gAlong = -G * slopeSin * 0.55;                        // gravity along the slope
-    if (Math.abs(gAlong) > 0.6 || Math.abs(this.speed) > 0.2) this.speed += gAlong * dt;
+    if (!air && (Math.abs(gAlong) > 0.6 || Math.abs(this.speed) > 0.2)) this.speed += gAlong * dt;
+    if (this.flip) this.speed *= Math.exp(-dt * 3);             // on its side or roof: scrapes to a stop
     // crawling over rocks: the hull's weight grinds on them; lighter tanks get bounced around more
     if (bump > 0.05) {
       this.speed *= Math.exp(-dt * (0.5 + 1.6 * bump) * (0.7 + 0.3 * this.mass / 60));
@@ -689,7 +693,7 @@ export class Vehicle {
 
     // --- steering: direct and linear; turns only while the key is held
     const yawMax = s.yaw * gt[1] * (Math.abs(this.speed) > 2 ? 0.85 : 1);
-    const yawTarget = steer * yawMax;
+    const yawTarget = air || this.flip ? 0 : steer * yawMax;
     this.yawRate += (yawTarget - this.yawRate) * Math.min(1, dt * 16);
     if (!steer && Math.abs(this.yawRate) < 0.02) this.yawRate = 0;
     this.heading -= this.yawRate * dt;
@@ -709,17 +713,53 @@ export class Vehicle {
     this.pos.x = Math.max(-lim, Math.min(lim, this.pos.x));
     this.pos.z = Math.max(-lim, Math.min(lim, this.pos.z));
 
-    // --- suspension: settle on the terrain, squat on acceleration, dive on braking
+    // --- vertical motion: the springs push the hull up onto the ground, but only gravity pulls it down.
+    // Over a crest a fast tank keeps its upward speed and leaves the ground; it flies until it lands.
     const ground = Math.max((hf + hb) / 2, (ml + mr) / 2 - 0.1, w.heightAt(this.pos.x, this.pos.z) + belly);
-    this.pos.y += (ground - this.pos.y) * Math.min(1, dt * 12);
+    const gT = w.heightAt(this.pos.x, this.pos.z);
+    const rise = dt > 0 && this.lastGT !== undefined ? (gT - this.lastGT) / dt : 0;
+    this.lastGT = gT;
+    this.riseF += (Math.max(-40, Math.min(40, rise)) - this.riseF) * Math.min(1, dt * 12);   // terrain climb rate under the hull (rocks excluded)
     const a = dt > 0 ? (this.speed - this.prevSpeed) / dt : 0;
     this.prevSpeed = this.speed;
     const pT = Math.atan2(hf - hb, d.L * 0.9) + Math.max(-0.05, Math.min(0.05, a * 0.006));
     const rT = Math.atan2(hl - hr, d.W * 0.9) + Math.max(-0.03, Math.min(0.03, this.yawRate * this.speed * 0.004));
-    this.pitchV += ((pT - this.pitch) * 70 - this.pitchV * 10) * dt;
-    this.rollV += ((rT - this.roll) * 80 - this.rollV * 11) * dt;
-    this.pitch += this.pitchV * dt;
-    this.roll += this.rollV * dt;
+    if (this.flip) this.updateFlip(dt, ground, pT, rT);
+    else {
+      if (this.pos.y <= ground + 0.03) {                          // on the ground: ride the terrain
+        if (this.air) this.land(this.riseF - this.vy, pT, rT);
+        this.pos.y += (ground - this.pos.y) * Math.min(1, dt * 12);
+        this.vy = this.riseF;
+      } else {                                                    // gap under the tracks: falling (or flying)
+        this.vy -= G * dt;
+        this.pos.y += this.vy * dt;
+        if (this.pos.y - ground > 0.35 && !this.air) {
+          // takeoff: the suspension can't hand the hull all of its spin; most of the nose-dip over a crest is lost
+          this.air = true; this.airT = 0;
+          this.pitchV = Math.max(-0.45, Math.min(0.45, this.pitchV * 0.5));
+          this.rollV = Math.max(-0.9, Math.min(0.9, this.rollV));
+        }
+        if (this.pos.y <= ground) {
+          const impact = this.riseF - this.vy;
+          this.pos.y = ground;
+          if (this.air) this.land(impact, pT, rT);
+          this.vy = this.riseF;
+        }
+      }
+      if (this.air) this.airT += dt;
+      if (!this.air) {                                            // suspension: hull follows the ground's slope
+        this.pitchV += ((pT - this.pitch) * 70 - this.pitchV * 10) * dt;
+        this.rollV += ((rT - this.roll) * 80 - this.rollV * 11) * dt;
+      } else {
+        // in the air the hull keeps its spin; a light, capped assist nudges it level: it saves a slightly
+        // crooked jump, not a tank that is already rolling over
+        const assist = (x) => -Math.sign(x) * Math.min(0.6, Math.abs(x) * 1.2);
+        this.pitchV += (assist(this.pitch) - this.pitchV * 0.3) * dt;
+        this.rollV += (assist(this.roll) - this.rollV * 0.3) * dt;
+      }
+      this.pitch += this.pitchV * dt;
+      this.roll += this.rollV * dt;
+    }
     this.root.position.copy(this.pos);
     this.root.rotation.set(this.roll, this.heading, this.pitch, 'YZX');
     this.root.updateMatrixWorld(true);
@@ -752,6 +792,45 @@ export class Vehicle {
     const rec = this.weapon.type === 'autocannon' ? 0.1 : 0.6;
     const k = this.recoil < 0.03 ? this.recoil / 0.03 : Math.max(0, 1 - (this.recoil - 0.03) / rec) ** 2;
     this.barrel.position.x = -0.5 * k * (this.spec.blast || 1);
+  }
+
+  /**
+   * Touchdown after a jump. Landing close to level with the ground: a hard jolt. Landing too tilted (more than
+   * ~60° of roll or ~70° of pitch against the ground): the tank goes over onto its side or roof.
+   */
+  land(impact, pT, rT) {
+    this.air = false;
+    const dr = this.roll - rT, dp = this.pitch - pT;
+    if (Math.abs(dr) > 1.05 || Math.abs(dp) > 1.22) { this.startFlip(dr, dp); return; }
+    this.pitchV -= Math.min(2.5, impact * 0.12) * Math.sign(this.pitch || 1);
+    this.speed *= Math.max(0.6, 1 - impact * 0.03);
+    this.game.onLand?.(this, impact);
+  }
+  /** Over on the side (or roof): no driving or firing; the crew rights it after 5 s. */
+  startFlip(dr, dp) {
+    const d = this.spec.dims, rollFlip = Math.abs(dr) / 1.05 >= Math.abs(dp) / 1.22;
+    const roof = rollFlip ? Math.abs(this.roll) > 2.2 : true;
+    const f = { t: 0, roll: 0, pitch: 0, lift: 0 };
+    if (rollFlip) { f.roll = Math.sign(this.roll || 1) * (roof ? Math.PI : Math.PI / 2); f.lift = roof ? d.H + d.th : d.W / 2; }
+    else { f.pitch = Math.sign(this.pitch || 1) * Math.PI; f.lift = d.H + d.th; }
+    this.flip = f; this.air = false; this.vy = 0;
+    this.game.onFlip?.(this);
+  }
+  updateFlip(dt, ground, pT, rT) {
+    const f = this.flip;
+    f.t += dt;
+    if (f.t < 5 || !this.alive) {                                // tip over and lie there (wrecks stay where they fell)
+      const k = Math.min(1, dt * 3.5);
+      this.roll += (f.roll - this.roll) * k; this.pitch += (f.pitch - this.pitch) * k;
+      this.pos.y += (ground + f.lift - this.pos.y) * k;
+    } else {                                                      // the crew rights it: back onto its tracks over 1.2 s
+      const k = Math.min(1, (f.t - 5) / 1.2), e = k * k * (3 - 2 * k);
+      if (!f.from) f.from = { roll: this.roll, pitch: this.pitch, y: this.pos.y - ground };
+      this.roll = f.from.roll + (rT - f.from.roll) * e;
+      this.pitch = f.from.pitch + (pT - f.from.pitch) * e;
+      this.pos.y = ground + f.from.y * (1 - e) + Math.sin(e * Math.PI) * 1.2;
+      if (k >= 1) { this.flip = null; this.pitchV = this.rollV = 0; this.vy = 0; this.roll = rT; this.pitch = pT; this.game.onFlip?.(this, true); }
+    }
   }
 
   collide() {
@@ -943,7 +1022,7 @@ export class Vehicle {
 
   /** Returns a shell launch (origin + velocity) with dispersion applied, or null while reloading. */
   fire() {
-    if (!this.alive || this.reloadLeft > 0) return null;
+    if (!this.alive || this.reloadLeft > 0 || this.flip) return null;
     const W = this.weapon, mag = this.magazine;
     if (mag && this.magLeft <= 0) { if (!this.magReloading) this.startMagReload(); return null; }
     const A = this.spec.arty;
