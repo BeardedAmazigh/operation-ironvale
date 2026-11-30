@@ -184,11 +184,13 @@ export function trackTexture() {
  * w1: layers 4-5) pick the top sheet; low-frequency noise makes the borders curve like hand-cut paper, and a thin
  * darker line marks every cut edge.
  */
-export function paperTerrainMaterial(palette) {
+export function paperTerrainMaterial(palette, opts = null) {
+  const strata = opts?.strata?.map((h) => { const c = new THREE.Color(h); return new THREE.Vector3(c.r, c.g, c.b); });
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
   const pal = palette.map((h) => { const c = new THREE.Color(h); return new THREE.Vector3(c.r, c.g, c.b); });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.pal = { value: pal };
+    if (strata) sh.uniforms.strata = { value: strata };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec4 w0; attribute vec2 w1; varying vec4 vW0; varying vec2 vW1; varying vec3 vWP;`)
@@ -196,7 +198,7 @@ export function paperTerrainMaterial(palette) {
         vW0 = w0; vW1 = w1; vWP = (modelMatrix * vec4(position, 1.0)).xyz;`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform vec3 pal[6]; varying vec4 vW0; varying vec2 vW1; varying vec3 vWP;` + SHADER_HEAD.replace('varying vec2 vFU; varying vec2 vFS; varying vec3 vOP;', ''))
+        uniform vec3 pal[6]; ${strata ? 'uniform vec3 strata[6];' : ''} varying vec4 vW0; varying vec2 vW1; varying vec3 vWP;` + SHADER_HEAD.replace('varying vec2 vFU; varying vec2 vFS; varying vec3 vOP;', ''))
       .replace('#include <map_fragment>', `
         float lw[6]; lw[0] = vW0.x; lw[1] = vW0.y; lw[2] = vW0.z; lw[3] = vW0.w; lw[4] = vW1.x; lw[5] = vW1.y;
         int top = 0; float m1 = -9.0, m2 = -9.0;
@@ -204,7 +206,13 @@ export function paperTerrainMaterial(palette) {
           float w = lw[i] + (pNoise(vec3(vWP.xz * 0.085, float(i) * 7.13)) - 0.5) * 0.24;   // curvy cut edges
           if (w > m1) { m2 = m1; m1 = w; top = i; } else if (w > m2) m2 = w;
         }
-        vec3 base = pal[top];
+        vec3 base = pal[top];${strata ? `
+        if (top == 3) {   // layered sandstone: horizontal bands by height, wobbling a little along the cliff
+          float yy = vWP.y + (pNoise(vec3(vWP.xz * 0.05, 4.0)) - 0.5) * 2.4 + 40.0;
+          int b = int(mod(floor(yy / 2.6), 6.0));
+          for (int i = 0; i < 6; i++) if (i == b) base = strata[i];
+          float f = fract(yy / 2.6); base *= 1.0 - 0.18 * smoothstep(0.86, 1.0, f);   // dark seam under each band
+        }` : ''}
         float gap = m1 - m2, fw = max(fwidth(gap), 1e-4);
         base *= 1.0 - 0.3 * (1.0 - smoothstep(0.0, fw * 2.0 + 0.012, gap));                  // cut-edge line
         float grain = pNoise(vec3(vWP.xz * 0.7, 1.0)) * 0.5 + pNoise(vec3(vWP.xz * 3.3, 5.0)) * 0.3 + pNoise(vec3(vWP.xz * 15.0, 9.0)) * 0.2;
@@ -212,6 +220,6 @@ export function paperTerrainMaterial(palette) {
         base *= 1.0 + (grain - 0.5) * 0.08 + (blot - 0.5) * 0.08;
         diffuseColor.rgb *= base;`);
   };
-  m.customProgramCacheKey = () => 'paper-terrain';
+  m.customProgramCacheKey = () => (strata ? 'paper-terrain-strata' : 'paper-terrain');
   return m;
 }

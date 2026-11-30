@@ -360,6 +360,7 @@ const HOUSE_COLORS = {
   valley: { walls: ['#f3eee4', '#ecd9b0', '#d9dfe0', '#eccbb6'], shutters: ['#3f5f3a', '#2f4f6f', '#7a3a2a', '#4a4038'] },
   desert: { walls: ['#fff0dc', '#f4dcb8', '#f1d3b0'], shutters: ['#2f6f8f', '#6a4a2a', '#8a3a2a'], awnings: ['#b5442e', '#2e6e8e', '#c8a24a'] },
   snow: { walls: ['#f0ece4', '#e4e0d8', '#eadfcd'], shutters: ['#7a3a2a', '#3f5f3a', '#2f4f6f'] },
+  canyon: { walls: ['#9c7a5a', '#8a6a4c', '#a88a64'], shutters: ['#5a3f2c', '#6e4a30', '#4a3a2c'] },
 };
 /** Extra house materials per map: wall colour variants, painted shutters, trim, glass, doors, awnings. */
 function houseMaterials(world) {
@@ -385,9 +386,9 @@ function houseMaterials(world) {
 
 export function addHouse(world, x, z, yaw, ruined, style = 'euro') {
   const M = propMaterials(world.theme), HM = houseMaterials(world), rng = world.rng, B = new Batch();
-  const adobe = style === 'adobe', alpine = style === 'alpine';
-  const floors = adobe ? (rng() < 0.35 ? 2 : 1) : alpine ? (rng() < 0.7 ? 2 : 1) : rng() < 0.3 ? 2 : 1;
-  const FH = 2.9, W = 7 + rng() * 3, D = 6 + rng() * 2.2, H = FH * floors + 0.2, t = 0.36;
+  const adobe = style === 'adobe', alpine = style === 'alpine', shack = style === 'shack';   // shack: weathered plank miners' hut
+  const floors = shack ? 1 : adobe ? (rng() < 0.35 ? 2 : 1) : alpine ? (rng() < 0.7 ? 2 : 1) : rng() < 0.3 ? 2 : 1;
+  const FH = shack ? 2.6 : 2.9, W = shack ? 5.5 + rng() * 2.5 : 7 + rng() * 3, D = shack ? 4.6 + rng() * 1.6 : 6 + rng() * 2.2, H = FH * floors + 0.2, t = 0.36;
   const cos = Math.cos(yaw), sin = Math.sin(yaw);
   const local = (lx, lz) => [x + lx * cos + lz * sin, z - lx * sin + lz * cos];
   const ys = [[-W / 2, -D / 2], [W / 2, -D / 2], [W / 2, D / 2], [-W / 2, D / 2], [0, 0]].map(([a, b]) => world.heightAt(...local(a, b)));

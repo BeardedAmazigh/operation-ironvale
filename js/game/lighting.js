@@ -112,6 +112,7 @@ export const NIGHT = {
   valley: { top: '#0f1834', horizon: '#33476e', fog: '#2c3c5e', fogNear: 260, fogFar: 1300, moon: '#d6defa', moonI: 2.3, hemiSky: '#8fa3d6', hemiGround: '#5d6a52', hemiI: 1.25, env: 0.55, exposure: 1.05, cloud: '#6f7a98' },
   desert: { top: '#141a38', horizon: '#4a4a6e', fog: '#3e4064', fogNear: 280, fogFar: 1400, moon: '#e6e0f2', moonI: 2.4, hemiSky: '#a2a6d4', hemiGround: '#7a6a52', hemiI: 1.25, env: 0.55, exposure: 1.05, cloud: '#7a7894' },
   snow: { top: '#101a36', horizon: '#3b5078', fog: '#34466a', fogNear: 220, fogFar: 1150, moon: '#d2def8', moonI: 2.0, hemiSky: '#9ab0dc', hemiGround: '#8a96a8', hemiI: 1.2, env: 0.5, exposure: 1.0, cloud: '#7a87a6' },
+  canyon: { top: '#16163a', horizon: '#5a3f62', fog: '#4a3552', fogNear: 280, fogFar: 1400, moon: '#f2e0d6', moonI: 2.4, hemiSky: '#a99ad0', hemiGround: '#7a4a3c', hemiI: 1.25, env: 0.55, exposure: 1.05, cloud: '#86728e' },
   city: { top: '#0f1630', horizon: '#3a4266', fog: '#30395a', fogNear: 240, fogFar: 1200, moon: '#d8dcf2', moonI: 2.2, hemiSky: '#8f9ccc', hemiGround: '#5e5a52', hemiI: 1.2, env: 0.55, exposure: 1.05, cloud: '#727a96' },
 };
 

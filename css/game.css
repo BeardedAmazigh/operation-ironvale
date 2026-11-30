@@ -392,7 +392,7 @@ html.g-playing, html.g-playing body { overflow: hidden; }
 @media (max-width: 720px) and (pointer: fine) { .g-minimap { width: 130px; height: 130px; } .g-tankview canvas { width: 110px; height: 110px; } .g-tankview { width: 110px; } }
 
 /* map picker */
-.g-maps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; width: min(760px, 100%); }
+.g-maps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; width: min(900px, 100%); }
 .g-maps.busy { opacity: 0.55; pointer-events: none; }
 .g-mcard { position: relative; display: grid; gap: 3px; align-content: end; min-height: 64px; padding: 9px 11px; text-align: left; cursor: pointer; color: #fff;
   border: 1px solid rgba(255, 255, 255, 0.18); clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
@@ -408,7 +408,8 @@ html.g-playing, html.g-playing body { overflow: hidden; }
 .g-mcard.m-desert { background-image: linear-gradient(180deg, #5f8fc4 0%, #e6d0a6 42%, #dcb882 43%, #b4905e 100%); }
 .g-mcard.m-snow { background-image: linear-gradient(180deg, #8495a8 0%, #dce3ea 42%, #f4f8fb 43%, #cfd8df 100%); }
 .g-mcard.m-city { background-image: linear-gradient(180deg, #66788c 0%, #b4b1a8 40%, #8a6e5a 41%, #d8b884 52%, #9e5a3c 60%, #6d6860 61%, #5a5650 100%); }
-.g-mcard.m-snow small, .g-mcard.m-desert small { opacity: 1; }
+.g-mcard.m-canyon { background-image: linear-gradient(180deg, #5f8fc4 0%, #e8c8a0 34%, #b8583a 35%, #d27a4c 46%, #9a4630 47%, #c9693f 60%, #e6b886 61%, #d49a62 100%); }
+.g-mcard.m-snow small, .g-mcard.m-desert small, .g-mcard.m-canyon small { opacity: 1; }
 @media (max-width: 560px) { .g-mcard { min-height: 52px; padding: 7px 8px; } .g-mcard b { font-size: 12.5px; } .g-mcard small { display: none; } }
 
 /* stronger scrim so the welcome text stays readable on bright maps */
@@ -453,6 +454,7 @@ html.g-playing, html.g-playing body { overflow: hidden; }
   .g-pcard .g-pbar, .g-pcard .g-lockmap { display: none; }
 }
 
+@media (max-width: 900px) { .g-maps { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .g-maps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 

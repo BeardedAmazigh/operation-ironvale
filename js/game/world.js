@@ -5,6 +5,7 @@ import { THEMES } from './themes.js';
 import { cityLayout, buildCity, cityWaypoint } from './city.js';
 import { makeNightSky } from './lighting.js';
 import { Breakables } from './breakables.js';
+import { canyonLayout, buildCanyon, canyonWaypoint, canyonDrivable, STRATA } from './canyon.js';
 
 export const MAP = 900;          // metres, square
 const N = 300;                   // terrain grid cells per side (3 m)
@@ -66,10 +67,12 @@ export class World {
       this.city = cityLayout(rng, { cap: CAP, spawns: [SPAWN_PLAYER, SPAWN_ENEMY] });
       this.roadDist = (x, z) => this.city.streetDist(x, z);
     }
+    if (T.canyon) this.canyon = canyonLayout(this, { spawns: [SPAWN_PLAYER, SPAWN_ENEMY], cap: CAP });
 
     // Height field
     const S = N + 1;
     const h = new Float32Array(S * S);
+    const mesa = this.canyon ? new Float32Array(S * S) : null;   // canyon: 0 on the floor, 1 on the plateaus
     this.riverZ = (x) => 70 * Math.sin(x * 0.008 + 0.6) + 22 * Math.sin(x * 0.021 + 2.1) + 60;
     let riverMin = Infinity;
     for (let iz = 0; iz < S; iz++) for (let ix = 0; ix < S; ix++) {
@@ -87,6 +90,7 @@ export class World {
         y = y * (1 - k) + base * k;
       }
       if (this.city) y += this.city.moundAt(x, z);              // rubble hills of collapsed buildings
+      if (this.canyon) { y = this.canyon.height(x, z, y); mesa[iz * S + ix] = this.canyon.lastMask; }
       const edge = Math.max(Math.abs(x), Math.abs(z));
       y += smooth(MAP / 2 - 55, MAP / 2 - 4, edge) * 34;
       h[iz * S + ix] = y;
@@ -110,6 +114,10 @@ export class World {
       else if (fbm(x * 0.03 + 9, z * 0.03 - 4, 2) > 0.22) t = 4;
       if (t !== 2 && this.roadDist(x, z) < 3.4) t = 5;
       if (this.city?.inCity(x, z)) t = this.city.ground(x, z);
+      if (this.canyon && t !== 3) {   // pale sand floor, red dust on the plateaus, gravel in the dry riverbed
+        const m = mesa[iz * S + ix];
+        t = m > 0.5 ? 4 : this.roadDist(x, z) < 5 && m < 0.05 ? 1 : 0;
+      }
       type[iz * S + ix] = t;
     }
     this.type = type;
@@ -125,7 +133,9 @@ export class World {
   }
 
   /** AI routing helper: next point to drive to (city streets), or the target itself. */
-  waypoint(from, to) { return this.city ? cityWaypoint(this.city, from, to) : to; }
+  waypoint(from, to) { return this.city ? cityWaypoint(this.city, from, to) : this.canyon ? canyonWaypoint(this, from, to) : to; }
+  /** Canyon: no cliff on the straight line from a to b (always true on the other maps). */
+  drivable(ax, az, bx, bz) { return !this.canyon || canyonDrivable(this, ax, az, bx, bz); }
 
   roadDist(x, z) {
     let best = Infinity;
@@ -230,7 +240,7 @@ export class World {
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.computeVertexNormals();
     // paper sheets per ground type, with hand-cut curvy borders
-    this.terrain = new THREE.Mesh(geo, paperTerrainMaterial(this.theme.paper.ground));
+    this.terrain = new THREE.Mesh(geo, paperTerrainMaterial(this.theme.paper.ground, this.canyon ? { strata: STRATA } : null));
     this.terrain.receiveShadow = true;
     this.scene.add(this.terrain);
   }
@@ -244,6 +254,7 @@ export class World {
     m.position.y = this.water;
     m.receiveShadow = true;
     this.waterMesh = m;
+    if (this.canyon) m.visible = false;   // a dry canyon
     this.scene.add(m);
   }
 
@@ -264,6 +275,7 @@ export class World {
       if (Math.hypot(x - CAP.x, z - CAP.y) < CAP_R + 8) return false;
       if (this.roadDist(x, z) < 6 || nearHouse(x, z, 4)) return false;
       if (this.city?.inCity(x, z) && !this.city.green(x, z)) return false;
+      if (this.canyon?.onRamp(x, z, 4)) return false;
       const t = this.groundAt(x, z);
       return t !== 2 && t !== 1;
     };
@@ -271,7 +283,8 @@ export class World {
     // Village: ruined houses lining the road, plus a few isolated ruins (the city builds its own blocks instead)
     this.breakables = new Breakables(this);   // fences, poles and lamps that tanks flatten
     if (this.city) buildCity(this, rng);
-    const along = this.city ? [] : [[0.12, 1], [0.15, -1], [0.18, 1], [0.21, -1], [0.38, 1], [0.41, -1], [0.44, 1], [0.6, -1], [0.63, 1], [0.66, -1], [0.82, 1], [0.85, -1], [0.88, 1]];
+    if (this.canyon) buildCanyon(this, rng);
+    const along = this.city || this.canyon ? [] : [[0.12, 1], [0.15, -1], [0.18, 1], [0.21, -1], [0.38, 1], [0.41, -1], [0.44, 1], [0.6, -1], [0.63, 1], [0.66, -1], [0.82, 1], [0.85, -1], [0.88, 1]];
     for (const [f, side] of along) {
       const i = Math.floor(f * (this.road.length - 2)) + 1;
       const [ax, az] = this.road[i - 1], [bx, bz] = this.road[i];
@@ -300,7 +313,7 @@ export class World {
       const urban = this.city?.inCity(x, z);
       if (!okSpot(x, z, 30) || (!urban && this.fbm(x * 0.012 + 3, z * 0.012 + 7, 2) < (this.theme.key === 'desert' ? 0.12 : 0.02))) continue;
       // conifers/palms and broadleaf/cacti grow in separate patches; within a patch the species is mixed
-      const grp = byGroup[this.fbm(x * 0.02 - 11, z * 0.02 + 5, 2) > 0 ? 0 : 1].length ? (this.fbm(x * 0.02 - 11, z * 0.02 + 5, 2) > 0 ? 0 : 1) : 0;
+      const pick = this.fbm(x * 0.02 - 11, z * 0.02 + 5, 2) > 0 ? 0 : 1, grp = byGroup[pick].length ? pick : 1 - pick;
       const sp = byGroup[grp][Math.floor(rng() * byGroup[grp].length)];
       addTree(x, z, sp);
     }

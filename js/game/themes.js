@@ -69,4 +69,22 @@ export const THEMES = {
     dust: [0.5, 0.48, 0.44], trackMark: [0.2, 0.19, 0.17], clouds: { count: 40, opacity: 0.35, color: 0xf2f2f2 }, snowfall: false,
   },
 };
-export const THEME_KEYS = ['valley', 'desert', 'snow', 'city'];
+THEMES.canyon = {
+  atmo: { turbidity: 9, rayleigh: 1.2, mie: 0.012, mieG: 0.85, gain: 0.95, envGain: 0.6, exposure: 0.95 },
+  // paper per ground type: 0 sand floor, 1 riverbed gravel, 2 water (none), 3 sandstone cliff (banded, see STRATA), 4 red plateau dust, 5 track
+  paper: { ground: ['#d9a676', '#c08e68', '#79acaa', '#c4643c', '#d58a5a', '#c99a6c'], water: '#79acaa', roadLine: false, wall: ['#9c7a5a', '#8a6a4c', '#a88a64', '#7e6450'], roof: '#6f5a4a', rock: '#c4643c' },
+  key: 'canyon', name: 'Crimson Canyon', blurb: 'Red sandstone mesas, a winding canyon and old mines', canyon: true,
+  terrain: { amp: 4, bumps: 1.5, dunes: 0, river: 0, waterAbove: -30 },
+  ground: { grass: ['#d49a62', '#e0ae78'], dry: ['#c47a4c', '#d58a5a'], mud: '#b98a62', bed: '#8a6a48', rock: ['#a5502f', '#c4643c'], road: '#c99a6c' },
+  sky: { top: '#5f8fc4', mid: '#e8c8a0', bot: '#d0906a' }, fog: 0xe2b896, fogNear: 260, fogFar: 1300,
+  sun: { color: 0xffdcb0, intensity: 2.7, dir: [-0.6, 0.62, -0.5] }, hemi: { sky: 0xdce6f2, ground: 0x9a5a3a, intensity: 0.7 },
+  water: 'water', trees: ['cactus', 'cactus', 'bare', 'cactus'], treeCount: 240, house: 'shack',
+  rock: { tone: [1.3, 0.78, 0.6], top: '#d98a56', topAmount: 0.35, base: 0.5 },
+  grass: { hue: 0.08, sat: 0.4, light: 0.5, count: 4000 }, bush: [0.42, 0.4, 0.22], leaf: [0.4, 0.5, 0.24], pine: [0.36, 0.5, 0.26],
+  paint: { ally: ['#b89a6a', '#8a6a44', '#d8c08f'], enemy: ['#6e6a5e', '#4c4a42', '#8c8470'] },
+  walls: { plaster: 0x9c7a5a, roofSnow: false }, sand: 0xc08a5c,
+  tex: { layers: ['sand_01', 'dry_ground_rocks', 'dry_ground_01', 'sandstone_cracks', 'mud_cracked_dry_03', 'gravelly_sand'], scale: [5, 4, 4, 7, 4, 3],
+    tint: [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1]], rock: 'cliff_side', plaster: 'clay_plaster', plasterTint: 0xfff0dc, brightness: 1.0, rockBright: 1.5 },
+  dust: [0.8, 0.56, 0.4], trackMark: [0.5, 0.32, 0.22], clouds: { count: 12, opacity: 0.2, color: 0xfff2e2 }, snowfall: false,
+};
+export const THEME_KEYS = ['valley', 'desert', 'snow', 'city', 'canyon'];

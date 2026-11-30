@@ -212,6 +212,7 @@ class AI {
   /** Is the straight drive from (ax, az) to (bx, bz) clear of solid obstacles? */
   pathClear(ax, az, bx, bz) {
     const v = this.v, w = this.g.world, len = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(len / 2.5));
+    if (!w.drivable(ax, az, bx, bz)) return false;                     // canyon: a cliff on the way
     for (let i = 1; i <= n; i++) {
       const x = ax + ((bx - ax) * i) / n, z = az + ((bz - az) * i) / n;
       if (Math.abs(x) > MAP / 2 - 15 || Math.abs(z) > MAP / 2 - 15 || w.groundAt(x, z) === 2) return false;
@@ -336,8 +337,8 @@ class AI {
       if (!target || this.detourT <= 0 || Math.hypot(this.detour.x - v.pos.x, this.detour.z - v.pos.z) < 5) { this.detour = null; this.lastDetourSide = this.detourSide; }
       else { this.detourT -= dt; target = this.detour; faceDir = null; throttle = 1; }
     }
-    // city: follow the streets instead of driving into buildings (re-planned twice a second)
-    if (target && g.world.city && !this.detour) {
+    // city: follow the streets instead of driving into buildings; canyon: ramps and canyons instead of cliffs (re-planned twice a second)
+    if (target && (g.world.city || g.world.canyon) && !this.detour) {
       this.wpT = (this.wpT || 0) - dt;
       if (this.wpT <= 0 || !this.wp || this.wpGoal?.distanceToSquared(target) > 25) { this.wp = g.world.waypoint(v.pos, target); this.wpGoal = target.clone(); this.wpT = 0.5; }
       target = this.wp;
@@ -532,7 +533,7 @@ class Game {
   // ---------------------------------------------------------------- maps
   makeWorld(key) {
     const T = THEMES[key], sc = this.scene;
-    const w = new World(sc, { seed: { valley: 11, desert: 23, snow: 37, city: 53 }[key], quality: this.quality, theme: key });
+    const w = new World(sc, { seed: { valley: 11, desert: 23, snow: 37, city: 53, canyon: 67 }[key], quality: this.quality, theme: key });
     // night: moonlight, soft sky fill and blue fog (see NIGHT in lighting.js)
     const NI = NIGHT[key] || NIGHT.valley;
     sc.fog.color.set(NI.fog); sc.fog.near = NI.fogNear; sc.fog.far = NI.fogFar;
