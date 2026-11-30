@@ -104,8 +104,11 @@ CLASSES.spg = {
   ammo: { AP: { dmg: 600, pen: 75, speed: 165 } },
 };
 export const ARTY_KEY = 'spg';
-/** All four artillery game-scale gravity (m/s²): about 4x real, so high arcs fly 2-6 s on a 900 m map. */
-export const ARTY_G = 39;
+/**
+ * Artillery game-scale gravity (m/s²), the same for all four guns: ~16x real. At a fixed elevation the flight
+ * time goes as 1/sqrt(g), so this keeps every arc's shape and range while shells land in ~0.7-3.4 s.
+ */
+export const ARTY_G = 156;
 /**
  * Per-nation artillery. angle: the gun's firing elevation; the fire control picks the propellant charge
  * (muzzle velocity, up to vmax) that lands the shell on the aim point at that angle, so the arc shape is
@@ -113,13 +116,13 @@ export const ARTY_G = 39;
  * splash: blast radius (m); direct hits use the normal HE penetration rules.
  */
 const ARTY = {
-  germany: { name: 'Donner', blurb: 'Balanced: average in everything, the easiest to play.', cal: 150, dmg: 600, splash: 9, reload: 18, angle: 40, vmax: 165, aimTime: 4, disp: 1.4, shells: 30, hp: 620,
+  germany: { name: 'Donner', blurb: 'Balanced: average in everything, the easiest to play.', cal: 150, dmg: 600, splash: 9, reload: 18, angle: 40, vmax: 330, aimTime: 4, disp: 1.4, shells: 30, hp: 620,
     traverse: 15, maxF: 15, elev: [-3, 65], shape: { turret: 'casemate', open: true, tx: -1.35, th: 1.15, tl: 2.7, tw: 2.7, gunLen: 4.4 } },
-  ussr: { name: 'Zarnitsa', blurb: 'Rapid fire on a flat, fast trajectory: needs clear firing lanes, cannot lob over tall cover.', cal: 122, dmg: 420, splash: 6.5, reload: 10.5, angle: 15, vmax: 235, aimTime: 3.2, disp: 1.2, shells: 40, hp: 600,
+  ussr: { name: 'Zarnitsa', blurb: 'Rapid fire on a flat, fast trajectory: needs clear firing lanes, cannot lob over tall cover.', cal: 122, dmg: 420, splash: 6.5, reload: 10.5, angle: 15, vmax: 470, aimTime: 3.2, disp: 1.2, shells: 40, hp: 600,
     traverse: 10, maxF: 16.7, elev: [-4, 40], shape: { turret: 'casemate', tx: 0.85, th: 0.85, tl: 2.6, tw: 2.5, gunLen: 6.2, L: 0.93 } },
-  france: { name: 'Orage', blurb: 'Three-shell autoloader in a fully rotating turret: a burst, then a long magazine reload.', cal: 105, dmg: 420, splash: 9, reload: 26, intra: 3.5, mag: 3, angle: 40, vmax: 155, aimTime: 3.4, disp: 1.3, shells: 24, hp: 580,
+  france: { name: 'Orage', blurb: 'Three-shell autoloader in a fully rotating turret: a burst, then a long magazine reload.', cal: 105, dmg: 420, splash: 9, reload: 26, intra: 3.5, mag: 3, angle: 40, vmax: 310, aimTime: 3.4, disp: 1.3, shells: 24, hp: 580,
     maxF: 16.7, elev: [-5, 65], shape: { turret: 'spgfr', tx: -0.75, th: 0.95, tl: 3.3, tw: 2.5, gunLen: 4.3 } },
-  usa: { name: 'Avalanche', blurb: 'The biggest gun: the highest damage and blast of all, a high arc, but a 30 s reload and slow tracks.', cal: 203, dmg: 1000, splash: 13, reload: 30, angle: 55, vmax: 165, aimTime: 5, disp: 1.6, shells: 16, hp: 680,
+  usa: { name: 'Avalanche', blurb: 'The biggest gun: the highest damage and blast of all, a high arc, but a 30 s reload and slow tracks.', cal: 203, dmg: 1000, splash: 13, reload: 30, angle: 55, vmax: 330, aimTime: 5, disp: 1.6, shells: 16, hp: 680,
     traverse: 20, maxF: 11.7, elev: [-3, 70], shape: { turret: 'casemate', open: true, tx: -1.75, th: 0.8, tl: 2.4, tw: 3.0, gunLen: 5.2, L: 1.12, W: 1.06 } },
 };
 function artillery(nk) {

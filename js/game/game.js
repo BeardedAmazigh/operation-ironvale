@@ -1584,6 +1584,8 @@ class Game {
     p.input.steer = st;
     p.input.carReverse = c.carReverse;
     p.input.aim = this.aimPoint;
+    // artillery: aiming outside the gun's traverse swings the hull toward the aim point
+    if (p.spec.arty && p.spec.traverse && p.arcNeed && st === 0) p.input.steer = p.arcNeed > 0 ? -1 : 1;
     if (this.trigger && p.weapon.type === 'autocannon' && p.reloadLeft === 0) this.playerFire();
   }
 
@@ -1931,6 +1933,20 @@ class Game {
     }
     const p = this.player, [px, py] = toM(p.pos.x, p.pos.z);
     if (p.alive) { g.strokeStyle = 'rgba(255,255,255,0.35)'; g.setLineDash([3, 3]); g.beginPath(); g.arc(px, py, (p.spec.view / MAP) * S, 0, 6.283); g.stroke(); g.setLineDash([]); }
+    // artillery view: the patch of ground the tactical camera shows (its four screen corners on the ground)
+    if (this.artyView && p.alive && this.artyTarget) {
+      const cam = this.camera, y0 = this.artyTarget.y, corners = [];
+      for (const [nx, ny] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        const d = new THREE.Vector3(nx, ny, 0.5).unproject(cam).sub(cam.position).normalize();
+        const t = d.y < -0.02 ? (y0 - cam.position.y) / d.y : 900;
+        corners.push(toM(cam.position.x + d.x * Math.min(t, 900), cam.position.z + d.z * Math.min(t, 900)));
+      }
+      g.fillStyle = 'rgba(255,174,26,0.14)'; g.strokeStyle = '#ffae1a'; g.lineWidth = 1.5;
+      g.beginPath(); corners.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x, y)); g.closePath(); g.fill(); g.stroke();
+      const [ax, ay] = toM(this.artyTarget.x, this.artyTarget.z);
+      g.beginPath(); g.moveTo(ax - 4, ay); g.lineTo(ax + 4, ay); g.moveTo(ax, ay - 4); g.lineTo(ax, ay + 4); g.stroke();
+      g.lineWidth = 1;
+    }
     // view cone
     g.fillStyle = 'rgba(255,240,200,0.18)';
     g.beginPath(); g.moveTo(px, py);
