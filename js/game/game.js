@@ -266,7 +266,9 @@ class AI {
       const auto = v.weapon.type === 'autocannon';
       const aimOk = T && (auto ? (v.aimError ?? 1) < 0.045 && v.dispersion < v.spec.disp * 3.2 && dist < 300 && (T.spec.armor.side < v.spec.ammo.SP.pen * 1.1 || dist < 110)
         : (v.aimError ?? 1) < 0.025 && v.dispersion < v.spec.disp * 2.4);
-      if (T && this.los && v.reloadLeft === 0 && aimOk && g.time > this.firstShot && g.clearShot(v, T)) { this.chooseAmmo(T); g.fire(v); }
+      // Swedish tank destroyer: out of siege mode its gun can't elevate and is inaccurate, so only point-blank shots
+      const siegeOk = v.spec.hydro?.mode !== 'siege' || v.hydro.state === 'on' || (T && v.pos.distanceTo(T.pos) < 60);
+      if (T && this.los && v.reloadLeft === 0 && aimOk && siegeOk && g.time > this.firstShot && g.clearShot(v, T)) { this.chooseAmmo(T); g.fire(v); }
       // no enemy in sight and a part-used magazine: refill it before the next fight
       if (v.magazine && !this.los && v.magLeft <= v.weapon.mag * 0.5) v.topUp();
     }
@@ -372,6 +374,8 @@ class AI {
     // Swedish tank destroyer: siege mode while holding a firing spot, travel mode before moving off
     if (v.spec.hydro?.mode === 'siege') {
       const h = v.hydro;
+      // an enemy in sight beyond point-blank range: stop, deploy and fight from here (unless defending the flag)
+      if (T && this.los && !defend && this.unstick <= 0 && v.pos.distanceTo(T.pos) > 60) throttle = 0;
       if (Math.abs(throttle) > 0.25 || this.unstick > 0) { this.stillT = 0; if (h.want && h.k >= 1) v.toggleSiege(); }
       else { this.stillT = (this.stillT || 0) + dt; if (!h.want && h.k <= 0 && this.stillT > 1.2 && T && this.los) v.toggleSiege(); }
     }
@@ -1384,8 +1388,10 @@ class Game {
     // sub-calibre rounds lose some penetration over distance
     if (SH.falloff && !s.fell) { s.fell = true; s.pen *= 1 - SH.falloff * Math.min(1, s.start.distanceTo(p) / 500); }
     if (!SH.explosive) {
+      // overmatch (AP only): a shell at least 3x the plate's thickness in calibre goes through at any angle
+      const overmatch = s.ammo.kind === 'ap' && (s.ammo.cal || 100) >= t * 3;
       if (proxy.userData.spaced) {
-        s.pen -= eff * (SH.spacedMul || 1);
+        s.pen -= overmatch ? t : eff * (SH.spacedMul || 1);
         s.ignore.add(proxy);
         this.fx.sparks(p, 10, n);
         if (s.pen <= 0) { this.audio.armorHit(false, dist); report('ABSORBED BY TRACKS', 'nopen'); return false; }
@@ -1394,7 +1400,7 @@ class Game {
       }
       // steep hits skid off unless the shell hugely overmatches the plate
       // overmatch: a shell more than 3x the plate's thickness in calibre bites instead of skidding off
-      if (angle > SH.ricochet && s.ricochets < 1 && (s.ammo.cal || 100) < t * 3) {
+      if (!overmatch && angle > SH.ricochet && s.ricochets < 1 && (s.ammo.cal || 100) < t * 3) {
         s.vel.reflect(n).multiplyScalar(0.55);
         s.pen *= 0.7;
         s.ricochets++;
@@ -1406,12 +1412,12 @@ class Game {
         return true;
       }
       const roll = s.pen * (0.85 + Math.random() * 0.3);
-      if (roll >= eff) {
+      if (overmatch || roll >= eff) {
         const dmg = s.ammo.dmg * (0.85 + Math.random() * 0.3);
         this.fx.sparks(p, 26, n);
         this.fx.glow.emit({ x: p.x, y: p.y, z: p.z, life: 0.25, s0: 3, s1: 1, c0: [1, 0.6, 0.2], a0: 1, a1: 0 });
         this.audio.armorHit(true, dist);
-        report(`${label === 'AP' ? '' : label + ' '}PENETRATION −${Math.round(dmg)} · ${ZONE_NAMES[zone]}`, 'pen', dmg);
+        report(`${label === 'AP' ? '' : label + ' '}${overmatch && roll < eff ? 'OVERMATCH' : 'PENETRATION'} −${Math.round(dmg)} · ${ZONE_NAMES[zone]}`, 'pen', dmg);
         this.applyDamage(v, dmg, s.owner, p);
       } else {
         this.fx.sparks(p, 18, n);
@@ -1929,13 +1935,15 @@ class Game {
           const n = h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize();
           const cos = Math.abs(seg.dot(n)), eff = h.object.userData.armor / Math.max(cos, 0.08);
           const ang = (Math.acos(Math.min(1, cos)) * 180) / Math.PI;
-          if (h.object.userData.spaced) { penLeft -= eff * (SH.spacedMul || 1); continue; }
+          const om = am.kind === 'ap' && (am.cal || 100) >= h.object.userData.armor * 3;
+          if (h.object.userData.spaced) { penLeft -= om ? h.object.userData.armor : eff * (SH.spacedMul || 1); continue; }
           info = { eff, ang, zone: h.object.userData.zone, armor: h.object.userData.armor };
           break;
         }
         let state = 'neutral';
         if (info) {
-          if (!SH.explosive && info.ang > SH.ricochet && (am.cal || 100) < info.armor * 3) state = 'bad';
+          if (am.kind === 'ap' && (am.cal || 100) >= info.armor * 3) state = 'good';             // overmatch
+          else if (!SH.explosive && info.ang > SH.ricochet && (am.cal || 100) < info.armor * 3) state = 'bad';
           else state = penLeft >= info.eff * 1.12 ? 'good' : penLeft >= info.eff * 0.88 ? 'maybe' : 'bad';
           if (SH.explosive) state = 'he';
         }
