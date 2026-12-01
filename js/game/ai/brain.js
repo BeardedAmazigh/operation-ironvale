@@ -410,10 +410,10 @@ export class AI {
         if (!c || now - c.t > 12) { b.done = true; this.tTac = 0; return { throttle: 0 }; }
         const f = new THREE.Vector3(Math.cos(c.heading), 0, -Math.sin(c.heading)), r = new THREE.Vector3(Math.sin(c.heading), 0, Math.cos(c.heading));
         const R = this.kind === 'scout' ? 90 : 105;
-        // in position: we see it and it shows us its side or rear -> stop and shoot
-        if (T === E && this.los) {
-          const to = v.pos.clone().sub(E.pos).setY(0).normalize();
-          if (Math.abs(f.dot(to)) < 0.6 || f.dot(to) < -0.4) return { throttle: 0, faceDir: to.negate() };
+        // in position: the flanked enemy (or any enemy in sight) shows us its side or rear -> stop and shoot
+        if (T && this.los && T.pos.distanceTo(v.pos) < 260) {
+          const to = v.pos.clone().sub(T.pos).setY(0).normalize(), tf = T.forward().dot(to);
+          if (Math.abs(tf) < 0.6 || tf < -0.4) return { throttle: 0, faceDir: to.negate() };
         }
         const p = this.snap(c.pos.clone().addScaledVector(r, job.side * R * 0.9).addScaledVector(f, -R * 0.35));
         return { target: p, throttle: 1, noStop: true, danger: this.cfg.flank.safeRoute ? this.dangerFn(E) : null };

@@ -157,7 +157,7 @@ export class TeamAI {
         if (flankers.length >= cfg.flank.max) continue;
         // mediums flank; scouts only go for artillery, TDs and tanks with no friend nearby (isolated)
         const isolated = !this.known(5).some((o) => o !== c && o.pos.distanceTo(c.pos) < 90);
-        const pool = members.filter((a) => !this.jobs.has(a) && a.v !== busyWith && (a.v.cls === 'medium' || (a.v.cls === 'light' && (c.cls === 'td' || c.cls === 'spg' || (isolated && c.cls !== 'heavy')))) && a.v.hp > a.v.spec.hp * 0.4 && a.v.pos.distanceTo(c.pos) < 320 && a.beh?.kind !== 'retreat');
+        const pool = members.filter((a) => !this.jobs.has(a) && a.v !== busyWith && (a.v.cls === 'medium' || (a.v.cls === 'light' && (c.cls === 'td' || c.cls === 'spg' || (isolated && c.cls !== 'heavy')))) && a.v.hp > a.v.spec.hp * 0.4 && a.v.pos.distanceTo(c.pos) < 260 && a.beh?.kind !== 'retreat' && !(a.los && a.target?.alive && a.target !== c.v) && g.time - (a.lastFlankT || -99) > 25);
         if (!pool.length || g.aiRng() > cfg.flank.weight) continue;
         pool.sort((a, b) => a.v.pos.distanceTo(c.pos) - b.v.pos.distanceTo(c.pos));
         const a = pool[0];
@@ -166,7 +166,8 @@ export class TeamAI {
         const toAlly = busyWith.pos.clone().sub(c.pos);
         let side = toAlly.dot(r) > 0 ? -1 : 1;
         if (flankers.length && flankers[0].side === side) side = -side;
-        this.jobs.set(a, { kind: 'flank', enemy: c.v, side, ally: busyWith, f, until: now + 30, why: `${c.v.name.split(' · ')[0]} busy with ${busyWith.name.split(' · ')[0]}` });
+        a.lastFlankT = now;
+        this.jobs.set(a, { kind: 'flank', enemy: c.v, side, ally: busyWith, f, until: now + 20, why: `${c.v.name.split(' · ')[0]} busy with ${busyWith.name.split(' · ')[0]}` });
       }
     }
     // protection: a weak ally taking fire gets the nearest heavy or medium to help
