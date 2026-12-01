@@ -10,11 +10,13 @@ const far = (r) => [['gfar1', r], ['gfar2', r * 0.97], ['gfar3', r * 1.02]];
 const hfar = (r) => [['hfar1', r], ['hfar2', r], ['hfar3', r]];
 
 export const SAMPLE_KEYS = {
-  // gun reports by calibre band (small: 37 mm anti-tank gun; medium: tank gun; large: heavy cannon) and far versions
+  // gun reports by calibre band (small: 37 mm anti-tank gun; medium: tank gun; large: tank-gun crack + heavy cannon boom) and far versions
   gun40: [['g37a', 1.08], ['g37b', 1.08]], gun65: [['g37c', 0.97], ['g37a', 0.94]],
   gun80: [['gtk1', 1.06], ['gtk2', 1.06]], gun95: [['gtk3', 1], ['gtk1', 0.97]],
-  gun110: [['gmix', 1], ['gtk3', 0.9]], gun125: [['gmix', 0.9], ['gboom', 1.1]],
-  gun145: [['gboom', 1], ['gmix', 0.82]], gun170: [['gboom', 0.88]],
+  // big guns: a real tank-gun crack at natural speed layered over the heavy cannon's low boom (gbig*), so they
+  // keep a sharp attack; slowing a recording down to make it bigger also makes it dull and distant-sounding
+  gun110: [['gmix', 1], ['gtk3', 0.94]], gun125: [['gbig1', 1], ['gbig2', 1]],
+  gun145: [['gbig2', 0.97], ['gbig3', 1]], gun170: [['gbig3', 0.95], ['gbig1', 0.93]],
   gun40_far: far(1.15), gun65_far: far(1.15), gun80_far: far(1.02), gun95_far: far(1.02),
   gun110_far: far(0.94), gun125_far: far(0.94), gun145_far: far(0.86), gun170_far: far(0.86),
   how115: [['hfield', 1], ['hexc', 1]], how160: [['hgun1', 0.95], ['hgun2', 0.95]], how200: [['hgun3', 0.86], ['hexc', 0.82]],

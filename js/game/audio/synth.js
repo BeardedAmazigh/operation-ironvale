@@ -57,7 +57,7 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 
 // ---------------------------------------------------------------- weapons
 /**
- * A gun report from its calibre (mm). Four layers: the muzzle crack (short, high, bigger guns duller), the
+ * A gun report from its calibre (mm). Four layers: the muzzle crack (short and sharp at every calibre), the
  * blast body (filtered noise falling in pitch), the low thump (sub sine) and the breech/recoil mechanics;
  * the room tail comes from the map's reverb at play time. far: the same shot heard from far away (no crack,
  * dull, longer rolling boom).
@@ -69,15 +69,15 @@ export async function gun(cal, { far = false, howitzer = false } = {}) {
   const D = R.drive(2.2 + k * 1.6);                                    // the blast is driven into saturation
   if (!far) {
     // 1. muzzle crack: a very short broadband snap (not distorted, keeps it sharp)
-    R.noise({ dur: 0.006 + k * 0.012, gain: 0.7, type: 'highpass', f0: 2600 - k * 1400, attack: 0.0004 });
+    R.noise({ dur: 0.007 + k * 0.01, gain: 0.75 + k * 0.35, type: 'highpass', f0: 2600 - k * 500, attack: 0.0004 });
     // 2. blast: wide noise that closes quickly, saturated; plus its reflection off the ground a few ms later
-    R.noise({ dur: 0.16 + k * 0.32, gain: 1.0, type: 'lowpass', f0: 7500 - k * 4200, f1: 380 - k * 230, q: 0.6, attack: 0.0008, to: D });
-    R.noise({ t: 0.014 + k * 0.006, dur: 0.14 + k * 0.28, gain: 0.45, type: 'lowpass', f0: 2600 - k * 1400, f1: 260, attack: 0.002, to: D });
+    R.noise({ dur: 0.16 + k * 0.32, gain: 1.0, type: 'lowpass', f0: 7800 - k * 1300, f1: 420 - k * 200, q: 0.6, attack: 0.0008, to: D });
+    R.noise({ t: 0.014 + k * 0.006, dur: 0.14 + k * 0.28, gain: 0.45, type: 'lowpass', f0: 3000 - k * 600, f1: 260, attack: 0.002, to: D });
     // 3. pressure kick: the chest punch. The pitch drop is over in ~50 ms (a kick, not a sweep), then a low sustain
     R.tone({ dur: 0.22 + k * 0.5, gain: 0.95, f0: 125 - k * 60, f1: 46 - k * 16, sweep: 0.045, attack: 0.0015, to: D });
     R.tone({ dur: 0.12 + k * 0.2, gain: 0.4, type: 'triangle', f0: 230 - k * 110, f1: 90 - k * 40, sweep: 0.03, attack: 0.001, to: D });
     // 4. depth: a low rolling rumble that outlasts the blast (bigger guns roll longer)
-    R.noise({ t: 0.02, dur: dur - 0.1, gain: 0.5 + k * 0.25, type: 'lowpass', f0: 240 - k * 110, f1: 45, q: 0.9, attack: 0.03 });
+    R.noise({ t: 0.02, dur: dur - 0.1, gain: 0.5 + k * 0.1, type: 'lowpass', f0: 240 - k * 90, f1: 45, q: 0.9, attack: 0.03 });
     // 5. recoil: a dull mechanical thud and a short, damped breech clack (no bell ring)
     R.noise({ t: 0.06 + k * 0.05, dur: 0.12, gain: 0.22, type: 'bandpass', f0: 320 - k * 120, q: 1.2 });
     R.metal({ t: 0.08 + k * 0.06, dur: 0.07, gain: 0.035, f: 700 - k * 300 });

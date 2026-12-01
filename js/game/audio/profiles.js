@@ -13,7 +13,7 @@ export function gunProfile(spec) {
   if (spec.arty) return { key: `how${nearest(HOWITZER_BUCKETS, cal)}`, cal, type: 'howitzer', loud: 1.25 + Math.min(0.5, cal / 400), reverb: 0.55 };
   if (W.type === 'autocannon') return { key: 'ac', cal, type: 'autocannon', loud: 0.85, reverb: 0.2 };
   const b = nearest(GUN_BUCKETS, cal);
-  return { key: `gun${b}`, cal, type: W.type || 'cannon', loud: 0.95 + Math.min(0.6, cal / 260), reverb: 0.25 + Math.min(0.3, cal / 600), light: W.type === 'autoloader' && cal < 80 };
+  return { key: `gun${b}`, cal, type: W.type || 'cannon', loud: 0.95 + Math.min(0.45, cal / 340), reverb: 0.24 + Math.min(0.1, cal / 1500), light: W.type === 'autoloader' && cal < 80 };
 }
 
 /**

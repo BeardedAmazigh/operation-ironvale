@@ -62,5 +62,5 @@ All recordings are from [Freesound](https://freesound.org) under **Creative Comm
 | [587443](https://freesound.org/people/SamsterBirdies/sounds/587443/) | Scrap metal dropping / crashing | SamsterBirdies |
 | [702245](https://freesound.org/people/InMotionAudio/sounds/702245/) | GUNArtl_69thFieldArtilleryGun01_InMotionAudio_FREESampleSunday.wav | InMotionAudio |
 | [730351](https://freesound.org/people/GO_s0unds123/sounds/730351/) | Bullet Fly By | GO_s0unds123 |
-| [853281](https://freesound.org/people/el_boss/sounds/853281/) | Deep Boom Heavy Cannon Fire - Game SFX (2 of 2) | el_boss |
+| [853281](https://freesound.org/people/el_boss/sounds/853281/) | Deep Boom Heavy Cannon Fire - Game SFX (2 of 2) (low boom layer of gbig1-3) | el_boss |
 | [854186](https://freesound.org/people/qubodup/sounds/854186/) | Autocannon Three Shot Burst | qubodup |
