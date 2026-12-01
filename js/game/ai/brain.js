@@ -127,6 +127,8 @@ export class AI {
       if (!reasons.length) reasons.push('best score');
     }
     this.targetWhy = reasons.join(', ');
+    const prev = this.target;   // only count real dithering: leaving a target that is still alive and spotted
+    if (!(prev?.alive && prev.spottedBy[this.v.team] > now)) return;
     this.switches.push(now);
     this.switches = this.switches.filter((t) => now - t < 10);
     if (this.switches.length > 4) { this.log('target-flap', `${this.switches.length} target switches in 10 s`); this.switches.length = 0; }
