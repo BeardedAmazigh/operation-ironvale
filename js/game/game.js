@@ -1198,11 +1198,11 @@ class Game {
     if (!this.servoT && A.buffers.servoT) { this.servoT = A.loop('servoT', { cat: 'engines' }); this.servoE = A.loop('servoE', { cat: 'engines' }); }
     if (this.servoT) {
       const tr = p.alive ? Math.min(1, Math.abs(p.turretRate) / Math.max(0.2, p.spec.turretSpeed)) : 0;
-      this.servoT.set(tr * 0.035, 0.6 + tr * 0.3);
+      this.servoT.set(tr * 0.035, 0.6 + tr * 0.3);   // servoE may be missing (voice limit): guarded below
       this.gpPrev ??= p.gunPitch;
       const er = p.alive ? Math.min(1, Math.abs(p.gunPitch - this.gpPrev) / Math.max(1e-3, dt) / Math.max(0.2, p.spec.elevSpeed) + Math.abs(p.hydro?.rate || 0) * 3) : 0;
       this.gpPrev = p.gunPitch;
-      this.servoE.set(er * 0.018, 0.7 + er * 0.2);
+      this.servoE?.set(er * 0.018, 0.7 + er * 0.2);
     }
     // flag capture: an air-raid siren from the flag while the enemy is capturing it
     const cap = this.cap, enemyCapping = cap.team === 1 && !cap.contested && cap.progress[1] > 0 && cap.progress[1] < 100;
