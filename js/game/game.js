@@ -18,6 +18,7 @@ import { Controls, ACTIONS, LAYOUT_NAMES } from './controls.js';
 import { AI } from './ai/brain.js';
 import { TeamAI } from './ai/team.js';
 import { NavGrid } from './ai/nav.js';
+import { coverAnchors } from './ai/cover.js';
 import { AIDebug } from './ai/debug.js';
 import { DIFFICULTY, DIFFICULTY_KEYS, DEFAULT_DIFFICULTY, difficulty } from './ai/difficulty.js';
 
@@ -189,6 +190,9 @@ class Game {
     this.hemi.color.set(NI.hemiSky); this.hemi.groundColor.set(NI.hemiGround); this.hemi.intensity = NI.hemiI;
     this.renderer.toneMappingExposure = NI.exposure;
     this.nav = new NavGrid(w);                 // AI routes on the open maps (city/canyon use their own graphs)
+    coverAnchors(w);                           // AI cover candidates, built once per map (not mid-battle)
+    // the first raycast against the scenery computes every mesh's bounding volumes: do it now, not mid-battle
+    for (const m of w.blockers) { m.geometry?.boundingSphere || m.geometry?.computeBoundingSphere(); if (m.isInstancedMesh && !m.boundingSphere) m.computeBoundingSphere?.(); }
     return w;
   }
   loadMap(key) {

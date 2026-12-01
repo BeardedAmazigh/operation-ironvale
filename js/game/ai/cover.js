@@ -20,14 +20,20 @@ export function coverAnchors(world) {
     if (c.kind === 'rock' && (c.h === undefined || c.h > 2.1) && c.r > 1.3) list.push({ x: c.x, z: c.z, r: c.r, hard: true, kind: 'rock' });
     else if (c.kind === 'post' && c.r >= 2) list.push({ x: c.x, z: c.z, r: c.r, hard: true, kind: 'rock' });
   }
-  // house ruins and city walls: clusters of small wall colliders -> one anchor per cluster
-  const walls = world.colliders.filter((c) => c.kind === 'wall'), used = new Uint8Array(walls.length);
-  for (let i = 0; i < walls.length; i++) {
-    if (used[i]) continue;
-    const group = [walls[i]]; used[i] = 1;
-    for (let j = i + 1; j < walls.length; j++) if (!used[j] && Math.hypot(walls[j].x - walls[i].x, walls[j].z - walls[i].z) < 9) { used[j] = 1; group.push(walls[j]); }
+  // house ruins and city walls: small wall colliders grouped on a 9 m grid -> one anchor per occupied cell
+  // (linear time: the city has thousands of wall pieces)
+  const cells = new Map();
+  for (const c of world.colliders) {
+    if (c.kind !== 'wall') continue;
+    const k = `${Math.floor(c.x / 9)},${Math.floor(c.z / 9)}`;
+    let e = cells.get(k);
+    if (!e) cells.set(k, (e = []));
+    e.push(c);
+  }
+  for (const group of cells.values()) {
     const x = group.reduce((s, c) => s + c.x, 0) / group.length, z = group.reduce((s, c) => s + c.z, 0) / group.length;
-    const r = Math.max(1.5, ...group.map((c) => Math.hypot(c.x - x, c.z - z) + c.r));
+    let r = 1.5;
+    for (const c of group) r = Math.max(r, Math.hypot(c.x - x, c.z - z) + c.r);
     if (group.length >= 3 || r > 2.5) list.push({ x, z, r, hard: true, kind: 'wall' });
   }
   // designed firing positions (city ruins, canyon floor and rims): the point itself is where to stand
