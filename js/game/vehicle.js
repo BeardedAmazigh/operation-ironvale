@@ -630,6 +630,9 @@ const GROUND = { 0: [1, 1], 4: [1, 1], 1: [0.62, 0.7], 2: [0.45, 0.55], 3: [0.85
 const ICE = [0.92, 0.42]; // frozen river: fast but slippery
 const tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion();
 
+/** Repair kit cooldown (s). */
+export const KIT_COOLDOWN = 30;
+
 export class Vehicle {
   constructor(game, specKey, { x, z, heading = 0, team, name }) {
     this.game = game;
@@ -1207,7 +1210,7 @@ export class Vehicle {
   useKit() {
     if (!this.alive || !this.immobile || this.game.time < this.kitReadyAt) return false;
     this.repairTracks();
-    this.kitReadyAt = this.game.time + 30;
+    this.kitReadyAt = this.game.time + KIT_COOLDOWN;
     return true;
   }
 

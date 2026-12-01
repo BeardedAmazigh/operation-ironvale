@@ -8,7 +8,9 @@ import { paperMaterial } from './paper.js';
 import { nightEnvironment, makeGradePass, aoSafe, NIGHT } from './lighting.js';
 import { THEMES, THEME_KEYS } from './themes.js';
 import { World, MAP, SPAWN_PLAYER, SPAWN_ENEMY, CAP, CAP_R } from './world.js';
-import { Vehicle, SPECS } from './vehicle.js';
+/** Seconds a team needs inside the flag circle, uncontested, to capture it. */
+const CAP_TIME = 90;
+import { Vehicle, SPECS, KIT_COOLDOWN } from './vehicle.js';
 import { NATIONS, NATION_KEYS, ARTY_NATIONS, CLASS_KEYS, CLASSES, SHELLS } from './nations.js';
 import { Effects } from './fx.js';
 import { GameAudio, CATEGORIES } from './audio.js';
@@ -625,7 +627,7 @@ class Game {
     else if (inside[0] || inside[1]) {
       const tm = inside[0] ? 0 : 1;
       if (cap.progress[1 - tm] > 0) cap.progress[1 - tm] = Math.max(0, cap.progress[1 - tm] - 6 * dt); // push the other team back first
-      else cap.progress[tm] = Math.min(100, cap.progress[tm] + Math.min(3, inside[tm]) * 2.6 * dt);
+      else cap.progress[tm] = Math.min(100, cap.progress[tm] + (100 / CAP_TIME) * dt);
       cap.team = tm;
     } else {
       cap.team = null;
@@ -695,6 +697,7 @@ class Game {
           <div class="g-hp"><span>HULL</span><div><i></i></div><b></b></div>
           <div class="g-speed"><b>0</b><span>km/h</span></div>
           <div class="g-ammo"><button data-ammo="AP" class="on"><kbd>1</kbd><span>AP</span><small>270 mm</small></button><button data-ammo="HE"><kbd>2</kbd><span>HE</span><small>splash</small></button><button data-ammo="SP" class="sp"><kbd>3</kbd><span>SP</span><small></small></button></div>
+          <button class="g-repair" type="button" title="Repair kit"><kbd>4</kbd><svg viewBox="0 0 24 24"><path d="M21 6.5a5 5 0 0 1-6.6 4.7l-8 8a2 2 0 0 1-2.8-2.8l8-8A5 5 0 0 1 18.3 2l-3.1 3.1.6 2.4 2.4.6L21.3 5c-.2.5-.3 1-.3 1.5z"/></svg><small>READY</small><i class="g-repcd"></i></button>
           <div class="g-susp" hidden><span></span><b></b><i><em></em></i></div>
           <div class="g-rl"><span>READY</span><div class="g-mag" hidden><div class="g-pips"></div><div class="g-acbar"><i></i></div><small></small></div></div>
         </div>
@@ -715,7 +718,7 @@ class Game {
     const $ = (s) => shell.querySelector(s);
     this.ui = {
       countA: $('.g-count.ally'), countE: $('.g-count.foe'), timer: $('.g-timer'), capA: $('.g-capbar .a'), capE: $('.g-capbar .e'), capTxt: $('.g-captxt'),
-      rosterA: $('.g-roster.ally'), rosterE: $('.g-roster.foe'), spec: $('.g-spec'), dlog: $('.g-dlog'), board: $('.g-board'), lamp: $('.g-lamp'), camo: $('.g-camo'), tankview: $('.g-tankview canvas'), kit: $('.g-kit'), mini: $('.g-minimap'), xhair: $('.g-xhair'), disp: $('.g-disp'), reload: $('.g-reload'),
+      rosterA: $('.g-roster.ally'), rosterE: $('.g-roster.foe'), spec: $('.g-spec'), dlog: $('.g-dlog'), board: $('.g-board'), lamp: $('.g-lamp'), camo: $('.g-camo'), tankview: $('.g-tankview canvas'), kit: $('.g-kit'), repair: $('.g-repair'), repairKey: $('.g-repair kbd'), repairTxt: $('.g-repair small'), repairCd: $('.g-repcd'), mini: $('.g-minimap'), xhair: $('.g-xhair'), disp: $('.g-disp'), reload: $('.g-reload'),
       xinfo: $('.g-xinfo'), lockon: $('.g-lockon'), lockd: $('.g-lockd span'), xtime: $('.g-xtime'), xmag: $('.g-xmag'), msgs: $('.g-msgs'), bars: $('.g-bars'), dmgdir: $('.g-dmgdir'), flash: $('.g-flash'), scope: $('.g-scope'), zoom: $('.g-zoom'),
       hp: $('.g-hp i'), hpTxt: $('.g-hp b'), speed: $('.g-speed b'), ammo: [...shell.querySelectorAll('.g-ammo button')], rl: $('.g-rl span'), mag: $('.g-mag'), pips: $('.g-pips'), acbar: $('.g-acbar i'), magTxt: $('.g-mag small'),
       tsides: [0, 1].map((t) => { const e = $(`.g-tside.${t ? 'foe' : 'ally'}`); return { fill: e.querySelector('.g-thp .f'), ghost: e.querySelector('.g-thp .g'), txt: e.querySelector('.g-thp b'), icons: e.querySelector('.g-ticons') }; }),
@@ -723,6 +726,7 @@ class Game {
       menu: $('.g-menu'), banner: $('.g-banner'), stick: $('.g-stick'), knob: $('.g-stick i'),
     };
     this.ui.ammo.forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); this.setAmmo(b.dataset.ammo); }));
+    this.ui.repair.addEventListener('click', (e) => { e.stopPropagation(); this.playerRepair(); });
     $('.g-pausebtn').addEventListener('click', (e) => { e.stopPropagation(); this.pause(); });
     this.barPool = [];
     this.refreshLabels();
@@ -1041,7 +1045,7 @@ class Game {
         <tr><td>${this.controls.primary('sniper')} · wheel</td><td>Sniper view · zoom</td></tr><tr><td>${this.controls.primary('sniper')} (artillery)</td><td>Artillery view: the mouse moves the aim point over the map, the wheel sets the height; the line is the real shell path (red: blocked or out of range)</td></tr><tr><td>${this.controls.primary('reload')}</td><td>Reload the magazine early (autoloaders, autocannon)</td></tr><tr><td>${this.controls.primary('repair')}</td><td>Repair kit (fixes a broken track, 30 s cooldown)</td></tr><tr><td>${this.controls.primary('siege')}</td><td>Siege mode on/off (Swedish tank destroyer: much better accuracy and gun angles, crawling speed; 2 s to switch, no moving or firing meanwhile)</td></tr><tr><td>Click (when destroyed)</td><td>Watch the next ally</td></tr><tr><td>${this.controls.primary('board')} (hold)</td><td>Scoreboard</td></tr><tr><td>${this.controls.primary('mute')}</td><td>Mute</td></tr><tr><td>Esc · ${this.controls.primary('pause')}</td><td>Pause</td></tr></table>
         <p>Tank destroyers have a fixed casemate: the gun only swings ±12°, so turn the hull to aim. They hit hardest, aim best and hide best, but reload slowly and have weak sides. A hit on a tank's front or rear wheel knocks its track off and immobilises it until repaired (automatically after 15 s, or instantly with the repair kit).</p>
         <p>Spotting: you see enemies inside your view range minus their camouflage, if nothing blocks the line of sight; allies share what they spot. Scouts see furthest and hide best, heavies the least. Standing in a bush (+28%) or beside a tree you knocked down (+18%) boosts camo; moving lowers it for heavier tanks; firing cuts it sharply for 4 s. The SPOTTED! lamp means the enemy can see you.</p>
-        <p>Win by destroying all 7 enemies or by holding the flag circle until the capture bar fills (more tanks inside = faster, up to 3; enemies inside freeze it; damaging a capturer knocks it back). AP penetrates armour; angled plates are effectively thicker and steep hits ricochet. Lower plates, sides and rear are weaker. HE barely penetrates but its blast damages tanks behind cover. The reticle turns green where your shell should penetrate.</p>`;
+        <p>Win by destroying all 7 enemies or by holding the flag circle until the capture bar fills (1.5 minutes; enemies inside freeze it; damaging a capturer knocks it back). AP penetrates armour; angled plates are effectively thicker and steep hits ricochet. Lower plates, sides and rear are weaker. HE barely penetrates but its blast damages tanks behind cover. The reticle turns green where your shell should penetrate.</p>`;
   }
   score() { return Math.round(this.stats.damage + this.stats.kills * 400 + (this.outcome?.result === 'win' ? 2000 : this.outcome?.result === 'draw' ? 500 : 0)); }
   setAmmo(a, silent) {
@@ -2293,6 +2297,12 @@ class Game {
     // repair kit status
     const left = Math.max(0, p.kitReadyAt - this.time), key = this.controls.primary('repair');
     this.ui.kit.className = `g-kit ${p.immobile ? 'need' : ''} ${left > 0 ? 'cool' : ''}`;
+    // bottom-bar repair slot: a cooldown sweep and the seconds left; red and blinking when tracked and ready
+    const R = this.ui.repair, KIT_CD = KIT_COOLDOWN;
+    R.className = `g-repair ${left > 0 ? 'cool' : 'ready'} ${p.immobile ? 'need' : ''}`;
+    this.ui.repairKey.textContent = key;
+    this.ui.repairTxt.textContent = left > 0 ? `${Math.ceil(left)} s` : p.immobile ? 'REPAIR!' : 'READY';
+    this.ui.repairCd.style.setProperty('--cd', `${(left / KIT_CD) * 360}deg`);
     this.ui.kit.textContent = p.immobile ? (left > 0 ? `TRACKED · kit in ${Math.ceil(left)} s · auto ${Math.ceil(Math.max(0, p.trackRepairAt - this.time))} s` : (this.touch ? 'TRACKED · tap REPAIR' : `TRACKED · press ${key}`)) : left > 0 ? `Repair kit ${Math.ceil(left)} s` : (this.touch ? 'Repair kit ready' : `Repair kit ready (${key})`);
   }
 

@@ -170,6 +170,8 @@ class MushroomClouds {
     const pc = mat.onBeforeCompile;
     mat.onBeforeCompile = (sh, r) => { pc(sh, r); sh.fragmentShader = sh.fragmentShader.replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive * vColor;'); };
     mat.customProgramCacheKey = () => 'mushroom-paper';
+    // see-through: the battlefield (and the cloud's own far side) shows through the paper puffs
+    mat.transparent = true; mat.opacity = 0.7; mat.depthWrite = false;
     this.mesh = new THREE.InstancedMesh(g, mat, MUSH_MAX * per);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MUSH_MAX * per * 3), 3);
@@ -184,7 +186,7 @@ class MushroomClouds {
   }
   spawn(p, radius) {
     let slot = this.clouds.length < MUSH_MAX ? this.clouds.length : this.clouds.reduce((o, c, i, a) => (c.t > a[o].t ? i : o), 0);
-    const cl = { p: p.clone(), S: radius * 0.85, t: 0, seed: Math.random() * 6, slot };
+    const cl = { p: p.clone(), S: radius * 0.85 * 0.8, t: 0, seed: Math.random() * 6, slot };
     if (slot === this.clouds.length) this.clouds.push(cl); else this.clouds[slot] = cl;
   }
   update(dt) {
