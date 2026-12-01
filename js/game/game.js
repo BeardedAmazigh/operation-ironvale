@@ -15,391 +15,24 @@ import { NATIONS, NATION_KEYS, ARTY_NATIONS, CLASS_KEYS, CLASSES, SHELLS } from 
 import { Effects } from './fx.js';
 import { GameAudio, CATEGORIES } from './audio.js';
 import { Controls, ACTIONS, LAYOUT_NAMES } from './controls.js';
+import { AI } from './ai/brain.js';
+import { TeamAI } from './ai/team.js';
+import { NavGrid } from './ai/nav.js';
+import { AIDebug } from './ai/debug.js';
+import { DIFFICULTY, DIFFICULTY_KEYS, DEFAULT_DIFFICULTY, difficulty } from './ai/difficulty.js';
 
 const ZONE_NAMES = { ufp: 'upper plate', lfp: 'lower plate', belly: 'belly', roof: 'hull roof', rear: 'rear', side: 'side', track: 'tracks', tfront: 'turret front', tside: 'turret side', trear: 'turret rear', troof: 'turret roof', mantlet: 'gun mantlet' };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const randn = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
+/** Small seeded generator for AI decisions (one per battle), so a battle's AI can be replayed in tests. */
+function seededRng(seed) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
 const store = {
   get(k, d) { try { const v = localStorage.getItem('ti:' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('ti:' + k, JSON.stringify(v)); } catch { /* ignore */ } },
 };
-
-// ---------------------------------------------------------------- AI (both teams)
-const capPoint = new THREE.Vector3(CAP.x, 0, CAP.y);
-class AI {
-  constructor(game, v) {
-    this.g = game; this.v = v;
-    this.strafe = Math.random() < 0.5 ? -1 : 1;
-    this.strafeT = 4 + Math.random() * 5;
-    this.jitter = new THREE.Vector3();
-    this.jitterT = 0;
-    this.scanT = Math.random() * 0.4;
-    this.target = null; this.los = false; this.lastSeen = null;
-    this.stuck = 0; this.unstick = 0;
-    // Soviet crews close in to brawl, German crews keep their distance and snipe
-    this.range = ({ light: 70, medium: 105, heavy: 85 }[v.cls] || 90) * ({ ussr: 0.8, germany: 1.2 }[v.spec.nation] || 1);
-    this.skill = { light: 1.25, medium: 1, heavy: 0.85 }[v.cls] || 1;
-    this.role = v.spec.arty ? 'arty' : v.cls === 'light' ? 'scout' : v.cls === 'td' ? 'sniper' : Math.random() < 0.4 ? 'cap' : 'fight';
-    // personal spot inside the circle so cappers don't stack
-    const a = Math.random() * Math.PI * 2, r = Math.random() * CAP_R * 0.55;
-    this.capSpot = new THREE.Vector3(CAP.x + Math.cos(a) * r, 0, CAP.y + Math.sin(a) * r);
-    this.firstShot = game.time + 3 + Math.random() * 3;
-    this.idleT = 0;                                       // time spent in position with nothing to shoot at
-    this.patience = (this.role === 'sniper' ? 40 : 30) + Math.random() * 20;
-    this.progressT = 0; this.progressD = Infinity;         // for "not getting closer" detection
-    if (this.role === 'scout') this.bush = this.pickBush(40, 220);
-    if (this.role === 'sniper') this.bush = this.pickBush(160, 330);
-  }
-  /** Special rounds against targets the standard AP round struggles with (HESH against thin armour). */
-  chooseAmmo(T) {
-    const v = this.v, sp = v.spec.ammo.SP;
-    v.ammo = 'AP';                         // magazine weapons: this only picks the round for the next magazine
-    if (!sp || v.spLeft <= 0) return;
-    if (v.weapon.type === 'autocannon') { if (T.spec.armor.side > v.spec.ammo.AP.pen * 0.75) v.ammo = 'SP'; return; }
-    const front = T.spec.armor.ufp * 1.5;
-    if (sp.kind === 'hesh' ? T.spec.armor.side < sp.pen * 0.9 && Math.random() < 0.6 : v.spec.ammo.AP.pen < front * 1.1 && Math.random() < 0.7) v.ammo = 'SP';
-  }
-  /** A bush on the forward edge of our half, to sit in and spot from. */
-  pickBush(near, far) {
-    const v = this.v, dirZ = v.team === 0 ? -1 : 1;
-    const cover = this.g.world.coverSpots?.length ? this.g.world.coverSpots : null;   // city: firing positions behind ruined walls
-    const pool = cover && Math.random() < 0.7 ? cover : this.g.world.bushes;
-    const cands = pool.filter((b) => (b.z - CAP.y) * -dirZ > near && (b.z - CAP.y) * -dirZ < far && Math.abs(b.x) < 320);
-    if (!cands.length) return null;
-    const b = cands[Math.floor(Math.random() * cands.length)];
-    return new THREE.Vector3(b.x, 0, b.z);
-  }
-  // ---------------------------------------------------------------- artillery
-  /**
-   * Artillery targeting: only enemies the team has spotted (what the player sees on the map), inside the
-   * gun's range, that a real shell can reach. Each candidate is checked with the same shell simulation as the
-   * player's aiming line; blocked lanes are skipped for a few seconds. Nations pick differently.
-   */
-  artyChoose() {
-    const v = this.v, g = this.g, A = v.spec.arty, now = g.time, nat = v.spec.nation;
-    const keep = this.artyShot?.T;
-    // France: finish the magazine on the same target while it's still a valid shot
-    if (nat === 'france' && keep?.alive && keep.spottedBy[v.team] > now && v.magLeft < v.weapon.mag && v.magLeft > 0) return;
-    const W = { light: 1, medium: 2, heavy: 3, td: 3, spg: 2.5 };
-    const cands = [];
-    for (const T of g.vehicles) {
-      if (!T.alive || T.team === v.team || !(T.spottedBy[v.team] > now)) continue;
-      if ((this.blocked?.get(T) || 0) > now) continue;
-      const d = Math.hypot(T.pos.x - v.pos.x, T.pos.z - v.pos.z);
-      if (d < A.minRange + 10 || d > A.maxRange * 0.97) continue;
-      const slow = Math.abs(T.speed) < 2, dmgd = 1 - T.hp / T.spec.hp;
-      let sc;
-      if (nat === 'usa') sc = W[T.cls] * 120 + dmgd * 150 + (slow ? 220 : 0) - d * 0.3;          // big shells on big, slow targets
-      else if (nat === 'ussr') sc = -d * 0.6 + (slow ? 90 : 0) + dmgd * 120;                      // anything in a clear lane, fast
-      else sc = -d + dmgd * 160 + (slow ? 60 : 0) + W[T.cls] * 20;                                 // balanced
-      cands.push([T, sc]);
-    }
-    cands.sort((a, b) => b[1] - a[1]);
-    for (const [T] of cands.slice(0, 4)) {
-      if (this.reachable(T, T.pos.clone().setY(T.pos.y + 0.6))) {
-        this.artyShot = { T, err: new THREE.Vector3((Math.random() - 0.5) * 5, 0, (Math.random() - 0.5) * 5), lead: 0.7 + Math.random() * 0.45 };
-        return;
-      }
-      (this.blocked ||= new Map()).set(T, now + 6);
-    }
-    this.artyShot = null;
-  }
-  /** Would a shell fired at `point` (ideal aim, no dispersion) land there? Same simulation as the player's line. */
-  reachable(T, point) {
-    const v = this.v, A = v.spec.arty, o = v.pos.clone().setY(v.pos.y + v.spec.dims.H + v.spec.dims.th * 0.5);
-    const sol = v.artySolve(o, point);
-    if (sol.status !== 'ok') return false;
-    const h = Math.atan2(-(point.z - o.z), point.x - o.x);
-    const dir = new THREE.Vector3(Math.cos(h) * Math.cos(A.angle), Math.sin(A.angle), -Math.sin(h) * Math.cos(A.angle));
-    const tr = this.g.traceArty(o, dir.multiplyScalar(sol.v), A.g, v, 1 / 15);
-    return this.goodImpact(tr, T, point);
-  }
-  goodImpact(tr, T, point) {
-    const v = this.v, A = v.spec.arty;
-    if (tr.kind === 'tank' && tr.vehicle?.team === v.team) return false;
-    const near = Math.hypot(tr.point.x - point.x, tr.point.z - point.z) < Math.max(5, A.splash * 0.9);
-    if (!(near || (tr.kind === 'tank' && tr.vehicle === T))) return false;
-    // don't shell our own tanks
-    return !this.g.vehicles.some((o) => o.alive && o.team === v.team && o !== v && o.pos.distanceTo(tr.point) < A.splash + 2);
-  }
-  artyAimFire(dt) {
-    const v = this.v, g = this.g, A = v.spec.arty;
-    this.artyT = (this.artyT ?? 0) - dt;
-    if (this.artyT <= 0) { this.artyT = 0.7; this.artyChoose(); }
-    const S = this.artyShot;
-    if (!S || !S.T.alive || !(S.T.spottedBy[v.team] > g.time)) {
-      const f = v.forward();
-      v.input.aim = new THREE.Vector3(v.pos.x + f.x * 200, v.pos.y, v.pos.z + f.z * 200);
-      return;
-    }
-    // lead a moving target by its speed x the flight time (with an error, like a player's judgement)
-    const T = S.T, fl = v.artySol?.t ?? 4, tv = T.forward().multiplyScalar(T.speed * fl * S.lead);
-    const point = T.pos.clone().add(tv).add(S.err).setY(T.pos.y + 0.6);
-    v.input.aim = point;
-    const nat = v.spec.nation, sol = v.artySol;
-    const settled = v.dispersion < v.spec.disp * (nat === 'usa' ? 1.5 : nat === 'france' ? 2.6 : 2.1);
-    if (nat === 'usa' && Math.abs(T.speed) > 3 && T.cls !== 'heavy') return;           // wait for a sure shot
-    if (v.reloadLeft > 0 || v.shellsLeft <= 0 || !sol || sol.status !== 'ok' || v.arcNeed || (v.aimError ?? 1) > 0.02 || !settled || g.time < this.firstShot) return;
-    // final check with the real gun direction, exactly what the shell will do
-    const { origin, dir } = v.muzzleRay();
-    const tr = g.traceArty(origin, dir.multiplyScalar(sol.v), A.g, v, 1 / 15);
-    if (!this.goodImpact(tr, T, point)) { (this.blocked ||= new Map()).set(T, g.time + 6); this.artyT = 0; return; }
-    if (g.fire(v)) this.shotsHere = (this.shotsHere || 0) + 1;
-  }
-  /** Firing positions well behind our lines near cover; relocate after a few shots or when threatened. */
-  artyMove(dt) {
-    const v = this.v, g = this.g, nat = v.spec.nation;
-    let threat = null, td = 240;
-    for (const o of g.vehicles) {
-      if (!o.alive || o.team === v.team || !(o.spottedBy[v.team] > g.time)) continue;
-      const d = o.pos.distanceTo(v.pos);
-      if (d < td) { td = d; threat = o; }
-    }
-    const hurt = v.hp < (this.lastHp ?? v.hp) - 1; this.lastHp = v.hp;
-    if (hurt) this.hurtT = 3;
-    this.hurtT = Math.max(0, (this.hurtT || 0) - dt);
-    if (threat || this.hurtT > 0) {
-      // run: away from the threat, toward our own back line
-      const from = threat ? threat.pos : v.pos.clone().add(v.forward().multiplyScalar(30));
-      const away = v.pos.clone().sub(from).setY(0).normalize(), lim = MAP / 2 - 30;
-      const goal = v.pos.clone().addScaledVector(away, 70);
-      goal.z += v.team === 0 ? 30 : -30;
-      goal.x = Math.max(-lim, Math.min(lim, goal.x)); goal.z = Math.max(-lim, Math.min(lim, goal.z));
-      this.spot = null; this.shotsHere = 0;
-      return { target: goal, throttle: 1, faceDir: null };
-    }
-    // spotted enemies in range but no lane to any of them for a while: this position is useless, move
-    const foesInRange = g.vehicles.some((o) => o.alive && o.team !== v.team && o.spottedBy[v.team] > g.time && o.pos.distanceTo(v.pos) < v.spec.arty.maxRange);
-    this.noLaneT = foesInRange && !this.artyShot ? (this.noLaneT || 0) + dt : 0;
-    if (this.noLaneT > 12) { this.noLaneT = 0; this.spot = null; }
-    const relocN = { usa: 3, ussr: 6, germany: 4, france: 3 }[nat] || 4;
-    const moveNow = this.shotsHere >= relocN && (v.weapon.type !== 'autoloader' || v.magReloading) && v.reloadLeft > 3;
-    if (!this.spot || moveNow) {
-      this.spot = this.pickBush(230, 400) || new THREE.Vector3(v.pos.x + (Math.random() - 0.5) * 120, 0, (v.team === 0 ? 1 : -1) * (360 + Math.random() * 50));
-      this.shotsHere = 0;
-    }
-    if (Math.hypot(this.spot.x - v.pos.x, this.spot.z - v.pos.z) > 5) return { target: this.spot, throttle: 1, faceDir: null };
-    // in position: hold still; casemate guns swing the hull onto the target
-    const aim = this.artyShot && v.input.aim;
-    const faceDir = aim && v.arcNeed ? aim.clone().sub(v.pos).setY(0).normalize() : null;
-    return { target: null, throttle: 0, faceDir };
-  }
-
-  pickTarget() {
-    const v = this.v;
-    const foes = this.g.vehicles.filter((o) => o.alive && o.team !== v.team && o.spottedBy[v.team] > this.g.time)
-      .map((o) => [o, o.pos.distanceTo(v.pos)]).filter(([, d]) => d < 480).sort((a, b) => a[1] - b[1]).slice(0, 3);
-    for (const [o] of foes) if (this.g.lineOfSight(v, o)) { this.target = o; this.los = true; this.lastSeen = o.pos.clone(); return; }
-    this.los = false;
-    if (this.target && !this.target.alive) this.target = null;
-  }
-  /** Is the battle going badly for us (fewer tanks, or late with the flag in danger)? */
-  losing() {
-    const g = this.g, v = this.v;
-    let mine = 0, theirs = 0;
-    for (const o of g.vehicles) if (o.alive) (o.team === v.team ? mine++ : theirs++);
-    return mine < theirs || (g.battleLeft < 180 && g.cap.progress[1 - v.team] > g.cap.progress[v.team]);
-  }
-  /** Nearest enemy our team has spotted in the last few seconds (no line of sight needed). */
-  huntTarget() {
-    const v = this.v, g = this.g;
-    let best = null, bd = Infinity;
-    for (const o of g.vehicles) {
-      if (!o.alive || o.team === v.team || !(o.spottedBy[v.team] > g.time - 8)) continue;
-      const d = o.pos.distanceTo(v.pos);
-      if (d < bd) { bd = d; best = o; }
-    }
-    return best ? best.pos.clone() : null;
-  }
-  /** Is the straight drive from (ax, az) to (bx, bz) clear of solid obstacles? */
-  pathClear(ax, az, bx, bz) {
-    const v = this.v, w = this.g.world, len = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(len / 2.5));
-    if (!w.drivable(ax, az, bx, bz)) return false;                     // canyon: a cliff on the way
-    for (let i = 1; i <= n; i++) {
-      const x = ax + ((bx - ax) * i) / n, z = az + ((bz - az) * i) / n;
-      if (Math.abs(x) > MAP / 2 - 15 || Math.abs(z) > MAP / 2 - 15 || w.groundAt(x, z) === 2) return false;
-      if (w.city?.inBuilding(x, z, v.radius * 0.8)) return false;
-      for (const c of w.near(x, z)) {
-        if ((c.kind === 'tree' && (c.ref.fallen || v.cls === 'heavy')) || (c.h !== undefined && c.h <= v.climb)) continue;
-        if ((x - c.x) ** 2 + (z - c.z) ** 2 < (c.r + v.radius * 0.9) ** 2) return false;
-      }
-    }
-    return true;
-  }
-  /** Stuck: pick a detour point to the side that is clear and still heads roughly toward the goal. */
-  planDetour(goal) {
-    const v = this.v, base = Math.atan2(-(goal.z - v.pos.z), goal.x - v.pos.x);
-    let best = null, bs = -Infinity;
-    for (const off of [0.6, -0.6, 1.1, -1.1, 1.6, -1.6, 2.2, -2.2, Math.PI]) {
-      for (const dist of [18, 30]) {
-        const a = base + off, x = v.pos.x + Math.cos(a) * dist, z = v.pos.z - Math.sin(a) * dist;
-        if (!this.pathClear(v.pos.x, v.pos.z, x, z)) continue;
-        const score = -Math.hypot(goal.x - x, goal.z - z) - Math.abs(off) * 4 + (Math.sign(off) === this.lastDetourSide ? 6 : 0);
-        if (score > bs) { bs = score; best = new THREE.Vector3(x, 0, z); this.detourSide = Math.sign(off); }
-      }
-    }
-    return best;
-  }
-  update(dt) {
-    const v = this.v, g = this.g;
-    if (!v.alive) return;
-    if (v.immobile) { this.kitT = (this.kitT || 0) + dt; if (this.kitT > 1.5) { v.useKit(); this.kitT = 0; } } else this.kitT = 0;
-    this.scanT -= dt;
-    if (this.scanT <= 0) { this.scanT = 0.4; this.pickTarget(); }
-    const T = this.target && this.target.alive ? this.target : null;
-    const to = T ? new THREE.Vector3().subVectors(T.pos, v.pos).setY(0) : null;
-    const dist = to ? to.length() : Infinity;
-
-    if (this.role === 'arty') this.artyAimFire(dt);
-    else {
-      // Aim: at the target with a wandering error, otherwise ahead / toward the flag
-      if (T && (this.los || dist < 140)) {
-        this.jitterT -= dt;
-        if (this.jitterT <= 0) {
-          const e = (0.4 + dist * 0.011) * this.skill;
-          this.jitter.set(randn() * e, randn() * e * 0.5, randn() * e);
-          this.jitterT = 1 + Math.random() * 1.2;
-        }
-        v.input.aim = T.center.add(this.jitter).add(new THREE.Vector3(0, -0.2, 0));
-      } else {
-        const f = v.forward();
-        v.input.aim = new THREE.Vector3(v.pos.x + f.x * 60, v.pos.y + 2, v.pos.z + f.z * 60);
-      }
-      // autocannon: keeps the trigger down while on target and close enough to hurt it; others wait for a settled aim
-      const auto = v.weapon.type === 'autocannon';
-      const aimOk = T && (auto ? (v.aimError ?? 1) < 0.045 && v.dispersion < v.spec.disp * 3.2 && dist < 300 && (T.spec.armor.side < v.spec.ammo.SP.pen * 1.1 || dist < 110)
-        : (v.aimError ?? 1) < 0.025 && v.dispersion < v.spec.disp * 2.4);
-      // Swedish tank destroyer: out of siege mode its gun can't elevate and is inaccurate, so only point-blank shots
-      const siegeOk = v.spec.hydro?.mode !== 'siege' || v.hydro.state === 'on' || (T && v.pos.distanceTo(T.pos) < 60);
-      if (T && this.los && v.reloadLeft === 0 && aimOk && siegeOk && g.time > this.firstShot && g.clearShot(v, T)) { this.chooseAmmo(T); g.fire(v); }
-      // no enemy in sight and a part-used magazine: refill it before the next fight
-      if (v.magazine && !this.los && v.magLeft <= v.weapon.mag * 0.5) v.topUp();
-    }
-
-    // Movement
-    this.strafeT -= dt;
-    if (this.strafeT <= 0) { this.strafe *= -1; this.strafeT = 5 + Math.random() * 5; }
-    const cap = g.cap, foeTeam = 1 - v.team;
-    const dCap = Math.hypot(v.pos.x - CAP.x, v.pos.z - CAP.y);
-    const flagThreat = cap.team === foeTeam && cap.progress[foeTeam] > 5;
-    // campers: wait in position, but go and find a fight when nothing shows up, the flag is in danger or we're losing
-    if ((this.role === 'scout' || this.role === 'sniper') && this.bush) {
-      this.idleT = T && this.los ? 0 : this.idleT + dt;
-      if (this.idleT > this.patience || (flagThreat && cap.progress[foeTeam] > 15) || (this.losing() && this.idleT > 10)) {
-        this.bush = null; this.role = 'hunt'; this.lastSeen = null;
-      }
-    }
-    const defend = flagThreat && (dCap < 220 || (cap.progress[foeTeam] > 15 && dCap < 480)) && this.role !== 'scout' && this.role !== 'arty';
-    let target = null, throttle = 1, faceDir = null;
-    if (this.role === 'arty') ({ target, throttle, faceDir } = this.artyMove(dt));
-    else if (defend) target = this.capSpot;
-    else if (T && this.los) {
-      const dirTo = to.clone().normalize(), perp = new THREE.Vector3(-dirTo.z, 0, dirTo.x);
-      // magazine empty and a long reload ahead: pull back (lights break contact) until the next burst is ready
-      const dry = v.magazine && v.magReloading && v.reloadLeft > 3 && dist < 320;
-      if (dry && v.cls === 'light') target = v.pos.clone().addScaledVector(dirTo, -45).addScaledVector(perp, this.strafe * 30);
-      else if (dry) { throttle = -0.7; faceDir = dirTo; }
-      else if (v.spec.traverse) { throttle = dist < 90 ? -0.6 : 0; faceDir = dirTo; }   // TD: swing the hull, keep distance
-      else if (this.role === 'cap' && dCap < CAP_R * 0.8) { throttle = 0; faceDir = dirTo; }
-      else if (v.cls === 'light') target = T.pos.clone().addScaledVector(perp, this.strafe * 55).addScaledVector(dirTo, -this.range * 0.6);
-      else if (dist > this.range + 25) target = T.pos;
-      else if (dist < this.range - 30) { throttle = -0.7; faceDir = dirTo; }
-      else if (v.cls === 'medium') { target = v.pos.clone().addScaledVector(perp, this.strafe * 30); throttle = 0.6; }
-      else { throttle = 0; faceDir = dirTo; }
-    } else if ((this.role === 'scout' || this.role === 'sniper') && this.bush && (!this.lastSeen || this.role === 'sniper')) {
-      if (Math.hypot(this.bush.x - v.pos.x, this.bush.z - v.pos.z) < 2.5) { throttle = 0; faceDir = new THREE.Vector3(0, 0, v.team === 0 ? -1 : 1); }
-      else target = this.bush;
-    } else if (this.role === 'cap' || !this.lastSeen) {
-      const hunt = this.role !== 'cap' ? this.huntTarget() : null;   // go where the team has spotted enemies
-      if (hunt) target = hunt;
-      else if (dCap < CAP_R * 0.7 && this.role === 'cap') { throttle = 0; faceDir = new THREE.Vector3(0, 0, v.team === 0 ? -1 : 1); }
-      else target = this.capSpot;
-    } else {
-      target = this.lastSeen;
-      if (this.lastSeen.distanceTo(v.pos) < 12) this.lastSeen = null;   // reached the last sighting: look elsewhere
-    }
-
-    // Gun can't reach the target: drive to a better firing position
-    if (T && this.los && v.elevNeed && !defend && this.role !== 'arty') {
-      this.elevT = (this.elevT || 0) + dt;
-      const toward = v.elevNeed < 0 ? 1 : -1;            // target below -> crest forward; above -> back off the slope
-      faceDir = null;
-      target = this.elevT > 4 ? v.pos.clone().add(new THREE.Vector3(-to.z, 0, to.x).normalize().multiplyScalar(this.strafe * 25)) : null;
-      if (!target) {
-        const want = Math.atan2(-to.z, to.x), diff = wrap(want - v.heading);
-        const facing = Math.abs(diff) < Math.PI / 2;      // drive along the line to the target, nose first if possible
-        throttle = 0.65 * toward * (facing ? 1 : -1);
-        faceDir = facing ? to.clone().normalize() : to.clone().normalize().negate();
-      }
-      if (this.elevT > 8) this.elevT = 0;
-    } else this.elevT = 0;
-
-    // detour around an obstacle we got stuck on
-    if (this.detour) {
-      if (!target || this.detourT <= 0 || Math.hypot(this.detour.x - v.pos.x, this.detour.z - v.pos.z) < 5) { this.detour = null; this.lastDetourSide = this.detourSide; }
-      else { this.detourT -= dt; target = this.detour; faceDir = null; throttle = 1; }
-    }
-    // city: follow the streets instead of driving into buildings; canyon: ramps and canyons instead of cliffs (re-planned twice a second)
-    if (target && (g.world.city || g.world.canyon) && !this.detour) {
-      this.wpT = (this.wpT || 0) - dt;
-      if (this.wpT <= 0 || !this.wp || this.wpGoal?.distanceToSquared(target) > 25) { this.wp = g.world.waypoint(v.pos, target); this.wpGoal = target.clone(); this.wpT = 0.5; }
-      target = this.wp;
-    }
-    let steer = 0;
-    if (faceDir) {
-      const want = Math.atan2(-faceDir.z, faceDir.x) + (v.cls === 'heavy' && !v.elevNeed ? 0.35 * this.strafe : 0);
-      if (v.spec.traverse && Math.abs(wrap(want - v.heading)) < 0.12) faceDir = null;
-      if (faceDir) { steer = Math.max(-1, Math.min(1, -wrap(want - v.heading) * 2.5)); if (Math.abs(steer) < 0.15) steer = 0; }
-    }
-    if (!faceDir && target) {
-      if (Math.hypot(target.x - v.pos.x, target.z - v.pos.z) < 6) { throttle = 0; }
-      else {
-        const want = Math.atan2(-(target.z - v.pos.z), target.x - v.pos.x);
-        const diff = wrap(want - v.heading);
-        steer = Math.max(-1, Math.min(1, -diff * 2.2));
-        if (Math.abs(diff) > 1.3) throttle = 0.15;
-      }
-    }
-    // obstacle and teammate avoidance
-    if (throttle > 0.2) {
-      const f = v.forward(), ax = v.pos.x + f.x * 9, az = v.pos.z + f.z * 9;
-      for (const c of g.world.near(ax, az)) {
-        if (c.kind === 'tree' && (c.ref.fallen || v.cls === 'heavy')) continue;
-        if (c.h !== undefined && c.h <= v.climb) continue;
-        if ((ax - c.x) ** 2 + (az - c.z) ** 2 < (c.r + v.radius + 1) ** 2) { steer = this.strafe; throttle = 0.45; break; }
-      }
-      for (const o of g.vehicles) {
-        if (o === v || !o.alive) continue;
-        if ((ax - o.pos.x) ** 2 + (az - o.pos.z) ** 2 < (o.radius + v.radius + 1) ** 2) { steer = this.strafe; throttle = 0.4; break; }
-      }
-    }
-    // stuck detection: not moving, or driving without getting closer to the goal for a while
-    // Swedish tank destroyer: siege mode while holding a firing spot, travel mode before moving off
-    if (v.spec.hydro?.mode === 'siege') {
-      const h = v.hydro;
-      // an enemy in sight beyond point-blank range: stop, deploy and fight from here (unless defending the flag)
-      if (T && this.los && !defend && this.unstick <= 0 && v.pos.distanceTo(T.pos) > 60) throttle = 0;
-      if (Math.abs(throttle) > 0.25 || this.unstick > 0) { this.stillT = 0; if (h.want && h.k >= 1) v.toggleSiege(); }
-      else { this.stillT = (this.stillT || 0) + dt; if (!h.want && h.k <= 0 && this.stillT > 1.2 && T && this.los) v.toggleSiege(); }
-    }
-    if (Math.abs(throttle) > 0.3 && Math.abs(v.speed) < 0.4 && !v.hydro?.busy) this.stuck += dt; else this.stuck = Math.max(0, this.stuck - dt);
-    if (target && !this.detour) {
-      const d = Math.hypot(target.x - v.pos.x, target.z - v.pos.z);
-      this.progressT += dt;
-      if (this.progressT > 5) { if (d > 15 && d > this.progressD - 4 && throttle > 0.3) this.stuck = 2; this.progressD = d; this.progressT = 0; }
-    }
-    if (this.stuck > 1.8) {
-      this.stuck = 0; this.unstick = 1.0;                  // back off first...
-      const goal = target || this.capSpot;
-      this.detour = this.planDetour(goal);                 // ...then take a clear way round
-      this.detourT = 7;
-      if (!this.detour) this.strafe *= -1;
-    }
-    if (this.unstick > 0) { this.unstick -= dt; throttle = -0.8; steer = -(this.detourSide || this.strafe); }
-    v.input.throttle = throttle;
-    v.input.steer = steer;
-  }
-}
 
 /** Garage line for the gun: cannon, autoloader burst or autocannon. */
 function gunLine(sp) {
@@ -464,6 +97,7 @@ class Game {
     this.selectedKey = SPECS[savedTank] && (savedTank !== 'strider' || this.rewardUnlocked()) ? savedTank : 'usa_medium';
     this.selNation = SPECS[this.selectedKey].nation === 'reward' ? store.get('game:nation', 'usa') : SPECS[this.selectedKey].nation;
     this.battleConfig = { artillery: store.get('game:arty', true) !== false };   // ARTILLERY IN BATTLES, default on
+    this.difficulty = DIFFICULTY[store.get('game:difficulty', DEFAULT_DIFFICULTY)] ? store.get('game:difficulty', DEFAULT_DIFFICULTY) : DEFAULT_DIFFICULTY;
     this.mapKey = THEMES[store.get('game:map', 'valley')] ? store.get('game:map', 'valley') : 'valley';
     this.camYaw = Math.PI / 2; this.camPitch = -0.1; this.camDist = 13; this.sniper = false; this.zoom = 0;
     this.shake = 0;
@@ -530,7 +164,14 @@ class Game {
     this.last = performance.now();
     this.raf = requestAnimationFrame((t) => this.frame(t));
     if (/[?&]debug\b/.test(location.search)) { window.__game = this; this.AIClass = AI; } // test hook
+    if (/[?&]debug\b/.test(location.search) && /[?&]ai\b/.test(location.search)) {        // AI debugging: F8 toggles the overlay
+      this.aiDebug = new AIDebug(this);
+      this.aiLog = (type, ai, msg) => this.aiDebug.log(type, ai, msg);
+    }
   }
+
+  /** AI settings for a team: the chosen difficulty (tests may set a per-team override in aiTeamDifficulty). */
+  aiConfig(team) { return difficulty(this.aiTeamDifficulty?.[team] || this.difficulty); }
 
   // ---------------------------------------------------------------- maps
   makeWorld(key) {
@@ -547,6 +188,7 @@ class Game {
     sc.environmentIntensity = NI.env;
     this.hemi.color.set(NI.hemiSky); this.hemi.groundColor.set(NI.hemiGround); this.hemi.intensity = NI.hemiI;
     this.renderer.toneMappingExposure = NI.exposure;
+    this.nav = new NavGrid(w);                 // AI routes on the open maps (city/canyon use their own graphs)
     return w;
   }
   loadMap(key) {
@@ -654,6 +296,7 @@ class Game {
       <div class="g-nations" role="tablist" aria-label="Choose a nation"></div>
       <div class="g-pick" role="radiogroup" aria-label="Choose your tank"></div>
       <div class="g-artyopt"></div>
+      <div class="g-diffopt" role="radiogroup" aria-label="AI difficulty"></div>
       <p class="g-nblurb"></p>
       <div class="g-actions"><button class="btn primary g-play" type="button">▶ Play</button>${this.touch ? '' : '<button class="btn g-ctrl" type="button">⚙ Controls</button>'}</div>
       <div class="g-keys"></div>
@@ -770,6 +413,13 @@ class Game {
       store.set('game:arty', this.battleConfig.artillery);
       if (!this.battleConfig.artillery && SPECS[this.selectedKey].cls === 'spg') this.pickTank(`${this.selNation}_medium`); else this.drawPicker();
     });
+    const dif = this.welcome.querySelector('.g-diffopt');
+    dif.innerHTML = `<span class="g-difflabel">AI difficulty</span>${DIFFICULTY_KEYS.map((k) => { const D = DIFFICULTY[k]; return `<button type="button" class="g-diffbtn d-${k} ${k === this.difficulty ? 'on' : ''}" data-d="${k}" role="radio" aria-checked="${k === this.difficulty}"><b>${D.label}</b><small>${D.blurb}</small></button>`; }).join('')}`;
+    dif.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', () => {
+      this.difficulty = b.dataset.d;
+      store.set('game:difficulty', this.difficulty);
+      this.drawPicker();
+    }));
     nat.querySelectorAll('[data-n]').forEach((b) => b.addEventListener('click', () => {
       const cls = SPECS[this.selectedKey].reward ? null : SPECS[this.selectedKey].cls;
       this.selNation = b.dataset.n;
@@ -910,6 +560,9 @@ class Game {
     const pickNation = () => NATION_KEYS[Math.floor(Math.random() * NATION_KEYS.length)];
     const lineups = [COMP.filter((_, i) => i !== mine), COMP.slice()].map((l) => l.map((c) => `${c === 'spg' ? ARTY_NATIONS[Math.floor(Math.random() * ARTY_NATIONS.length)] : pickNation()}_${c}`));
     const slots = [[[-60, 6], [-36, -8], [-18, 16], [18, 16], [36, -8], [60, 6], [22, 42]], [[-60, 6], [-36, -8], [-14, 14], [16, 14], [38, -8], [62, 6], [0, 24], [-22, 44]]];
+    // AI: one commander per team, the chosen difficulty for every AI tank (a test override can set one per team)
+    this.aiRng = seededRng(this.aiSeed ?? (Date.now() & 0xffffff));
+    this.aiTeams = [0, 1].map((t) => new TeamAI(this, t, this.aiConfig(t)));
     for (const team of [0, 1]) {
       const sp = team === 0 ? SPAWN_PLAYER : SPAWN_ENEMY, dir = team === 0 ? 1 : -1;
       lineups[team].forEach((k, i) => {
@@ -940,7 +593,7 @@ class Game {
     document.documentElement.classList.add('g-playing');
     this.resize();
     this.lockPointer();
-    this.banner('BATTLE STARTS', 'Destroy the enemy team or capture the flag');
+    this.banner('BATTLE STARTS', `Destroy the enemy team or capture the flag · AI ${DIFFICULTY[this.difficulty].label}`);
   }
   lockPointer() {
     if (this.touch) return;
@@ -1045,6 +698,7 @@ class Game {
         <tr><td>${this.controls.primary('sniper')} · wheel</td><td>Sniper view · zoom</td></tr><tr><td>${this.controls.primary('sniper')} (artillery)</td><td>Artillery view: the mouse moves the aim point over the map, the wheel sets the height; the line is the real shell path (red: blocked or out of range)</td></tr><tr><td>${this.controls.primary('reload')}</td><td>Reload the magazine early (autoloaders, autocannon)</td></tr><tr><td>${this.controls.primary('repair')}</td><td>Repair kit (fixes a broken track, 30 s cooldown)</td></tr><tr><td>${this.controls.primary('siege')}</td><td>Siege mode on/off (Swedish tank destroyer: much better accuracy and gun angles, crawling speed; 2 s to switch, no moving or firing meanwhile)</td></tr><tr><td>Click (when destroyed)</td><td>Watch the next ally</td></tr><tr><td>${this.controls.primary('board')} (hold)</td><td>Scoreboard</td></tr><tr><td>${this.controls.primary('mute')}</td><td>Mute</td></tr><tr><td>Esc · ${this.controls.primary('pause')}</td><td>Pause</td></tr></table>
         <p>Tank destroyers have a fixed casemate: the gun only swings ±12°, so turn the hull to aim. They hit hardest, aim best and hide best, but reload slowly and have weak sides. A hit on a tank's front or rear wheel knocks its track off and immobilises it until repaired (automatically after 15 s, or instantly with the repair kit).</p>
         <p>Spotting: you see enemies inside your view range minus their camouflage, if nothing blocks the line of sight; allies share what they spot. Scouts see furthest and hide best, heavies the least. Standing in a bush (+28%) or beside a tree you knocked down (+18%) boosts camo; moving lowers it for heavier tanks; firing cuts it sharply for 4 s. The SPOTTED! lamp means the enemy can see you.</p>
+        <p>AI difficulty (Easy, Normal or Hard) is set on the battle screen: harder AI reacts faster and plays smarter (cover, flanking, focus fire, weak spots), never with better stats or knowledge of tanks its team hasn't spotted.</p>
         <p>Win by destroying all 7 enemies or by holding the flag circle until the capture bar fills (1.5 minutes; enemies inside freeze it; damaging a capturer knocks it back). AP penetrates armour; angled plates are effectively thicker and steep hits ricochet. Lower plates, sides and rear are weaker. HE barely penetrates but its blast damages tanks behind cover. The reticle turns green where your shell should penetrate.</p>`;
   }
   score() { return Math.round(this.stats.damage + this.stats.kills * 400 + (this.outcome?.result === 'win' ? 2000 : this.outcome?.result === 'draw' ? 500 : 0)); }
@@ -1124,7 +778,7 @@ class Game {
           <td>${v.stats.kills}</td><td>${v.stats.hits}/${v.stats.shots}</td><td><b>${this.vehicleScore(v).toLocaleString('en-US')}</b></td></tr>`).join('')}
         </tbody></table>`;
     };
-    return `<div class="g-sbwrap">${table(0)}${table(1)}</div>`;
+    return `<div class="g-sbwrap">${table(0)}${table(1)}</div><p class="g-sbdiff">AI difficulty: <b>${DIFFICULTY[this.difficulty].label}</b></p>`;
   }
   showBoard(on) {
     const b = this.ui.board;
@@ -1153,6 +807,7 @@ class Game {
         this.openControls();
         return;
       }
+      if (e.code === 'F8' && this.aiDebug) { e.preventDefault(); this.aiDebug.toggle(); return; }
       if (this.state !== 'playing') return;
       this.controls.press(e);
       const acts = this.controls.actionsFor(e);
@@ -1300,6 +955,7 @@ class Game {
   fire(v) {
     const shot = v.fire();
     if (!shot) return false;
+    if (this.aiTeams) for (const t of this.aiTeams) t.onShot(v);   // heard / seen by the AI commanders
     v.shotsFired = (v.shotsFired || 0) + 1;
     v.stats.shots++;
     const shell = { pos: shot.origin.clone(), start: shot.origin.clone(), vel: shot.vel, ammoType: shot.ammoType, ammo: shot.ammo, owner: v, pen: shot.ammo.pen, age: 0, ignore: new Set(), ricochets: 0 };
@@ -1592,6 +1248,7 @@ class Game {
   applyDamage(v, dmg, attacker, point) {
     dmg = Math.min(dmg, v.hp); // only count damage that actually lands
     const killed = v.damage(dmg);
+    if (this.aiTeams && attacker) for (const t of this.aiTeams) t.onDamage(v, attacker);
     if (attacker && attacker.team !== v.team) { attacker.stats.damage += dmg; if (killed) attacker.stats.kills++; }
     v.stats.received += dmg;
     // hitting a capturing tank knocks its team's capture back
@@ -1646,6 +1303,35 @@ class Game {
     else if (this.battleLeft <= 0) this.endBattle('draw', 'Time ran out');
   }
 
+  /**
+   * Predicted result of a shot from `shooter` at `point` on tank `T` with round `ammoKey` (AI aim and ammo
+   * choice): the same armour maths as the player's reticle (effective thickness, ricochet, overmatch, spaced
+   * armour). 'good' | 'maybe' | 'bad' | 'he' | 'blocked'.
+   */
+  predictPen(shooter, T, point, ammoKey = 'AP') {
+    const am = shooter.spec.ammo[ammoKey] || shooter.spec.ammo.AP, SH = SHELLS[am.kind] || SHELLS.ap;
+    const origin = shooter.pos.clone(); origin.y += shooter.spec.dims.H + shooter.spec.dims.th * 0.5;
+    const d = point.clone().sub(origin), len = d.length() + 3;
+    d.normalize();
+    this.ray.set(origin, d); this.ray.near = 0; this.ray.far = len;
+    const hits = this.ray.intersectObjects(T.proxies, false);
+    if (!hits.length) return { state: 'blocked' };
+    this.ray.far = hits[0].distance;
+    if (this.ray.intersectObjects(this.world.blockers, false).length) return { state: 'blocked' };
+    if (SH.explosive) return { state: 'he' };
+    let penLeft = am.pen;
+    for (const h of hits) {
+      const n = h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize();
+      const cos = Math.abs(d.dot(n)), eff = h.object.userData.armor / Math.max(cos, 0.08);
+      const ang = (Math.acos(Math.min(1, cos)) * 180) / Math.PI;
+      const om = am.kind === 'ap' && (am.cal || 100) >= h.object.userData.armor * 3;
+      if (h.object.userData.spaced) { penLeft -= om ? h.object.userData.armor : eff * (SH.spacedMul || 1); continue; }
+      if (om) return { state: 'good', eff };
+      if (ang > SH.ricochet) return { state: 'bad', eff, zone: h.object.userData.zone };
+      return { state: penLeft >= eff * 1.12 ? 'good' : penLeft >= eff * 0.88 ? 'maybe' : 'bad', eff, zone: h.object.userData.zone };
+    }
+    return { state: 'maybe' };
+  }
   /** True when nothing friendly is between the shooter and its target. */
   clearShot(v, target) {
     const { origin } = v.muzzleRay(), to = target.center, d = to.clone().sub(origin), len = d.length();
@@ -2209,6 +1895,7 @@ class Game {
     const c = this.ui.mini, g = c.getContext('2d'), S = c.width;
     g.drawImage(this.world.minimap, 0, 0, S, S);
     const toM = (x, z) => [((x + MAP / 2) / MAP) * S, ((z + MAP / 2) / MAP) * S];
+    this.aiDebug?.drawMinimap(g, toM);
     const [cxm, czm] = toM(CAP.x, CAP.y);
     g.strokeStyle = this.cap.contested ? '#ffd23f' : this.cap.team === 0 ? '#4cdb6a' : this.cap.team === 1 ? '#ff4d3a' : '#ffffff';
     g.lineWidth = 2;
@@ -2372,7 +2059,10 @@ class Game {
       });
     } else {
       if (this.state === 'playing') this.updatePlayer(dt);
+      this.nav?.newFrame(); this.aiPlanBudget = 2;
+      if (this.aiTeams) for (const t of this.aiTeams) t.update(dt);
       for (const ai of this.ais) ai.update(dt);
+      if (this.aiDebug?.on && (this.frameN || 0) % 4 === 0) this.aiDebug.update();
       if (this.state === 'playing') {
         this.battleLeft -= dt;
         this.checkOutcome();
