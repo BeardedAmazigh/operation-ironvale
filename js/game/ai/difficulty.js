@@ -18,6 +18,7 @@ export const DIFFICULTY = {
     aimSettle: 2.8,                // fires once the aiming circle is within this many times the gun's best
     aimWaitMax: 1.5,               // s it waits for that before firing anyway
     aimTolerance: 0.12,            // rad/s: how fast the barrel may still be moving when firing (hull rocking)
+    aimFit: 0,                     // judged aim: fire once the circle x this fits the target (0: fixed aimSettle only)
     lead: { quality: 0.4, error: 0.45, maxRange: 100 },  // share of the true lead applied, its random error, range limit
     fireDiscipline: 0,             // 0 fire at anything, 1 skip obvious bounces, 2 hold bad shots for better ones
     ammoSmart: false,              // pick the round from predicted penetration (else rough rules)
@@ -34,29 +35,30 @@ export const DIFFICULTY = {
   },
   normal: {
     key: 'normal', label: 'Normal', blurb: 'Balanced battles against competent AI opponents.',
-    reaction: [0.35, 0.55],
+    reaction: [0.4, 0.62],
     perceptionEvery: 0.3,
     tacticsEvery: 1.2,
     commit: 4,
-    targetModel: 'utility+',
+    targetModel: 'utility',
     targetNoise: 0.12,
     aimPoint: 'mixed',
-    aimWander: 0.45,
-    aimSettle: 1.7,
+    aimWander: 0.6,
+    aimSettle: 1.9,
     aimWaitMax: 2,
-    aimTolerance: 0.05,
-    lead: { quality: 0.95, error: 0.12, maxRange: 450 },
+    aimTolerance: 0.07,
+    aimFit: 1.05,
+    lead: { quality: 0.9, error: 0.15, maxRange: 420 },
     fireDiscipline: 1,
     ammoSmart: true,
-    cover: { use: 0.75, samples: 8, peek: 'basic', reloadInCover: true },
+    cover: { use: 0.7, samples: 7, peek: 'basic', reloadInCover: true },
     flank: { weight: 0.6, max: 1, safeRoute: false },
     retreat: { hp: 0.3, odds: true, toCover: true },
-    team: { focus: 0.75, protect: 0.7, push: true, pushAdv: 0.15 },
+    team: { focus: 0.6, protect: 0.6, push: true, pushAdv: 0.2 },
     objective: { awareness: 0.85, jobs: true, protectLead: false },
     aggression: 1.1,
     angling: 0.85,
     mistakes: 0.03,
-    firstShot: [2.5, 4.5],
+    firstShot: [3, 5],
     artillery: { leadSpread: [0.8, 1.1], aimErr: 4, threatAware: true, repeatPenalty: 80, flee: 210 },
   },
   hard: {
@@ -69,9 +71,10 @@ export const DIFFICULTY = {
     targetNoise: 0.03,
     aimPoint: 'weak',
     aimWander: 0.12,               // a steady hand: almost only the gun's own dispersion remains
-    aimSettle: 1.15,               // waits for a fully settled aim, like a good player
-    aimWaitMax: 3,
-    aimTolerance: 0.025,
+    aimSettle: 1.2,               // waits for a fully settled aim, like a good player
+    aimWaitMax: 2,
+    aimTolerance: 0.045,
+    aimFit: 0.8,
     lead: { quality: 1, error: 0.04, maxRange: 500 },
     fireDiscipline: 2,
     ammoSmart: true,

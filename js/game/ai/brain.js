@@ -355,17 +355,27 @@ export class AI {
       if (look.distanceTo(v.pos) < 15) { const f = v.forward(); look.set(v.pos.x + f.x * 60, v.pos.y + 2, v.pos.z + f.z * 60); }
       v.input.aim = look;
     }
+    // the fire check, in order; `hold` names the first thing stopping the shot (debug overlay, tuning)
     const auto = v.weapon.type === 'autocannon';
-    const aimOk = T && (auto ? (v.aimError ?? 1) < 0.045 && v.dispersion < v.spec.disp * 3.2 && dist < 300 && (T.spec.armor.side < (v.spec.ammo.SP?.pen || v.spec.ammo.AP.pen) * 1.1 || dist < 110)
-      : (v.aimError ?? 1) < 0.025 && v.dispersion < v.spec.disp * this.settleNeed(T, dist));
-    const siegeOk = v.spec.hydro?.mode !== 'siege' || v.hydro.state === 'on' || (T && dist < 60);
-    let ready = T && v.reloadLeft === 0 && aimOk && siegeOk && now >= this.acqReady && now > this.firstShot && this.allowFire(T, dist)
-      && T.spottedBy[v.team] > now && g.lineOfSight(v, T);           // still spotted and in sight at the moment of firing
-    if (ready && v.elevNeed) { ready = false; }                                       // gun at its elevation stop: the shell would miss
-    if (ready && !this.gunOnTarget()) { ready = false; }                              // hull still rocking: wait for the barrel to steady
-    if (ready && !g.clearShot(v, T)) { this.friendBlockT = (this.friendBlockT || 0) + dt; ready = false; } // an ally is in the way
-    else if (ready) this.friendBlockT = 0;
-    if (ready) {
+    let hold = null;
+    if (!T) hold = 'no target';
+    else if (v.reloadLeft > 0) hold = 'reloading';
+    else if (now < this.acqReady || now <= this.firstShot) hold = 'reacting';
+    else if ((v.aimError ?? 1) > (auto ? 0.045 : 0.025)) hold = 'turning gun';
+    else if (auto ? !(v.dispersion < v.spec.disp * 3.2 && dist < 300 && (T.spec.armor.side < (v.spec.ammo.SP?.pen || v.spec.ammo.AP.pen) * 1.1 || dist < 110)) : !(v.dispersion < v.spec.disp * this.settleNeed(T, dist))) hold = 'aiming';
+    else if (v.spec.hydro?.mode === 'siege' && v.hydro.state !== 'on' && dist >= 60) hold = 'siege mode';
+    else if (!this.allowFire(T, dist)) hold = `discipline (${this.shot.state})`;
+    else if (!(T.spottedBy[v.team] > now) || !g.lineOfSight(v, T)) hold = 'lost sight';     // still spotted and in sight now
+    else if (v.elevNeed) hold = 'gun at elevation stop';                                    // the shell would miss
+    else if (!this.gunOnTarget()) hold = 'hull rocking';                                    // wait for the barrel to steady
+    else if (!g.clearShot(v, T)) { hold = 'ally in the way'; this.friendBlockT = (this.friendBlockT || 0) + dt; }
+    if (hold !== 'ally in the way') this.friendBlockT = 0;
+    this.hold = hold;   // (see settleNeed for the aim judgement)
+    if (T && hold && hold !== 'reloading' && this.g.aiHoldStats) {
+      const H = this.g.aiHoldStats[this.cfg.key] ||= {}; H[hold] = (H[hold] || 0) + dt;
+      if (hold === 'aiming') { const A = this.g.aiHoldStats[this.cfg.key + ':aiming'] ||= { n: 0, spd: 0, yaw: 0, tur: 0, disp: 0, need: 0, beh: {} }; A.n++; A.spd += Math.abs(v.speed); A.yaw += Math.abs(v.yawRate); A.tur += Math.abs(v.turretRate); A.disp += v.dispersion / v.spec.disp; A.need += this.settleNeed(T, dist); A.beh[this.beh.kind] = (A.beh[this.beh.kind] || 0) + 1; }
+    }
+    if (!hold) {
       v.ammo = this.shot.ammo;
       if (g.fire(v)) { this.peekPos = v.pos.clone(); this.shotsHere++; this.lastActionT = now; this.shotT = 0; }
     }
@@ -394,6 +404,13 @@ export class AI {
     if (v.reloadLeft > 0 || (v.aimError ?? 1) > 0.03) { this.readySince = 0; this.dispBest = 0; return cfg.aimSettle; }
     this.readySince ||= now;
     if (dist < 60) return Math.max(cfg.aimSettle, 2.2);
+    // judged: fire as soon as the aiming circle at this range fits inside the target (a good player doesn't wait
+    // for a perfect aim on a big, close tank); aimFit < 1 demands a comfortable fit
+    if (cfg.aimFit) {
+      const half = Math.min(T.spec.dims.W, T.spec.dims.H + T.spec.dims.th) * 0.5, perUnit = (v.spec.disp * dist) / 100;
+      const fits = (half * cfg.aimFit) / Math.max(1e-3, perUnit);
+      if (fits > cfg.aimSettle) return Math.min(3, fits);
+    }
     if (now - this.readySince > cfg.aimWaitMax) return Math.max(cfg.aimSettle, 2.4);
     // tracking a moving target keeps the circle open: once it has stopped shrinking, that is as good as it gets
     const d = v.dispersion / v.spec.disp;
@@ -608,12 +625,14 @@ export class AI {
       if (!target || this.detourT <= 0 || Math.hypot(this.detour.x - v.pos.x, this.detour.z - v.pos.z) < 5) { this.detour = null; this.lastDetourSide = this.detourSide; }
       else { this.detourT -= dt; target = this.detour; faceDir = null; throttle = 1; }
     }
-    if (T && cfg.fireDiscipline >= 1 && throttle > 0 && !this.detour && this.unstick <= 0 && this.kind !== 'scout' && v.reloadLeft < 0.4 && !m.noStop) {
+    // loaded with a target in sight: freeze (no driving, no hull turning) until the shot is off, so the aim settles
+    let freeze = false;
+    if (T && cfg.fireDiscipline >= 1 && !this.detour && this.unstick <= 0 && this.kind !== 'scout' && v.reloadLeft < 0.4 && !m.noStop && !(v.magazine && v.magReloading)) {
       const urgentCap = this.beh.kind === 'defend' && g.cap.progress[1 - v.team] > 45;
       const dist = to.length();
       if (!urgentCap && dist > 40 && dist < 420 && this.g.time > this.firstShot) {
         this.stopT = (this.stopT || 0) + dt;
-        if (this.stopT < cfg.aimWaitMax + 1.5) { throttle = 0; target = null; }     // hold until the aim settles (or gives up)
+        if (this.stopT < cfg.aimWaitMax + 1.5) { throttle = 0; target = null; freeze = true; }
       }
     } else if (v.reloadLeft > 1) this.stopT = 0;
     // we see it but our gun can't clear the ground in between: roll forward onto the crest
@@ -634,8 +653,9 @@ export class AI {
       let ang = 0;
       if (m.angle || (v.cls === 'heavy' && !v.elevNeed && T)) ang = 0.42 * cfg.angling * this.angleSide();   // armour angled at the threat
       const want = Math.atan2(-faceDir.z, faceDir.x) + ang, err = wrap(want - v.heading);
-      // dead zone: don't chase small bearing changes (turning the hull blooms the aim); casemates need it tighter
-      if (Math.abs(err) < (v.spec.traverse ? 0.12 : 0.2)) faceDir = null;
+      // dead zone: don't chase small bearing changes (turning the hull blooms the aim); casemates need it tighter;
+      // frozen for a shot: only turn if the gun can't otherwise reach the target
+      if (Math.abs(err) < (v.spec.traverse ? 0.12 : 0.2) || (freeze && !v.arcNeed && Math.abs(err) < 0.9)) faceDir = null;
       else { steer = Math.max(-1, Math.min(1, -err * 2.5)); if (Math.abs(steer) < 0.15) steer = 0; }
     }
     if (!faceDir && target) {
@@ -865,7 +885,7 @@ export class AI {
       name: v.name.split(' · ')[0], role: ROLE_NAME[this.kind], difficulty: this.cfg.label,
       behaviour: b.kind + (this.sloppy ? ' (mistake)' : ''), why: b.why || '',
       target: T ? `${T.name.split(' · ')[0]}${this.los ? '' : ' (lost)'} · ${Math.round(this.targetScore || 0)} · ${this.targetWhy || ''}` : '—',
-      shot: this.shot && T && this.los ? `${this.shot.name} ${this.shot.ammo} ${this.shot.state}` : '',
+      shot: this.shot && T && this.los ? `${this.shot.name} ${this.shot.ammo} ${this.shot.state}${this.hold && this.hold !== 'reloading' ? ' · holding: ' + this.hold : ''}` : '',
       dest: b.dest ? `${b.dest.x.toFixed(0)}, ${b.dest.z.toFixed(0)}` : '—',
       job: job ? `${job.kind}${job.why ? ': ' + job.why : ''}` : '—',
       hp: `${Math.round((v.hp / v.spec.hp) * 100)}%`, spotted: !!this.spotted,
