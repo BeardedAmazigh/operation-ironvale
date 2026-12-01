@@ -74,9 +74,12 @@ export function chooseShot(ai, T) {
   const rank = { good: 3, maybe: 2, he: 1, bad: 0, blocked: -1 };
   if (cfg.aimPoint === 'weak') {
     // small weak spots only when the gun's spread at this range fits on them; otherwise the big plates / centre
-    const spread = v.spec.disp * T.pos.distanceTo(v.pos) / 100, small = { 'lower plate': 0.55, turret: 0.7, 'turret side': 0.7, 'turret rear': 0.7, 'side rear': 1.2 };
+    // small weak spots only on a (nearly) still target and when the gun's spread at this range is well inside them;
+    // otherwise the middle of the face it shows (a miss costs more than a bounce risk)
+    const spread = v.spec.disp * T.pos.distanceTo(v.pos) / 100, small = { 'lower plate': 0.3, turret: 0.45, 'turret side': 0.45, 'turret rear': 0.45, 'side rear': 0.8 };
+    const still = Math.abs(T.speed) < 2 && Math.abs(T.yawRate) < 0.15;
     for (const [name, p] of cands) {
-      if (small[name] && spread > small[name]) continue;
+      if (small[name] && (!still || spread > small[name])) continue;
       const r = g.predictPen(v, T, p, 'AP');
       if (!best || rank[r.state] > rank[best.state]) best = { name, p, state: r.state, ammo: 'AP' };
       if (r.state === 'good') break;

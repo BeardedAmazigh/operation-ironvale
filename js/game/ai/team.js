@@ -120,7 +120,12 @@ export class TeamAI {
     this.sit = S;
     const members = this.members.filter((a) => a.kind !== 'arty');
     // drop finished jobs
-    for (const [ai, j] of this.jobs) if (!ai.v.alive || now > j.until || (j.enemy && !j.enemy.alive) || (j.ally && !j.ally.alive)) this.jobs.delete(ai);
+    const quietNow = !this.known(8).length;
+    for (const [ai, j] of this.jobs) {
+      if (!ai.v.alive || now > j.until || (j.enemy && !j.enemy.alive) || (j.ally && !j.ally.alive)) this.jobs.delete(ai);
+      // a capture run stops when enemies show up (fight them first), unless it's already in the circle or time is short
+      else if (j.kind === 'capture' && !quietNow && this.capDist(ai) > 25 && S.timeLeft > 110) this.jobs.delete(ai);
+    }
     // focus target: the spotted enemy most allies can shoot, weighted to low HP and danger
     this.focus = null;
     if (cfg.team.focus > 0) {
@@ -183,7 +188,7 @@ export class TeamAI {
       }
     }
     // pushes (Hard): ahead, several tanks loaded and close to the fight -> advance together for a while
-    if (cfg.team.push && now > this.pushUntil + 20 && S.adv > 0.12 && this.known(4).length) {
+    if (cfg.team.push && now > this.pushUntil + 20 && S.adv > (cfg.team.pushAdv ?? 0.12) && this.known(4).length) {
       const ready = members.filter((a) => (a.v.cls === 'heavy' || a.v.cls === 'medium') && a.v.reloadLeft < 1 && a.v.hp > a.v.spec.hp * 0.45).length;
       if (ready >= 3) this.pushUntil = now + 15;
     }

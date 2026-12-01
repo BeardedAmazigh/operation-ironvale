@@ -1314,7 +1314,10 @@ class Game {
    */
   predictPen(shooter, T, point, ammoKey = 'AP') {
     const am = shooter.spec.ammo[ammoKey] || shooter.spec.ammo.AP, SH = SHELLS[am.kind] || SHELLS.ap;
-    const origin = shooter.pos.clone(); origin.y += shooter.spec.dims.H + shooter.spec.dims.th * 0.5;
+    const origin = shooter.muzzles?.length ? shooter.muzzles[0].getWorldPosition(new THREE.Vector3()) : shooter.pos.clone().setY(shooter.pos.y + shooter.spec.dims.H + shooter.spec.dims.th * 0.5);
+    // the ground first: a crest between gun and aim point eats the shell even when the turret top can see the tank
+    const fall = 0.5 * 9.81 * (origin.distanceTo(point) / (am.speed || 300)) ** 2;   // the arc rises above the line by about this much
+    if (this.world.raycastTerrain(origin, point.clone().setY(point.y + Math.min(fall, 1.5) * 0.25))) return { state: 'blocked' };
     const d = point.clone().sub(origin), len = d.length() + 3;
     d.normalize();
     this.ray.set(origin, d); this.ray.near = 0; this.ray.far = len;

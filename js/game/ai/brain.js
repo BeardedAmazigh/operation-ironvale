@@ -67,7 +67,7 @@ export class AI {
     const fs = this.cfg.firstShot;
     this.firstShot = game.time + fs[0] + this.rng() * (fs[1] - fs[0]);
     this.capper = this.kind !== 'scout' && this.kind !== 'arty' && this.rng() < 0.35;   // Easy: some go for the flag on their own
-    this.patience = (this.kind === 'sniper' ? 45 : 30) + this.rng() * 20;
+    this.patience = ((this.kind === 'sniper' ? 45 : 30) + this.rng() * 20) / (this.cfg.aggression || 1);
     this.beh = { kind: 'start', since: -99 };
     this.tPerc = this.rng() * this.cfg.perceptionEvery; this.tTac = 0.2 + this.rng() * this.cfg.tacticsEvery;
     this.lastHp = v.hp; this.hitT = -99; this.lastActionT = game.time;
@@ -337,7 +337,7 @@ export class AI {
       if (c && dist < cfg.lead.maxRange) p.addScaledVector(c.vel, (dist / am.speed) * this.leadMul);
       this.jitterT -= dt;
       if (this.jitterT <= 0) {
-        const e = (0.3 + dist * 0.009) * cfg.aimWander;
+        const e = (0.25 + dist * 0.01) * cfg.aimWander;
         this.jitter.set(randn(this.rng) * e, randn(this.rng) * e * 0.5, randn(this.rng) * e);
         this.jitterT = 1 + this.rng() * 1.2;
       }
@@ -357,23 +357,59 @@ export class AI {
     }
     const auto = v.weapon.type === 'autocannon';
     const aimOk = T && (auto ? (v.aimError ?? 1) < 0.045 && v.dispersion < v.spec.disp * 3.2 && dist < 300 && (T.spec.armor.side < (v.spec.ammo.SP?.pen || v.spec.ammo.AP.pen) * 1.1 || dist < 110)
-      : (v.aimError ?? 1) < 0.025 && v.dispersion < v.spec.disp * 2.4);
+      : (v.aimError ?? 1) < 0.025 && v.dispersion < v.spec.disp * this.settleNeed(T, dist));
     const siegeOk = v.spec.hydro?.mode !== 'siege' || v.hydro.state === 'on' || (T && dist < 60);
-    if (T && v.reloadLeft === 0 && aimOk && siegeOk && now >= this.acqReady && now > this.firstShot && this.allowFire(T, dist)
-      && T.spottedBy[v.team] > now && g.lineOfSight(v, T) && g.clearShot(v, T)) {   // still spotted and in sight at the moment of firing
+    let ready = T && v.reloadLeft === 0 && aimOk && siegeOk && now >= this.acqReady && now > this.firstShot && this.allowFire(T, dist)
+      && T.spottedBy[v.team] > now && g.lineOfSight(v, T);           // still spotted and in sight at the moment of firing
+    if (ready && v.elevNeed) { ready = false; }                                       // gun at its elevation stop: the shell would miss
+    if (ready && !this.gunOnTarget()) { ready = false; }                              // hull still rocking: wait for the barrel to steady
+    if (ready && !g.clearShot(v, T)) { this.friendBlockT = (this.friendBlockT || 0) + dt; ready = false; } // an ally is in the way
+    else if (ready) this.friendBlockT = 0;
+    if (ready) {
       v.ammo = this.shot.ammo;
       if (g.fire(v)) { this.peekPos = v.pos.clone(); this.shotsHere++; this.lastActionT = now; this.shotT = 0; }
     }
     if (v.magazine && !this.los && v.magLeft <= v.weapon.mag * 0.5) v.topUp();
   }
+  /**
+   * Is the barrel steady? The turret may have reached its aim while the hull is still pitching from braking or
+   * a bump, which throws the shell into the ground; a player waits for the reticle to stop bouncing. Measured as
+   * how fast the barrel's world direction is still moving (rad/s), against the difficulty's tolerance.
+   */
+  gunOnTarget() {
+    const v = this.v, now = this.g.time, { origin, dir } = v.muzzleRay(), prev = this.barrelDir, prevL = this.lineDir, pt = this.barrelT;
+    const line = v.input.aim.clone().sub(origin).normalize();         // where the gun should be going (it may be tracking)
+    this.barrelDir = dir; this.lineDir = line; this.barrelT = now;
+    if (!prev || now - pt > 0.2 || now === pt) return false;           // need two recent samples
+    // the barrel's own motion minus the motion of the line to the target: what's left is the hull bouncing
+    const wobble = dir.clone().sub(prev).sub(line.clone().sub(prevL)).length() / (now - pt);
+    return wobble < (this.cfg.aimTolerance ?? 0.04);
+  }
+  /**
+   * How settled the aim must be before firing (x the gun's best dispersion): the difficulty's standard, relaxed
+   * point-blank, and relaxed after waiting aimWaitMax with a loaded gun on target (the shot may not get better).
+   */
+  settleNeed(T, dist) {
+    const cfg = this.cfg, now = this.g.time, v = this.v;
+    if (v.reloadLeft > 0 || (v.aimError ?? 1) > 0.03) { this.readySince = 0; this.dispBest = 0; return cfg.aimSettle; }
+    this.readySince ||= now;
+    if (dist < 60) return Math.max(cfg.aimSettle, 2.2);
+    if (now - this.readySince > cfg.aimWaitMax) return Math.max(cfg.aimSettle, 2.4);
+    // tracking a moving target keeps the circle open: once it has stopped shrinking, that is as good as it gets
+    const d = v.dispersion / v.spec.disp;
+    if (!this.dispBest || d < this.dispBest - 0.03) { this.dispBest = d; this.dispBestT = now; }
+    if (cfg.aimSettle < 1.6 && now - this.dispBestT > 0.35 && d < 2.4) return Math.max(cfg.aimSettle, d + 0.02);
+    return cfg.aimSettle;
+  }
   /** Fire discipline: skip shots that will bounce when a better one is coming; don't give away a hidden scout. */
   allowFire(T, dist) {
     const cfg = this.cfg, now = this.g.time, st = this.shot.state, v = this.v;
-    if (st === 'blocked' && cfg.fireDiscipline >= 1) return false;
+    if (st === 'blocked' && cfg.fireDiscipline >= 1) { this.groundBlockT = (this.groundBlockT || 0) + 0.05; return false; }
+    this.groundBlockT = 0;
     if (st === 'bad' && cfg.fireDiscipline >= 1) {
       this.badSince ||= now;
       if (this.visible > 1 && now - this.badSince < 3) { this.avoid.set(T, now + 4); this.tPerc = 0; return false; }   // switch to a target we can hurt
-      if (cfg.fireDiscipline >= 2 && now - this.badSince < 5) return false;                                    // wait for it to turn
+      if (cfg.fireDiscipline >= 2 && now - this.badSince < 2.5) return false;                                   // wait for it to turn
     } else this.badSince = 0;
     if (this.beh.kind === 'observe' && cfg.fireDiscipline >= 1 && !this.spotted && T.cls !== 'spg' && T.hp > v.spec.ammo.AP.dmg * 1.05 && dist > 110) return false;
     return true;
@@ -577,9 +613,20 @@ export class AI {
       const dist = to.length();
       if (!urgentCap && dist > 40 && dist < 420 && this.g.time > this.firstShot) {
         this.stopT = (this.stopT || 0) + dt;
-        if (this.stopT < 2.6) { throttle = 0; target = null; faceDir = faceDir || null; }
+        if (this.stopT < cfg.aimWaitMax + 1.5) { throttle = 0; target = null; }     // hold until the aim settles (or gives up)
       }
     } else if (v.reloadLeft > 1) this.stopT = 0;
+    // we see it but our gun can't clear the ground in between: roll forward onto the crest
+    if (T && (this.groundBlockT || 0) > 1 && !this.detour && this.unstick <= 0 && v.reloadLeft < 1) {
+      target = v.pos.clone().add(to.clone().normalize().multiplyScalar(12)); throttle = 0.6; faceDir = null;
+      if (this.groundBlockT > 6) this.groundBlockT = 0;
+    }
+    // an ally blocks the shot: sidestep to clear the line (instead of waiting behind it)
+    if (T && (this.friendBlockT || 0) > 1 && !this.detour && this.unstick <= 0) {
+      const d = to.clone().normalize();
+      target = v.pos.clone().add(new THREE.Vector3(-d.z, 0, d.x).multiplyScalar(this.strafe * 14)); throttle = 0.7; faceDir = null;
+      if (this.friendBlockT > 5) { this.friendBlockT = 0; this.strafe *= -1; }
+    }
     if (target && !this.detour && throttle > 0) target = this.route(target, m.danger, dt);
     this.drivingTo = target;
     let steer = 0;
