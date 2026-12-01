@@ -96,7 +96,8 @@ export class NavGrid {
     if (hit && now - hit.t < 8000) return { path: hit.path.map((p) => p.clone()), ok: !!hit.path.length || si === gi };
     if (this.budget <= 0 || (danger && this.budget < 2)) return { path: null, ok: true };
     this.budget -= danger ? 2 : 1;                     // a danger-weighted search costs more: at most one per frame
-    const path = this.astar(si, gi, danger);
+    let path = this.astar(si, gi, danger);
+    if (!path && danger) path = this.astar(si, gi, null);   // the careful route ran out of search: take the plain one
     if (!path) this.fails++;
     const out = path ? this.smooth(a, path, b) : [];
     if (this.cache.size > 300) this.cache.clear();
