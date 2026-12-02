@@ -13,7 +13,7 @@
  */
 import * as THREE from 'three';
 import { MAP, CAP, CAP_R } from '../world.js';
-import { findCover, standable } from './cover.js';
+import { findCover, standable, canSee } from './cover.js';
 import { scoreTarget, chooseShot, aimWorld } from './perception.js';
 import { difficulty } from './difficulty.js';
 import { TeamAI } from './team.js';
@@ -169,11 +169,15 @@ export class AI {
     if (cfg.retreat.odds && engagedBy >= alliesNear + 2 && hpF < 0.6) { const r = 0.7 + (engagedBy - alliesNear) * 0.04; if (r > ret) { ret = r; why = `outnumbered ${engagedBy} v ${alliesNear + 1}`; } }
     if (this.kind === 'scout' && this.spotted && threat >= 2 && cfg.retreat.odds) { if (0.8 > ret) { ret = 0.8; why = 'scout spotted by several enemies'; } }
     if (ret) U.retreat = ret;
+    // an enemy close and on us: stand and fight it (front toward it) rather than relocating or wandering off
+    const closeThreat = near.find((c) => c.pos.distanceTo(v.pos) < 170 && (team.aimingAt(c) === v || team.lastHitBy(v) === c.v || c.pos.distanceTo(v.pos) < 110));
+    if (closeThreat && fighting && this.kind !== 'scout') { U.engage = Math.max(U.engage || 0, 0.93); why ||= `close threat: ${closeThreat.v.name.split(' · ')[0]}`; }
     // TDs and second-line heavies: spotted with enemies closing in, or hit -> move to another firing position
     this.relocate = false;
     // ...but not while it has a loaded shot at a visible target, and not again within 15 s (moving gets it spotted)
     const goodShot = this.los && this.target?.alive && v.reloadLeft < 1.5;
-    if ((this.kind === 'sniper' || this.kind === 'second') && this.spotted && !goodShot && now - (this.relocT || -99) > 15 && (near.some((c) => c.pos.distanceTo(v.pos) < 120) || now - this.hitT < 4) && cfg.cover.use > 0.3) {
+    // (only from a distant threat: a close one is fought, see above)
+    if ((this.kind === 'sniper' || this.kind === 'second') && !closeThreat && this.spotted && !goodShot && now - (this.relocT || -99) > 15 && now - this.hitT < 4 && cfg.cover.use > 0.3) {
       this.relocT = now;
       U.overwatch = Math.max(U.overwatch || 0, 0.82); this.relocate = this.beh.kind === 'overwatch' && now - this.beh.since > 4;
       why ||= this.hitT > now - 4 ? 'hit in position' : 'spotted, enemies approaching';
@@ -209,9 +213,11 @@ export class AI {
       if (this.hitFrom && now - this.hitT < 6) threats.push(this.hitFrom);
       b.why = why || 'retreat';
       if (cfg.retreat.toCover) {
-        const c = threats.length && findCover(this, { threats, mode: 'hidden', radius: 120, home: team.home, samples: samples + 2 });
-        b.dest = c?.p || this.homeward(80);
-        b.why += c ? ` → ${c.hard ? 'hard' : 'soft'} cover` : ' → toward base';
+        // the nearest cover that hides us from the shooters (fight on from there), further out only if needed
+        const sh = this.shooters().map((c) => c.pos), from = sh.length ? sh : threats;
+        const c = from.length && (findCover(this, { threats: from, mode: 'hidden', radius: 60, home: team.home, samples: samples + 2, soft: false }) || findCover(this, { threats: from, mode: 'hidden', radius: 120, home: team.home, samples: samples + 2 }));
+        b.dest = c?.p || this.homeward(55);
+        b.why += c ? ` → ${c.hard ? 'hard' : 'soft'} cover, fighting from there` : ' → backing off toward base';
       } else { b.reverseT = 3; b.dest = this.homeward(60); }
     } else if (kind === 'defend' || kind === 'capture') b.dest = this.capSpot;
     else if (kind === 'advance') {
@@ -311,6 +317,17 @@ export class AI {
     if (this.kind === 'arty') this.artyAimFire(dt); else this.aimFire(dt);
     const m = this.kind === 'arty' ? this.artyMove(dt) : this.execute(dt);
     this.drive(dt, m);
+  }
+  /** Known enemies shooting at us right now: the one that just hit us, and fresh contacts aiming at us. */
+  shooters() {
+    const v = this.v, out = [], hb = this.team.lastHitBy(v, 8);
+    for (const c of this.team.known(3)) if (c.v === hb || (this.team.aimingAt(c) === v && c.pos.distanceTo(v.pos) < 450)) out.push(c);
+    if (hb && !out.some((c) => c.v === hb)) { const c = this.team.contact(hb); if (c) out.push(c); }
+    // we're spotted: any enemy we know of that is close and has a line to us may be the one shooting
+    if (!out.length && this.spotted) {
+      for (const c of this.team.known(2)) if (c.pos.distanceTo(v.pos) < 300 && canSee(this.g, c.pos, v.pos)) { out.push(c); if (out.length >= 2) break; }
+    }
+    return out.sort((a, b) => a.pos.distanceTo(v.pos) - b.pos.distanceTo(v.pos));
   }
   /** Where a hit came from: the enemy the team saw aiming at us, else the nearest known one. */
   guessShooter() {
@@ -437,21 +454,36 @@ export class AI {
     const v = this.v, g = this.g, b = this.beh, now = g.time, team = this.team;
     const T = this.target?.alive ? this.target : null;
     const arrived = (p, r = 6) => p && Math.hypot(p.x - v.pos.x, p.z - v.pos.z) < r;
+    // the front (thickest armour) toward whoever is actually shooting at us, else our target, else the front line
     const faceThreat = () => {
-      const c = T && team.contact(T);
-      const p = this.los && T ? T.pos : c ? c.pos : team.front(this.laneX);
+      const sh = this.shooters()[0], c = T && team.contact(T);
+      const p = sh ? sh.pos : this.los && T ? T.pos : c ? c.pos : team.front(this.laneX);
       return p.clone().sub(v.pos).setY(0).normalize();
     };
     switch (b.kind) {
       case 'engage': return this.engageMove(T);
       case 'retreat': {
+        // fighting retreat: get out of the shooters' sight, front armour toward them, firing back when it pays
         if (b.reverseT > 0) { b.reverseT -= dt; return { throttle: -0.8, faceDir: faceThreat() }; }
-        if (!b.dest || arrived(b.dest, 7)) {
-          if (!b.arrivedT) b.arrivedT = now;
-          if (now - b.arrivedT > 6 && now - this.hitT > 6) b.done = true;          // safe for a while: re-plan
-          return { throttle: 0, faceDir: faceThreat() };
+        const sh = this.shooters()[0];
+        if (b.dest && !b.arrivedT && !arrived(b.dest, 7)) {
+          if (!sh || !this.cfg.retreat.toCover) return { target: b.dest, throttle: 1, noStop: true };   // nobody on us: just go
+          // under fire: return fire while the shooter reloads, otherwise back up into cover with the front toward it
+          const shooterReloading = now - sh.lastShotT < (sh.v.spec.reload || 8) * 0.6;
+          if (T && this.los && v.reloadLeft < 0.3 && shooterReloading) return { throttle: 0, faceDir: sh.pos.clone().sub(v.pos).setY(0).normalize() };
+          return { target: b.dest, throttle: -0.85, reverse: true, noStop: true };
         }
-        return { target: b.dest, throttle: 1, noStop: true };
+        // in cover: peek out to fire when loaded, back in to reload; stay until it has been quiet for a while
+        b.arrivedT ||= now;
+        if (now - b.arrivedT > 10 && now - this.hitT > 8) { b.done = true; this.tTac = 0; }
+        const look = sh || (T && team.contact(T));
+        if (look && v.reloadLeft < 0.5 && this.cfg.cover.reloadInCover) {
+          b.peek ||= this.snap(b.dest.clone().add(look.pos.clone().sub(b.dest).setY(0).normalize().multiplyScalar(9)));
+          if (!this.los && !arrived(b.peek, 3)) return { target: b.peek, throttle: 0.6 };
+          return { throttle: 0, faceDir: look.pos.clone().sub(v.pos).setY(0).normalize() };
+        }
+        if (b.dest && !arrived(b.dest, 4)) return { target: b.dest, throttle: -0.7, reverse: true, noStop: true };
+        return { throttle: 0, faceDir: faceThreat() };
       }
       case 'defend': case 'capture': {
         const dCap = Math.hypot(v.pos.x - CAP.x, v.pos.z - CAP.y);
@@ -544,9 +576,9 @@ export class AI {
       }
     }
     const facing = c ? new THREE.Vector3(Math.cos(c.heading), 0, -Math.sin(c.heading)).dot(dirTo.clone().negate()) : 0;   // >0: it faces us
-    if ((k === 'sniper') || (v.spec.traverse && k !== 'assault')) return { throttle: dist < 90 ? -0.6 : 0, faceDir: dirTo };
+    if ((k === 'sniper') || (v.spec.traverse && k !== 'assault')) return { throttle: dist < 40 ? -0.5 : 0, faceDir: dirTo };
     if (k === 'assault') {
-      if (dist > this.range + 30) return { target: tp, throttle: 1 };
+      if (dist > this.range + 30 && dist > 170) return { target: tp, throttle: 1 };
       return { throttle: dist < this.range - 45 ? -0.6 : 0, faceDir: dirTo };
     }
     if (k === 'scout') {
@@ -555,7 +587,8 @@ export class AI {
       return { target: tp.clone().addScaledVector(perp, this.strafe * 55).addScaledVector(dirTo, -this.range * 0.6), throttle: 1 };
     }
     if (k === 'second') {
-      if (dist < 120) return { throttle: -0.7, faceDir: dirTo, angle: true };
+      if (dist < 120 && dist > 60 && !this.shooters().some((c) => c.v === T)) return { throttle: -0.7, faceDir: dirTo, angle: true };
+      if (dist <= 120) return { throttle: 0, faceDir: dirTo, angle: true };
       if (dist > this.range + 40) return { target: tp, throttle: 1 };
       return { throttle: 0, faceDir: dirTo, angle: true };
     }
@@ -646,7 +679,7 @@ export class AI {
       target = v.pos.clone().add(new THREE.Vector3(-d.z, 0, d.x).multiplyScalar(this.strafe * 14)); throttle = 0.7; faceDir = null;
       if (this.friendBlockT > 5) { this.friendBlockT = 0; this.strafe *= -1; }
     }
-    if (target && !this.detour && throttle > 0) target = this.route(target, m.danger, dt);
+    if (target && !this.detour && (throttle > 0 || m.reverse)) target = this.route(target, m.danger, dt);
     this.drivingTo = target;
     let steer = 0;
     if (faceDir) {
@@ -655,10 +688,19 @@ export class AI {
       const want = Math.atan2(-faceDir.z, faceDir.x) + ang, err = wrap(want - v.heading);
       // dead zone: don't chase small bearing changes (turning the hull blooms the aim); casemates need it tighter;
       // frozen for a shot: only turn if the gun can't otherwise reach the target
-      if (Math.abs(err) < (v.spec.traverse ? 0.12 : 0.2) || (freeze && !v.arcNeed && Math.abs(err) < 0.9)) faceDir = null;
+      const dead = v.spec.traverse ? Math.min(0.12, v.spec.traverse * 0.5) : 0.2;   // a casemate must get the target inside its arc
+      if ((Math.abs(err) < dead && !v.arcNeed) || (freeze && !v.arcNeed && Math.abs(err) < 0.9)) faceDir = null;
       else { steer = Math.max(-1, Math.min(1, -err * 2.5)); if (Math.abs(steer) < 0.15) steer = 0; }
     }
-    if (!faceDir && target) {
+    if (!faceDir && target && m.reverse && throttle < 0) {
+      // backing up: point the tail at the target so the front stays toward the enemy
+      if (Math.hypot(target.x - v.pos.x, target.z - v.pos.z) < 4) throttle = 0;
+      else {
+        const want = Math.atan2(-(target.z - v.pos.z), target.x - v.pos.x) + Math.PI, diff = wrap(want - v.heading);
+        steer = Math.max(-1, Math.min(1, -diff * 2.2));
+        if (Math.abs(diff) > 1.3) throttle = Math.max(throttle, -0.2);
+      }
+    } else if (!faceDir && target) {
       if (Math.hypot(target.x - v.pos.x, target.z - v.pos.z) < 6) throttle = 0;
       else {
         const want = Math.atan2(-(target.z - v.pos.z), target.x - v.pos.x), diff = wrap(want - v.heading);
@@ -781,6 +823,8 @@ export class AI {
         if (c && this.team.aimingAt(c)) sc += 60;
         if (this.team.focus === T) sc += 50;
       }
+      // self-defence first: an enemy closing on us is the target, if a shell can reach it (min range 45 m)
+      if (d < 320) sc += 350 + (320 - d) * 2;
       const prev = this.shotsAt?.get(T);
       if (C.repeatPenalty && prev && now - prev.t < 40) sc -= C.repeatPenalty * Math.min(3, prev.n);
       cands.push([T, sc]);
@@ -832,7 +876,7 @@ export class AI {
     v.input.aim = point;
     const nat = v.spec.nation, sol = v.artySol;
     const settled = v.dispersion < v.spec.disp * (nat === 'usa' ? 1.5 : nat === 'france' ? 2.6 : 2.1);
-    if (nat === 'usa' && Math.abs(T.speed) > 3 && T.cls !== 'heavy') return;
+    if (nat === 'usa' && Math.abs(T.speed) > 3 && T.cls !== 'heavy' && T.pos.distanceTo(v.pos) > 320) return;   // waits for a sure shot, unless it's coming for us
     if (v.reloadLeft > 0 || v.shellsLeft <= 0 || !sol || sol.status !== 'ok' || v.arcNeed || (v.aimError ?? 1) > 0.02 || !settled || g.time < this.firstShot) return;
     const { origin, dir } = v.muzzleRay();
     const tr = g.traceArty(origin, dir.multiplyScalar(sol.v), A.g, v, 1 / 15);
@@ -843,23 +887,48 @@ export class AI {
       m.set(T, { n: p && g.time - p.t < 40 ? p.n + 1 : 1, t: g.time });
     }
   }
-  /** Firing positions well behind our lines near cover; relocate after a few shots or when threatened. */
+  /**
+   * Artillery positioning. Normally: firing positions well behind our lines near cover, moving after a few shots.
+   * Threatened (a spotted enemy closing in, or hit): first choice is to fight - the threat becomes the target
+   * while a shell can reach it. It relocates only when it can really get away (the threat is still far and a
+   * hidden spot further from it is close), then stops there and keeps firing. Too close to outrun: it stays and
+   * shoots; inside the gun's minimum range it backs away facing the threat to get its shot back. Destinations
+   * stay well inside the map (no running into the edge).
+   */
   artyMove(dt) {
-    const v = this.v, g = this.g, nat = v.spec.nation;
+    const v = this.v, g = this.g, nat = v.spec.nation, now = g.time, A = v.spec.arty, edge = MAP / 2 - 60;
     let threat = null, td = this.cfg.artillery.flee;
-    for (const c of this.team.known(5)) { const d = c.pos.distanceTo(v.pos); if (d < td) { td = d; threat = c; } }
+    for (const c of this.team.known(4)) { const d = c.pos.distanceTo(v.pos); if (d < td) { td = d; threat = c; } }
     const hurt = v.hp < (this.artyHp ?? v.hp) - 1; this.artyHp = v.hp;
-    if (hurt) this.hurtT = 3;
-    this.hurtT = Math.max(0, (this.hurtT || 0) - dt);
-    if (threat || this.hurtT > 0) {
-      const from = threat ? threat.pos : v.pos.clone().add(v.forward().multiplyScalar(30));
-      const away = v.pos.clone().sub(from).setY(0).normalize(), lim = MAP / 2 - 30;
-      const goal = v.pos.clone().addScaledVector(away, 70);
-      goal.z += v.team === 0 ? 30 : -30;
-      goal.x = Math.max(-lim, Math.min(lim, goal.x)); goal.z = Math.max(-lim, Math.min(lim, goal.z));
-      this.spot = null; this.shotsHere = 0;
-      this.beh = { kind: 'artillery', since: this.beh.since, why: threat ? 'relocating: enemy close' : 'relocating: hit' };
-      return { target: this.snap(goal), throttle: 1, faceDir: null };
+    if (hurt) this.hurtT = now;
+    const shooter = this.team.lastHitBy(v, 6), sh = shooter && this.team.contact(shooter);
+    if (!threat && sh) { threat = sh; td = sh.pos.distanceTo(v.pos); }
+    const clamp = (p) => (p ? new THREE.Vector3(Math.max(-edge, Math.min(edge, p.x)), 0, Math.max(-edge, Math.min(edge, p.z))) : p);
+    const setBeh = (why, dest) => { this.beh = { kind: 'artillery', since: this.beh.since, why, dest }; };
+    if (threat) {
+      const away = v.pos.clone().sub(threat.pos).setY(0).normalize(), toThreat = away.clone().negate();
+      const canShoot = this.artyShot?.T === threat.v;
+      // inside (or about to be inside) the minimum range: back away facing it, to get the shot back
+      if (td < A.minRange + 12) { setBeh('too close to shell: backing off'); return { target: clamp(v.pos.clone().addScaledVector(away, 25)), throttle: -0.9, reverse: true }; }
+      // can we get away? the threat is still far and a hidden spot further from it is close
+      if (!this.escape || now > this.escapeT) {
+        this.escapeT = now + 3;
+        const c = td > 120 ? findCover(this, { threats: [threat.pos], mode: 'hidden', radius: 90, samples: 6 }) : null;
+        this.escape = c && c.p.distanceTo(threat.pos) > td + 10 && Math.abs(c.p.x) < edge - 20 && Math.abs(c.p.z) < edge - 20 ? c.p : null;
+      }
+      // the sweet spot: loaded (or nearly) with a shell that reaches it -> shoot; during the long reload -> get out of sight
+      const loadedSoon = v.reloadLeft < 3 && v.shellsLeft > 0;
+      if (this.escape && !(canShoot && loadedSoon)) {
+        this.spot = this.escape.clone();                            // the escape point is the new firing spot (never drive back)
+        if (Math.hypot(this.escape.x - v.pos.x, this.escape.z - v.pos.z) > 6) { setBeh('relocating out of sight', this.escape); return { target: this.escape, throttle: 1, faceDir: null }; }
+        this.spot = this.escape.clone(); this.escape = null;       // made it: this is the new firing spot
+      } else {
+        // can't get away (or it is our best target): stand and fight, hull toward it if the gun needs it
+        setBeh(canShoot ? `self-defence: shelling ${threat.v.name.split(' · ')[0]}` : 'holding: no shot on the threat yet');
+        const aimP = canShoot && v.input.aim ? v.input.aim : threat.pos;   // the gun's aim point (with lead), not the tank
+        const faceDir = v.arcNeed || !canShoot ? aimP.clone().sub(v.pos).setY(0).normalize() : null;
+        return { target: null, throttle: 0, faceDir };
+      }
     }
     const foesInRange = this.team.known(1).some((c) => c.pos.distanceTo(v.pos) < v.spec.arty.maxRange);
     this.noLaneT = foesInRange && !this.artyShot ? (this.noLaneT || 0) + dt : 0;
@@ -867,11 +936,11 @@ export class AI {
     const relocN = { usa: 3, ussr: 6, germany: 4, france: 3 }[nat] || 4;
     const moveNow = this.shotsHere >= relocN && (v.weapon.type !== 'autoloader' || v.magReloading) && v.reloadLeft > 3;
     if (!this.spot || moveNow) {
-      this.spot = this.pickBush(230, 400) || this.snap(new THREE.Vector3(v.pos.x + (this.rng() - 0.5) * 120, 0, (v.team === 0 ? 1 : -1) * (360 + this.rng() * 50)));
+      this.spot = clamp(this.pickBush(230, 380) || this.snap(new THREE.Vector3(v.pos.x + (this.rng() - 0.5) * 120, 0, (v.team === 0 ? 1 : -1) * (330 + this.rng() * 40))));
       this.shotsHere = 0;
       this.team.claim(this, this.spot);
     }
-    this.beh = { kind: 'artillery', since: this.beh.since, why: this.artyShot ? `shelling ${this.artyShot.T.name.split(' · ')[0]}` : 'waiting for spotted targets', dest: this.spot };
+    setBeh(this.artyShot ? `shelling ${this.artyShot.T.name.split(' · ')[0]}` : 'waiting for spotted targets', this.spot);
     if (Math.hypot(this.spot.x - v.pos.x, this.spot.z - v.pos.z) > 5) return { target: this.spot, throttle: 1, faceDir: null };
     const aim = this.artyShot && v.input.aim;
     const faceDir = aim && v.arcNeed ? aim.clone().sub(v.pos).setY(0).normalize() : null;

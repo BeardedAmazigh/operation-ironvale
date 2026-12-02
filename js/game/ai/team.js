@@ -54,6 +54,8 @@ export class TeamAI {
     if ((this.planT -= dt) <= 0) { this.planT = 1; this.plan(); }
   }
   contact(e) { return this.contacts.get(e); }
+  /** The enemy that last hit this ally (if the team could tell who), within maxAge seconds. */
+  lastHitBy(ally, maxAge = 10) { const h = this.hitBy?.get(ally); return h && this.g.time - h.t <= maxAge && h.enemy.alive ? h.enemy : null; }
   /** Contacts seen within maxAge seconds. */
   known(maxAge = 6) { const now = this.g.time, out = []; for (const c of this.contacts.values()) if (now - c.t <= maxAge) out.push(c); return out; }
   isSpotted(e) { return e.spottedBy[this.team] > this.g.time; }
@@ -77,7 +79,11 @@ export class TeamAI {
   onDamage(victim, attacker) {
     if (!attacker || attacker.team === victim.team) return;
     const now = this.g.time;
-    if (victim.team === this.team) this.engaged.push({ ally: victim, enemy: attacker, t: now, known: this.isSpotted(attacker) });
+    if (victim.team === this.team) {
+      const known = this.isSpotted(attacker) || attacker.pos.distanceTo(victim.pos) < 150;
+      this.engaged.push({ ally: victim, enemy: attacker, t: now, known });
+      if (known) (this.hitBy ||= new Map()).set(victim, { enemy: attacker, t: now });
+    }
     else this.engaged.push({ ally: attacker, enemy: victim, t: now, known: true });
   }
   // ---------------------------------------------------------------- situation (public information)

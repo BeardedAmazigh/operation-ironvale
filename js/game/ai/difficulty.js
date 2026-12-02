@@ -31,7 +31,7 @@ export const DIFFICULTY = {
     angling: 0.4,                  // how well heavies keep their armour angled at the threat
     mistakes: 0.25,                // chance per re-plan of a positioning mistake (open ground, overextending, lingering)
     firstShot: [6, 9],             // s after the battle starts before AI may fire
-    artillery: { leadSpread: [0.5, 1.3], aimErr: 9, threatAware: false, repeatPenalty: 0, flee: 160 },
+    artillery: { leadSpread: [0.5, 1.3], aimErr: 9, threatAware: false, repeatPenalty: 0, flee: 220 },
   },
   normal: {
     key: 'normal', label: 'Normal', blurb: 'Balanced battles against competent AI opponents.',
@@ -59,7 +59,7 @@ export const DIFFICULTY = {
     angling: 0.85,
     mistakes: 0.03,
     firstShot: [3, 5],
-    artillery: { leadSpread: [0.8, 1.1], aimErr: 4, threatAware: true, repeatPenalty: 80, flee: 210 },
+    artillery: { leadSpread: [0.8, 1.1], aimErr: 4, threatAware: true, repeatPenalty: 80, flee: 280 },
   },
   hard: {
     key: 'hard', label: 'Hard', blurb: 'Challenging battles against tactical AI opponents.',
@@ -87,7 +87,7 @@ export const DIFFICULTY = {
     angling: 1,
     mistakes: 0,
     firstShot: [1, 2],
-    artillery: { leadSpread: [0.92, 1.04], aimErr: 1.5, threatAware: true, repeatPenalty: 120, flee: 240 },
+    artillery: { leadSpread: [0.92, 1.04], aimErr: 1.5, threatAware: true, repeatPenalty: 120, flee: 330 },
   },
 };
 export const DIFFICULTY_KEYS = ['easy', 'normal', 'hard'];

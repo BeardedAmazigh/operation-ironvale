@@ -14,7 +14,8 @@ export function scoreTarget(ai, T, c, dist) {
   const v = ai.v, cfg = ai.cfg, rnd = ai.rng;
   const hpF = T.hp / T.spec.hp;
   let s;
-  if (cfg.targetModel === 'nearest') s = 100 - dist * 0.35 + (1 - hpF) * 25;
+  const hitMe = ai.team.lastHitBy(v) === T;
+  if (cfg.targetModel === 'nearest') s = 100 - dist * 0.35 + (1 - hpF) * 25 + (hitMe ? 25 : 0);
   else {
     const alpha = v.weapon.type === 'autoloader' ? v.spec.ammo.AP.dmg * Math.max(1, v.magLeft) : v.spec.ammo.AP.dmg;
     s = 100 - dist * 0.16;
@@ -22,6 +23,10 @@ export function scoreTarget(ai, T, c, dist) {
     s += (1 - hpF) * 35 + (CLASS_VALUE[T.cls] ?? 10);
     const aim = ai.team.aimingAt(c || { pos: T.pos, aimYaw: T.heading + T.turretYaw });
     if (aim === v) s += 30; else if (aim && aim.hp < aim.spec.hp * 0.4) s += 22; else if (aim) s += 10;
+    // the biggest danger to me: the one that just hit me, one close by, one whose shot can finish me
+    if (hitMe) s += 45;
+    if (dist < 200) s += (200 - dist) * 0.22;
+    if (T.spec.ammo.AP.dmg >= v.hp) s += 28;
     if (Math.hypot(T.pos.x - CAP.x, T.pos.z - CAP.y) < CAP_R && ai.g.cap.team === T.team) s += 40;   // knocks the capture back
     if (c) s -= Math.min(25, c.vel.length() * 1.6) * (cfg.lead.quality < 0.9 ? 1 : 0.5);            // fast movers are hard to hit
     const job = ai.team.job(ai);
