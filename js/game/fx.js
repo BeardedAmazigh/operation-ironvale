@@ -279,6 +279,47 @@ export class Effects {
   }
 
   /** Autocannon round: a short flash and a puff, no point light (lights are costly at 5 rounds a second). */
+  /**
+   * After the shot: smoke keeps curling out of the barrel tip for a while (it follows the barrel as the hull
+   * rocks and the turret turns), thinning out; bigger guns smoke longer. Plus a slow, heavy cloud left hanging
+   * in front of the muzzle that drifts up and spreads.
+   */
+  muzzleTrail(vehicle, k = 1, small = false) {
+    const mz = vehicle.muzzles?.[(vehicle.barrelIdx + vehicle.muzzles.length - 1) % vehicle.muzzles.length];
+    if (!mz) return;
+    (this.trails ||= []).push({ mz, v: vehicle, t: 0, dur: small ? 0.7 : 1.4 + 1.3 * Math.min(1.6, k), k: small ? 0.35 : k, acc: 0 });
+    if (this.trails.length > 24) this.trails.shift();
+    if (small) return;
+    const o = mz.getWorldPosition(new THREE.Vector3()), d = new THREE.Vector3(1, 0, 0).transformDirection(mz.matrixWorld);
+    for (let i = 0; i < 7; i++) {                 // the hanging cloud
+      const f = 1.5 + Math.random() * 5 * k;
+      this.smoke.emit({ x: o.x + d.x * f + (Math.random() - 0.5) * 1.5, y: o.y + d.y * f + Math.random() * 0.8, z: o.z + d.z * f + (Math.random() - 0.5) * 1.5,
+        vx: d.x * 0.6 + (Math.random() - 0.5) * 0.5, vy: 0.35 + Math.random() * 0.4, vz: d.z * 0.6 + (Math.random() - 0.5) * 0.5,
+        life: 4.5 + Math.random() * 3, s0: 2.2 * k, s1: (7 + Math.random() * 4) * k, c0: [0.72, 0.7, 0.66], c1: [0.6, 0.59, 0.58], a0: 0.38, a1: 0, drag: 0.8, grav: -0.15 });
+    }
+  }
+  updateTrails(dt) {
+    if (!this.trails?.length) return;
+    const o = this.tmpO ||= new THREE.Vector3(), d = this.tmpD ||= new THREE.Vector3();
+    for (let i = this.trails.length - 1; i >= 0; i--) {
+      const T = this.trails[i];
+      T.t += dt;
+      if (T.t >= T.dur || !T.v.root.parent) { this.trails.splice(i, 1); continue; }
+      const fade = 1 - T.t / T.dur;
+      T.acc += dt * (8 + 26 * fade) * (T.k > 0.5 ? 1 : 0.6);        // fewer puffs as it thins out
+      if (T.acc < 1) continue;
+      T.mz.getWorldPosition(o); d.set(1, 0, 0).transformDirection(T.mz.matrixWorld);
+      while (T.acc >= 1) {
+        T.acc -= 1;
+        const sp = 0.4 + Math.random() * 0.9;
+        this.smoke.emit({ x: o.x + d.x * 0.2, y: o.y + d.y * 0.2, z: o.z + d.z * 0.2,
+          vx: d.x * sp + (Math.random() - 0.5) * 0.35, vy: d.y * sp + 0.5 + Math.random() * 0.5, vz: d.z * sp + (Math.random() - 0.5) * 0.35,
+          life: 1.4 + Math.random() * 1.2, s0: 0.28 * T.k + 0.12, s1: (1.6 + Math.random() * 1.4) * T.k + 0.5,
+          c0: [0.7, 0.68, 0.64], c1: [0.58, 0.57, 0.56], a0: 0.55 * fade + 0.1, a1: 0, drag: 1.4, grav: -0.55 });
+      }
+    }
+  }
+
   muzzleSmall(origin, dir) {
     for (let i = 0; i < 4; i++) {
       const sp = 3 + Math.random() * 6;
@@ -375,6 +416,7 @@ export class Effects {
 
   update(dt) {
     this.mush?.update(dt);
+    this.updateTrails(dt);
     this.smoke.update(dt);
     this.glow.update(dt);
     this.decals.update(dt);

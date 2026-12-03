@@ -970,11 +970,13 @@ class Game {
     const d = shot.origin.distanceTo(this.camera.position);
     if (shot.rapid) {                            // autocannon: small flash, sharp crack, light shake
       this.fx.muzzleSmall(shot.origin, shot.dir);
+      if (v.barrelIdx % 3 === 0) this.fx.muzzleTrail(v, 0.5, true);   // a wisp from the barrels every few rounds
       if (this.state !== 'preview') this.audio.gunshot(v, shot.origin, v === this.player);
       if (v === this.player) this.shake = Math.max(this.shake, 0.12);
       return true;
     }
     this.fx.muzzle(shot.origin, shot.dir, v.spec.blast || 1);
+    this.fx.muzzleTrail(v, v.spec.blast || 1);                   // smoke curling from the barrel afterwards, and a hanging cloud
     if (this.state !== 'preview') this.audio.gunshot(v, shot.origin, v === this.player);
     if (v === this.player) this.shake = Math.max(this.shake, 0.55 * (v.spec.blast || 1));
     else this.shake = Math.max(this.shake, Math.max(0, 0.3 - d / 400));

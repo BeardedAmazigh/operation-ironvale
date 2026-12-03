@@ -818,6 +818,7 @@ export class Vehicle {
     // --- turret and gun follow the aim point at limited speed
     if (this.alive && this.input.aim) this.aimAt(this.input.aim, dt);
     if (hy) this.updateHydro(dt);
+    if (this.rock) this.updateRecoil(dt);
     this.turret.rotation.y = this.turretYaw;
     this.gun.rotation.z = this.gunPitch;
 
@@ -1162,10 +1163,45 @@ export class Vehicle {
     // bloom: a cannon shot throws the aim off; an autoloader's rammer less; an autocannon walks it a little per round
     if (W.type === 'autocannon') this.dispersion = Math.min(this.spec.disp * 3, this.dispersion + this.spec.disp * 0.3);
     else this.dispersion *= W.type === 'autoloader' ? 1.6 : 1.9;
-    const kick = (W.type === 'autocannon' ? 0.1 : 0.6) * (this.spec.blast || 1) * Math.sqrt(55 / (this.mass || 55)); // big guns rock light hulls hardest
-    this.pitchV += kick * Math.cos(this.turretYaw);
-    this.rollV -= kick * Math.sin(this.turretYaw);
+    this.recoilKick(W.type === 'autocannon' ? 0.12 : W.type === 'autoloader' ? 0.85 : 1);
     return { origin, dir: dir.clone(), vel: dir.multiplyScalar(am.speed), ammoType: type, ammo: am, owner: this, rapid: W.type === 'autocannon' };
+  }
+
+  /**
+   * Firing recoil on the hull. The shot shoves the hull opposite to the gun: fired forward, the nose rocks up and
+   * back; fired backward, the other way; fired to a side, the hull rolls away from it (more than it pitches: a
+   * tank is narrower than long); gun elevation adds pitch (part of the recoil pushes down). The size of the rock
+   * comes from the calibre (blast), the weight (heavy hulls barely move, a big gun on a light hull rocks hard)
+   * and how high the gun sits. Visual springs on the hull mesh (the terrain suspension stays untouched); the gun
+   * rides on the hull, so a shot fired while it still rocks is really thrown off.
+   */
+  recoilKick(power = 1) {
+    const s = this.spec, d = s.dims, m = this.mass || 50, R = (this.rock ||= { p: 0, pv: 0, r: 0, rv: 0, sx: 0, sxv: 0, sz: 0, szv: 0 });
+    const blast = s.blast || 1, light = Math.pow(50 / m, 0.7), tall = 0.8 + 0.4 * Math.min(1.5, (d.H + (d.th || 0.6)) / 1.9);
+    const peak = Math.min(0.13, 0.06 * Math.pow(blast, 1.35) * light * tall * power);    // rad: about 3.5° for a 105 mm on a 50 t tank
+    const w = this.rockW = 2 * Math.PI * 1.9 * Math.pow(50 / m, 0.22), v0 = (peak * w) / 0.78;
+    const yaw = this.turretYaw, el = Math.max(-0.2, Math.min(0.8, this.gunPitch || 0));
+    R.pv += v0 * (Math.cos(yaw) * Math.cos(el) + 0.35 * Math.sin(el));            // nose up when firing forward
+    R.rv += v0 * 1.3 * Math.sin(yaw) * Math.cos(el);                               // roll away from a side shot (firing side lifts)
+    const slide = 1.6 * peak * w;                                                   // hull shoved back on its suspension
+    R.sxv -= slide * Math.cos(yaw); R.szv += slide * Math.sin(yaw);
+  }
+  /** Recoil springs: a couple of fading rocks (low damping), the slide settles without bouncing. */
+  updateRecoil(dt) {
+    const R = this.rock;
+    if (!R) return;
+    const w = this.rockW || 12, k = w * w, cRock = 2 * 0.26 * w, cSlide = 2 * 0.7 * w;
+    R.pv += (-k * R.p - cRock * R.pv) * dt; R.p += R.pv * dt;
+    R.rv += (-k * R.r - cRock * R.rv) * dt; R.r += R.rv * dt;
+    R.sxv += (-k * R.sx - cSlide * R.sxv) * dt; R.sx += R.sxv * dt;
+    R.szv += (-k * R.sz - cSlide * R.szv) * dt; R.sz += R.szv * dt;
+    const hy = this.hydro, base = hy ? hy.posture : 0;
+    this.body.rotation.z = base + R.p;
+    this.body.rotation.x = R.r;
+    this.body.position.x = R.sx; this.body.position.z = R.sz;
+    if (Math.abs(R.p) + Math.abs(R.r) + Math.abs(R.pv) + Math.abs(R.rv) + Math.abs(R.sx) + Math.abs(R.sz) < 1e-4 && !hy) {
+      this.rock = null; this.body.rotation.set(0, 0, 0); this.body.position.x = this.body.position.z = 0;
+    }
   }
 
   /**
@@ -1186,9 +1222,7 @@ export class Vehicle {
     this.lastFire = this.game.time;
     this.recoil = 0;
     this.dispersion *= 1.8;
-    const kick = 0.9 * (this.spec.blast || 1) * Math.sqrt(55 / (this.mass || 55));
-    this.pitchV += kick * Math.cos(this.turretYaw);
-    this.rollV -= kick * Math.sin(this.turretYaw);
+    this.recoilKick(1.15);                                   // howitzer: a big, high-angle shove
     return { origin, dir: dir.clone(), vel: dir.multiplyScalar(speed), ammoType: type, ammo: am, owner: this, arty: this.spec.arty };
   }
 
