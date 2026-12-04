@@ -420,7 +420,10 @@ export class AI {
     const cfg = this.cfg, now = this.g.time, v = this.v;
     if (v.reloadLeft > 0 || (v.aimError ?? 1) > 0.03) { this.readySince = 0; this.dispBest = 0; return cfg.aimSettle; }
     this.readySince ||= now;
-    if (dist < 60) return Math.max(cfg.aimSettle, 2.2);
+    if (dist < 80) {   // point-blank: the circle is far smaller than the tank, take the shot (moving or not)
+      const half = Math.min(T.spec.dims.W, T.spec.dims.H + T.spec.dims.th) * 0.5, perUnit = (v.spec.disp * dist) / 100;
+      return Math.max(cfg.aimSettle, Math.min(6, (half * 0.85) / Math.max(1e-3, perUnit)), dist < 60 ? 2.2 : 0);
+    }
     // judged: fire as soon as the aiming circle at this range fits inside the target (a good player doesn't wait
     // for a perfect aim on a big, close tank); aimFit < 1 demands a comfortable fit
     if (cfg.aimFit) {
@@ -643,7 +646,8 @@ export class AI {
     // gun can't reach the target (depression/elevation): drive to a better firing position
     if (T && v.elevNeed && !holding && this.kind !== 'arty') {
       this.elevT = (this.elevT || 0) + dt;
-      const toward = v.elevNeed < 0 ? 1 : -1;
+      // target below the gun: roll forward onto a crest, except point-blank where backing off gives the angle
+      const toward = v.elevNeed < 0 ? (to.length() < 30 ? -1 : 1) : -1;
       faceDir = null;
       target = this.elevT > 4 ? v.pos.clone().add(new THREE.Vector3(-to.z, 0, to.x).normalize().multiplyScalar(this.strafe * 25)) : null;
       if (!target) {
@@ -663,7 +667,7 @@ export class AI {
     if (T && cfg.fireDiscipline >= 1 && !this.detour && this.unstick <= 0 && this.kind !== 'scout' && v.reloadLeft < 0.4 && !m.noStop && !(v.magazine && v.magReloading)) {
       const urgentCap = this.beh.kind === 'defend' && g.cap.progress[1 - v.team] > 45;
       const dist = to.length();
-      if (!urgentCap && dist > 40 && dist < 420 && this.g.time > this.firstShot) {
+      if (!urgentCap && dist > 12 && dist < 420 && this.g.time > this.firstShot) {
         this.stopT = (this.stopT || 0) + dt;
         if (this.stopT < cfg.aimWaitMax + 1.5) { throttle = 0; target = null; freeze = true; }
       }

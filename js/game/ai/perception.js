@@ -68,7 +68,15 @@ function aimCandidates(shooter, T) {
 export function chooseShot(ai, T) {
   const v = ai.v, cfg = ai.cfg, g = ai.g, sp = v.spec.ammo;
   const toLocal = (p) => { const o = p.clone().sub(T.pos), f = T.forward(), r = T.right(); return [o.dot(f), o.dot(r), o.y]; };
-  const cands = aimCandidates(v, T);
+  let cands = aimCandidates(v, T);
+  // point-blank: only points the gun can dip to (otherwise it sits at its depression stop); the turret if none
+  const dist = T.pos.distanceTo(v.pos);
+  if (dist < 35) {
+    const gunY = v.pos.y + v.spec.dims.H + (v.spec.dims.th || 0.6) * 0.6, dep = -(v.spec.depTotal ?? -v.spec.elev[0]) + 0.02;
+    const reach = cands.filter(([, p]) => Math.atan2(p.y - gunY, Math.max(1, Math.hypot(p.x - v.pos.x, p.z - v.pos.z))) > dep);
+    if (reach.length) cands = reach.some(([n]) => n === 'centre') ? reach : [...reach, reach[reach.length - 1]];
+    else cands = [['turret', T.pos.clone().setY(T.pos.y + T.spec.dims.H + (T.spec.dims.th || 0.6) * 0.6)]];
+  }
   let pick = cands[cands.length - 1], state = 'unknown';
   if (cfg.aimPoint === 'mixed' && v.spec.disp * T.pos.distanceTo(v.pos) / 100 < 0.7) {
     const r = ai.rng();
@@ -89,6 +97,7 @@ export function chooseShot(ai, T) {
       if (!best || rank[r.state] > rank[best.state]) best = { name, p, state: r.state, ammo: 'AP' };
       if (r.state === 'good') break;
     }
+    if (!best) { const [name, p] = cands[cands.length - 1]; best = { name, p, state: g.predictPen(v, T, p, 'AP').state, ammo: 'AP' }; }   // every spot was too small: take what's left
   } else {
     let r = g.predictPen(v, T, pick[1], 'AP');
     if (r.state === 'blocked' && cfg.aimPoint === 'mixed' && pick !== cands[cands.length - 1]) { pick = cands[cands.length - 1]; r = g.predictPen(v, T, pick[1], 'AP'); }

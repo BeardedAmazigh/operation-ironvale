@@ -1008,7 +1008,18 @@ export class Vehicle {
     let wantYaw = yaw;
     this.arcNeed = 0;
     if (s.traverse) { if (yaw > s.traverse) { wantYaw = s.traverse; this.arcNeed = 1; } else if (yaw < -s.traverse) { wantYaw = -s.traverse; this.arcNeed = -1; } }
-    const dYaw = Math.atan2(Math.sin(wantYaw - this.turretYaw), Math.cos(wantYaw - this.turretYaw));
+    let dYaw = Math.atan2(Math.sin(wantYaw - this.turretYaw), Math.cos(wantYaw - this.turretYaw));
+    // big swings while the hull is turning: go whichever way reaches the target first. The hull's turn carries the
+    // turret with it; turning the shortest way relative to the hull can mean chasing a target the hull keeps
+    // turning away (turret and hull cancel out and the gun barely moves). Kept until close, so it never dithers.
+    if (!s.traverse && Math.abs(dYaw) > 1.2) {
+      const w = s.turretSpeed, r = this.yawRate || 0, dPos = dYaw > 0 ? dYaw : dYaw + 2 * Math.PI, dNeg = 2 * Math.PI - dPos;
+      const tPos = w - r > 0.05 ? dPos / (w - r) : Infinity, tNeg = w + r > 0.05 ? dNeg / (w + r) : Infinity;
+      // re-judged every frame (the hull may start or stop turning), switching only when the other way is clearly faster
+      if (!this.swingDir) this.swingDir = tPos <= tNeg ? 1 : -1;
+      else if (this.swingDir > 0 ? tPos > tNeg * 1.3 : tNeg > tPos * 1.3) this.swingDir = -this.swingDir;
+      dYaw = this.swingDir > 0 ? dPos : -dNeg;
+    } else this.swingDir = 0;
     const stepY = s.turretSpeed * dt;
     const prev = this.turretYaw;
     this.turretYaw += Math.max(-stepY, Math.min(stepY, dYaw));

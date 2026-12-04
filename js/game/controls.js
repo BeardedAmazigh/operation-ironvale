@@ -18,15 +18,18 @@ export const ACTIONS = [
   ['reload', 'Reload magazine (autoloaders, autocannon)'],
   ['repair', 'Use repair kit'],
   ['siege', 'Siege mode (Swedish tank destroyer)'],
+  ['mapSmaller', 'Minimap smaller'],
+  ['mapBigger', 'Minimap bigger'],
 ];
 const DEFAULTS = {
   forward: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
   ap: ['Digit1', 'Numpad1'], he: ['Digit2', 'Numpad2'], sp: ['Digit3', 'Numpad3'], sniper: ['ShiftLeft', 'ShiftRight'], mute: ['KeyM'], pause: ['KeyP', 'Escape'], board: ['Tab'], reload: ['KeyR'], repair: ['Digit4', 'Numpad4'], siege: ['KeyX'],
+  mapSmaller: ['Minus', 'NumpadSubtract'], mapBigger: ['Equal', 'NumpadAdd'],
 };
 // Labels for physical positions that differ from QWERTY
 const PRESETS = {
   qwerty: {},
-  azerty: { KeyQ: 'A', KeyA: 'Q', KeyW: 'Z', KeyZ: 'W', KeyM: ',', Semicolon: 'M', Digit1: '1 (&)', Digit2: '2 (é)', Digit3: '3 (")', Digit4: "4 (')", Comma: ';' },
+  azerty: { KeyQ: 'A', KeyA: 'Q', KeyW: 'Z', KeyZ: 'W', KeyM: ',', Semicolon: 'M', Digit1: '1 (&)', Digit2: '2 (é)', Digit3: '3 (")', Digit4: "4 (')", Comma: ';', Minus: ')', Equal: '=' },
   qwertz: { KeyY: 'Z', KeyZ: 'Y' },
 };
 export const LAYOUT_NAMES = { qwerty: 'QWERTY', azerty: 'AZERTY', qwertz: 'QWERTZ' };
@@ -83,7 +86,7 @@ export class Controls {
     if (code.startsWith('Digit')) return code.slice(5);
     if (code.startsWith('Numpad')) return 'Num ' + code.slice(6);
     return ({ ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', ShiftLeft: 'Shift', ShiftRight: 'R-Shift', Space: 'Space', Escape: 'Esc',
-      ControlLeft: 'Ctrl', AltLeft: 'Alt', Tab: 'Tab', Enter: 'Enter', CapsLock: 'Caps', Backquote: '`', Semicolon: ';', Comma: ',', Period: '.' })[code] || code;
+      ControlLeft: 'Ctrl', AltLeft: 'Alt', Tab: 'Tab', Enter: 'Enter', CapsLock: 'Caps', Backquote: '`', Semicolon: ';', Comma: ',', Period: '.', Minus: '-', Equal: '=', NumpadSubtract: 'Num -', NumpadAdd: 'Num +' })[code] || code;
   }
   primary(action) { return this.label(this.binds[action]?.[0]); }
   /** Movement keys as one string, e.g. "ZQSD" on AZERTY. */

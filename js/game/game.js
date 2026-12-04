@@ -578,6 +578,7 @@ class Game {
       });
     }
     this.buildTeamBar();
+    this.setMinimapSize(0);
     this.battleLeft = BATTLE_TIME;
     this.spectate = null;
     this.outcome = null;
@@ -712,7 +713,7 @@ class Game {
       ? '<p>Left stick: drive and turn · Drag on the right: aim the turret · FIRE: shoot · AP/HE: switch ammo · SCOPE: sniper view</p>'
       : `<table><tr><td>${this.controls.primary('forward')} / ${this.controls.primary('back')}</td><td>Forward / reverse</td></tr><tr><td>${this.controls.primary('left')} / ${this.controls.primary('right')}</td><td>Turn (on the spot when stopped)</td></tr>
         <tr><td>Mouse</td><td>Aim turret and gun</td></tr><tr><td>Right click</td><td>Auto-aim: lock the gun on the enemy under the reticle (aims at the tank's centre, no weak spots); right click again to release</td></tr><tr><td>Left click</td><td>Fire</td></tr><tr><td>${this.controls.primary('ap')} / ${this.controls.primary('he')}</td><td>Armour piercing / high explosive</td></tr>
-        <tr><td>${this.controls.primary('sniper')} · wheel</td><td>Sniper view · zoom</td></tr><tr><td>${this.controls.primary('sniper')} (artillery)</td><td>Artillery view: the mouse moves the aim point over the map, the wheel sets the height; the line is the real shell path (red: blocked or out of range)</td></tr><tr><td>${this.controls.primary('reload')}</td><td>Reload the magazine early (autoloaders, autocannon)</td></tr><tr><td>${this.controls.primary('repair')}</td><td>Repair kit (fixes a broken track, 30 s cooldown)</td></tr><tr><td>${this.controls.primary('siege')}</td><td>Siege mode on/off (Swedish tank destroyer: much better accuracy and gun angles, crawling speed; 2 s to switch, no moving or firing meanwhile)</td></tr><tr><td>Click (when destroyed)</td><td>Watch the next ally</td></tr><tr><td>${this.controls.primary('board')} (hold)</td><td>Scoreboard</td></tr><tr><td>${this.controls.primary('mute')}</td><td>Mute</td></tr><tr><td>Esc · ${this.controls.primary('pause')}</td><td>Pause</td></tr></table>
+        <tr><td>${this.controls.primary('sniper')} · wheel</td><td>Sniper view · zoom</td></tr><tr><td>${this.controls.primary('sniper')} (artillery)</td><td>Artillery view: the mouse moves the aim point over the map, the wheel sets the height; the line is the real shell path (red: blocked or out of range)</td></tr><tr><td>${this.controls.primary('reload')}</td><td>Reload the magazine early (autoloaders, autocannon)</td></tr><tr><td>${this.controls.primary('repair')}</td><td>Repair kit (fixes a broken track, 30 s cooldown)</td></tr><tr><td>${this.controls.primary('siege')}</td><td>Siege mode on/off (Swedish tank destroyer: much better accuracy and gun angles, crawling speed; 2 s to switch, no moving or firing meanwhile)</td></tr><tr><td>${this.controls.primary('mapSmaller')} · ${this.controls.primary('mapBigger')}</td><td>Minimap smaller / bigger (remembered)</td></tr><tr><td>Click (when destroyed)</td><td>Watch the next ally</td></tr><tr><td>${this.controls.primary('board')} (hold)</td><td>Scoreboard</td></tr><tr><td>${this.controls.primary('mute')}</td><td>Mute</td></tr><tr><td>Esc · ${this.controls.primary('pause')}</td><td>Pause</td></tr></table>
         <p>Tank destroyers have a fixed casemate: the gun only swings ±12°, so turn the hull to aim. They hit hardest, aim best and hide best, but reload slowly and have weak sides. A hit on a tank's front or rear wheel knocks its track off and immobilises it until repaired (automatically after 15 s, or instantly with the repair kit).</p>
         <p>Spotting: you see enemies inside your view range minus their camouflage, if nothing blocks the line of sight; allies share what they spot. Scouts see furthest and hide best, heavies the least. Standing in a bush (+28%) or beside a tree you knocked down (+18%) boosts camo; moving lowers it for heavier tanks; firing cuts it sharply for 4 s. The SPOTTED! lamp means the enemy can see you.</p>
         <p>AI difficulty (Easy, Normal or Hard) is set on the battle screen: harder AI reacts faster and plays smarter (cover, flanking, focus fire, weak spots), never with better stats or knowledge of tanks its team hasn't spotted.</p>
@@ -779,6 +780,25 @@ class Game {
     this.ui.dlog.prepend(el);
     while (this.ui.dlog.children.length > 7) this.ui.dlog.lastChild.remove();
     return el;
+  }
+  /**
+   * Minimap size (keys ) and = by default): steps from 140 to 420 px, capped to 60% of the window height,
+   * remembered. The canvas is redrawn at the new size; the damage log and stats sit just above it.
+   */
+  setMinimapSize(step = 0) {
+    const SIZES = [140, 170, 200, 240, 290, 350, 420];
+    let i = this.mmIndex ?? Math.max(0, SIZES.indexOf(store.get('game:minimap', 200)));
+    if (i < 0) i = 2;
+    const cap = Math.max(140, Math.floor((window.innerHeight || 800) * 0.6));
+    i = Math.max(0, Math.min(SIZES.length - 1, i + step));
+    while (i > 0 && SIZES[i] > cap) i--;
+    this.mmIndex = i;
+    const size = SIZES[i];
+    store.set('game:minimap', size);
+    this.shell?.style.setProperty('--mm', `${size}px`);
+    const c = this.ui?.mini;
+    if (c && c.width !== size) { c.width = size; c.height = size; this.drawMinimap?.(); }
+    if (step) this.msg(`MINIMAP ${size} PX`, 'saved');
   }
   /** The three battle stats under the damage log (damage dealt, damage blocked by your armour, assisted). */
   updateDlStats() {
@@ -850,6 +870,8 @@ class Game {
       if (acts.includes('repair')) this.playerRepair();
       if (acts.includes('reload')) this.playerReload();
       if (acts.includes('siege')) this.playerSiege();
+      if (acts.includes('mapSmaller')) this.setMinimapSize(-1);
+      if (acts.includes('mapBigger')) this.setMinimapSize(1);
     }, true);
     on(window, 'keyup', (e) => { this.controls.release(e); if (this.controls.actionsFor(e).includes('board')) this.showBoard(false); });
     on(window, 'blur', () => this.controls.clear());
