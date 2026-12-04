@@ -238,6 +238,17 @@ export class Effects {
     this.tracerGeo = new THREE.CylinderGeometry(0.06, 0.06, 1, 6).rotateZ(-Math.PI / 2).translate(-0.5, 0, 0);
     this.lights = [];
     this.debris = [];
+    // flash lights: a fixed pool that always stays in the scene (dark when unused). The number of lights is part
+    // of every material's shader, so adding/removing a light per flash recompiled all of them mid-battle
+    // (multi-second freezes on some GPUs). With a constant count nothing recompiles.
+    this.lightPool = Array.from({ length: 4 }, () => { const l = new THREE.PointLight(0xffa040, 0, 40, 1.6); scene.add(l); return l; });
+  }
+  /** Build effect objects that would otherwise be created on first use (their shaders compile at battle start). */
+  prewarm(lite = false, at = null) {
+    if (!this.mush) this.mush = new MushroomClouds(this.scene, lite);
+    // one tracer of each colour in view for the compile pass; returns the clean-up
+    const tmp = [0xff7a2a, 0xffd27a].map((c) => { const s = { ammoType: c === 0xff7a2a ? 'HE' : 'AP' }; this.tracer(s); if (at) s.tracer.position.copy(at); return s; });
+    return () => tmp.forEach((s) => this.removeTracer(s));
   }
   setFog(fog, scale) {
     for (const p of [this.smoke, this.glow]) {
@@ -248,9 +259,10 @@ export class Effects {
     }
   }
   flashLight(pos, color = 0xffa040, intensity = 300, dur = 0.15, dist = 40) {
-    const l = new THREE.PointLight(color, intensity, dist, 1.6);
-    l.position.copy(pos);
-    this.scene.add(l);
+    // a free pool light, else the one closest to fading out
+    let l = this.lightPool.find((x) => !this.lights.some((L) => L.l === x));
+    if (!l) { const old = this.lights.reduce((a, b) => (b.dur - b.t < a.dur - a.t ? b : a)); l = old.l; this.lights.splice(this.lights.indexOf(old), 1); }
+    l.color.set(color); l.intensity = intensity; l.distance = dist; l.position.copy(pos);
     this.lights.push({ l, t: 0, dur, i0: intensity });
   }
 
@@ -336,7 +348,11 @@ export class Effects {
 
   tracer(shell) {
     const color = shell.ammoType === 'HE' ? 0xff7a2a : 0xffd27a;
-    const m = new THREE.Mesh(this.tracerGeo, new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    // shared materials (one per colour): a material per shell, disposed on impact, freed its shader whenever no
+    // other tracer was in flight, so the next shot recompiled it
+    const mats = (this.tracerMats ||= new Map());
+    if (!mats.has(color)) mats.set(color, new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const m = new THREE.Mesh(this.tracerGeo, mats.get(color));
     if (shell.rapid) m.scale.set(2.6, 0.7, 0.7); else if (shell.big) m.scale.set(5, 2.2 * shell.big, 2.2 * shell.big); else m.scale.set(4, 1.4, 1.4);
     this.scene.add(m);
     shell.tracer = m;
@@ -349,7 +365,6 @@ export class Effects {
   removeTracer(shell) {
     if (!shell.tracer) return;
     this.scene.remove(shell.tracer);
-    shell.tracer.material.dispose();
     shell.tracer = null;
   }
 
@@ -425,7 +440,7 @@ export class Effects {
       L.t += dt;
       const k = Math.max(0, 1 - L.t / L.dur);
       L.l.intensity = L.i0 * k * k;
-      if (L.t >= L.dur) { this.scene.remove(L.l); L.l.dispose(); this.lights.splice(i, 1); }
+      if (L.t >= L.dur) { L.l.intensity = 0; this.lights.splice(i, 1); }
     }
     for (let i = this.debris.length - 1; i >= 0; i--) {
       const d = this.debris[i];
@@ -442,7 +457,7 @@ export class Effects {
   }
   clear() {
     this.smoke.clear(); this.glow.clear();
-    this.lights.forEach((L) => { this.scene.remove(L.l); L.l.dispose(); });
+    this.lights.forEach((L) => { L.l.intensity = 0; });
     this.lights = [];
     this.debris = [];
   }

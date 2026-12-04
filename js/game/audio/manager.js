@@ -17,7 +17,8 @@ export class AudioManager {
     this.ctx = null;
     this.buffers = {};
     this.vol = { ...DEFAULT_VOL, ...store.get('ti:vol', {}) };
-    this.style = store.get('ti:sstyle', 'cartoon') === 'realistic' ? 'realistic' : 'cartoon';
+    // Realistic is the default (a new key, so earlier saved choices start on Realistic once; the menu still switches)
+    this.style = store.get('ti:sstyle2', 'realistic') === 'cartoon' ? 'cartoon' : 'realistic';
     this.muted = (() => { try { return localStorage.getItem('ti:sound') === '0'; } catch { return false; } })();
     this.voices = [];
     this.engines = [];
@@ -91,7 +92,7 @@ export class AudioManager {
    */
   async setStyle(style) {
     this.style = style;
-    store.set('ti:sstyle', style);
+    store.set('ti:sstyle2', style);
     if (!this.ctx) return;
     await this.ready;
     const T = this.synthTable(), fresh = {};

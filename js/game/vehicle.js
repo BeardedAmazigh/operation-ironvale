@@ -38,7 +38,7 @@ function contactShadowMat() {
 }
 
 let MATS = null;
-function materials() {
+export function materials() {
   if (MATS) return MATS;
   MATS = {
     steel: paperMaterial('#8e8f89'),
@@ -1237,6 +1237,7 @@ export class Vehicle {
   }
   repairTracks() {
     this.tracksBroken = [false, false];
+    this.trackedBy = null;
     this.trackMeshes.forEach((m) => m && (m.visible = true));
   }
   get immobile() { return this.tracksBroken[0] || this.tracksBroken[1]; }

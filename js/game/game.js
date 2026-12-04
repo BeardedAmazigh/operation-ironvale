@@ -10,7 +10,7 @@ import { THEMES, THEME_KEYS } from './themes.js';
 import { World, MAP, SPAWN_PLAYER, SPAWN_ENEMY, CAP, CAP_R } from './world.js';
 /** Seconds a team needs inside the flag circle, uncontested, to capture it. */
 const CAP_TIME = 90;
-import { Vehicle, SPECS, KIT_COOLDOWN } from './vehicle.js';
+import { Vehicle, SPECS, KIT_COOLDOWN, materials as vehicleMaterials } from './vehicle.js';
 import { NATIONS, NATION_KEYS, ARTY_NATIONS, CLASS_KEYS, CLASSES, SHELLS } from './nations.js';
 import { Effects } from './fx.js';
 import { GameAudio, CATEGORIES } from './audio.js';
@@ -326,6 +326,7 @@ class Game {
         <div class="g-roster ally"></div><div class="g-roster foe"></div>
         <div class="g-spec"></div>
         <div class="g-dlog" aria-live="polite"></div>
+        <div class="g-dlstats" title="This battle: damage you dealt · damage your armour blocked · damage allies dealt to enemies you spotted or tracked"><span>DAMAGE <b class="s-dmg">0</b></span><span>BLOCKED <b class="s-blk">0</b></span><span>ASSISTED <b class="s-ast">0</b></span></div>
         <div class="g-lamp" title="You have been spotted">SPOTTED!</div>
         <div class="g-camo"></div>
         <div class="g-board" hidden></div>
@@ -365,7 +366,7 @@ class Game {
     const $ = (s) => shell.querySelector(s);
     this.ui = {
       countA: $('.g-count.ally'), countE: $('.g-count.foe'), timer: $('.g-timer'), capA: $('.g-capbar .a'), capE: $('.g-capbar .e'), capTxt: $('.g-captxt'),
-      rosterA: $('.g-roster.ally'), rosterE: $('.g-roster.foe'), spec: $('.g-spec'), dlog: $('.g-dlog'), board: $('.g-board'), lamp: $('.g-lamp'), camo: $('.g-camo'), tankview: $('.g-tankview canvas'), kit: $('.g-kit'), repair: $('.g-repair'), repairKey: $('.g-repair kbd'), repairTxt: $('.g-repair small'), repairCd: $('.g-repcd'), mini: $('.g-minimap'), xhair: $('.g-xhair'), disp: $('.g-disp'), reload: $('.g-reload'),
+      rosterA: $('.g-roster.ally'), rosterE: $('.g-roster.foe'), spec: $('.g-spec'), dlog: $('.g-dlog'), dlStats: $('.g-dlstats'), board: $('.g-board'), lamp: $('.g-lamp'), camo: $('.g-camo'), tankview: $('.g-tankview canvas'), kit: $('.g-kit'), repair: $('.g-repair'), repairKey: $('.g-repair kbd'), repairTxt: $('.g-repair small'), repairCd: $('.g-repcd'), mini: $('.g-minimap'), xhair: $('.g-xhair'), disp: $('.g-disp'), reload: $('.g-reload'),
       xinfo: $('.g-xinfo'), lockon: $('.g-lockon'), lockd: $('.g-lockd span'), xtime: $('.g-xtime'), xmag: $('.g-xmag'), msgs: $('.g-msgs'), bars: $('.g-bars'), dmgdir: $('.g-dmgdir'), flash: $('.g-flash'), scope: $('.g-scope'), zoom: $('.g-zoom'),
       hp: $('.g-hp i'), hpTxt: $('.g-hp b'), speed: $('.g-speed b'), ammo: [...shell.querySelectorAll('.g-ammo button')], rl: $('.g-rl span'), mag: $('.g-mag'), pips: $('.g-pips'), acbar: $('.g-acbar i'), magTxt: $('.g-mag small'),
       tsides: [0, 1].map((t) => { const e = $(`.g-tside.${t ? 'foe' : 'ally'}`); return { fill: e.querySelector('.g-thp .f'), ghost: e.querySelector('.g-thp .g'), txt: e.querySelector('.g-thp b'), icons: e.querySelector('.g-ticons') }; }),
@@ -584,7 +585,8 @@ class Game {
     this.cap.progress = [0, 0]; this.cap.team = null;
     this.setAmmo('AP', true);
     this.camYaw = Math.PI / 2; this.camPitch = -0.08; this.camDist = 13; this.setSniper(false);
-    this.stats = { shots: 0, hits: 0, damage: 0, kills: 0, taken: 0 };
+    this.stats = { shots: 0, hits: 0, damage: 0, kills: 0, taken: 0, assist: 0, assistSpot: 0, assistTrack: 0 };
+    this.statsShown = null;
     this.state = 'playing';
     this.audio.siren(false); this.audio.stopAll(); this.servoT = this.servoE = null; this.audio.hold(false); this.audio.startAmbience(this.mapKey);
     this.mechState = new WeakMap(); this.hpWarned = false;
@@ -598,6 +600,16 @@ class Game {
     this.resize();
     this.lockPointer();
     this.banner('BATTLE STARTS', `Destroy the enemy team or capture the flag · AI ${DIFFICULTY[this.difficulty].label}`);
+    // compile every shader now (all tanks, effects, the artillery mushroom cloud) instead of on first use mid-battle
+    // (hidden enemies and the wreck material too: they would otherwise compile when first spotted / first destroyed)
+    const unwarm = this.fx.prewarm(this.quality < 1, this.player.pos);
+    const vis = this.vehicles.map((v) => v.root.visible);
+    this.vehicles.forEach((v) => { v.root.visible = true; });
+    const probe = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), vehicleMaterials().wreck);
+    probe.position.copy(this.player.pos); this.scene.add(probe);
+    try { this.renderer.compile(this.scene, this.camera); } catch { /* best effort */ }
+    this.scene.remove(probe); probe.geometry.dispose(); unwarm();
+    this.vehicles.forEach((v, i) => { v.root.visible = vis[i]; });
   }
   lockPointer() {
     if (this.touch) return;
@@ -654,6 +666,7 @@ class Game {
         <div><span>Score</span><b>${score.toLocaleString('en-US')}</b></div><div><span>Best</span><b>${best.toLocaleString('en-US')}</b></div>
         <div><span>Your kills</span><b>${s.kills}</b></div><div><span>Damage dealt</span><b>${Math.round(s.damage).toLocaleString('en-US')}</b></div>
         <div><span>Accuracy</span><b>${acc}%</b></div><div><span>Survived</span><b>${this.player.alive ? 'Yes' : 'No'}</b></div>
+        <div><span>Damage blocked</span><b>${Math.round(ps.blocked).toLocaleString('en-US')}</b></div><div><span>Assisted damage</span><b title="Spotting ${Math.round(s.assistSpot).toLocaleString('en-US')} · tracking ${Math.round(s.assistTrack).toLocaleString('en-US')}">${Math.round(s.assist).toLocaleString('en-US')}</b></div>
       </div>
       ${this.scoreboardHtml()}
       <div class="g-menu-btns"><button class="btn primary" data-act="restart">Play again</button><button class="btn" data-act="quit">Exit game</button></div>`);
@@ -766,6 +779,16 @@ class Game {
     this.ui.dlog.prepend(el);
     while (this.ui.dlog.children.length > 7) this.ui.dlog.lastChild.remove();
     return el;
+  }
+  /** The three battle stats under the damage log (damage dealt, damage blocked by your armour, assisted). */
+  updateDlStats() {
+    const el = this.ui?.dlStats;
+    if (!el || !this.player) return;
+    const v = [this.stats.damage, this.player.stats.blocked, this.stats.assist].map(Math.round), key = v.join('|');
+    if (key === this.statsShown) return;
+    this.statsShown = key;
+    const f = (n) => n.toLocaleString('en-US');
+    el.querySelector('.s-dmg').textContent = f(v[0]); el.querySelector('.s-blk').textContent = f(v[1]); el.querySelector('.s-ast').textContent = f(v[2]);
   }
   vehicleScore(v) { return Math.round(v.stats.damage + v.stats.kills * 400 + v.stats.blocked * 0.3); }
   scoreboardHtml() {
@@ -1063,6 +1086,7 @@ class Game {
       if (lp.x > tx1 - R * 1.4 || lp.x < tx0 + R * 1.4) {
         const side = lp.z > 0 ? 1 : 0, was = v.tracksBroken[side];
         v.breakTrack(side);
+        if (!was) v.trackedBy = s.owner;
         if (!was) {
           this.audio.armor('track', p, snd);
           if (mine) { this.msg('TRACKED!', 'pen'); this.dlog('out', 'pen', v, 'TRACK DESTROYED', 0); }
@@ -1256,6 +1280,12 @@ class Game {
     const killed = v.damage(dmg);
     if (this.aiTeams && attacker) for (const t of this.aiTeams) t.onDamage(v, attacker);
     if (attacker && attacker.team !== v.team) { attacker.stats.damage += dmg; if (killed) attacker.stats.kills++; }
+    // assisted damage: an ally's damage to an enemy you have immobilised (track still off) or are spotting
+    const P = this.player;
+    if (P && attacker && attacker !== P && attacker.team === P.team && v.team !== P.team && dmg > 0 && this.state !== 'preview') {
+      if (v.immobile && v.trackedBy === P) { this.stats.assist += dmg; this.stats.assistTrack += dmg; }
+      else if (v.spottedByPlayer > this.time) { this.stats.assist += dmg; this.stats.assistSpot += dmg; }
+    }
     v.stats.received += dmg;
     // hitting a capturing tank knocks its team's capture back
     if (this.state === 'playing' && Math.hypot(v.pos.x - CAP.x, v.pos.z - CAP.y) < CAP_R && this.cap.progress[v.team] > 0) {
@@ -1378,6 +1408,11 @@ class Game {
       if (!target.alive) { target.spottedBy = [Infinity, Infinity]; continue; }
       const camo = this.camoOf(target);
       for (const obs of this.vehicles) {
+        if (obs === this.player && obs.alive && obs.team !== target.team) {      // your own spotting (assist credit)
+          const view = obs.spec.view, spotDist = Math.max(50, view - (view - 50) * camo);
+          if (obs.pos.distanceTo(target.pos) <= spotDist && this.sightLine(obs, target)) { target.spottedByPlayer = t + 2; target.spottedBy[obs.team] = t + 2; }
+          continue;
+        }
         if (!obs.alive || obs.team === target.team || target.spottedBy[obs.team] > t + 1.5) continue;
         const d = obs.pos.distanceTo(target.pos), view = obs.spec.view;
         const spotDist = Math.max(50, view - (view - 50) * camo);
@@ -1866,7 +1901,7 @@ class Game {
     this.ui.capE.style.width = `${cap.progress[1]}%`;
     this.ui.capTxt.textContent = cap.contested ? 'CONTESTED' : cap.team === 0 ? `ALLIES CAPTURING ${Math.floor(cap.progress[0])}%` : cap.team === 1 ? `ENEMY CAPTURING ${Math.floor(cap.progress[1])}%` : 'CAPTURE POINT';
     this.ui.capTxt.dataset.s = cap.contested ? 'c' : cap.team === 0 ? 'a' : cap.team === 1 ? 'e' : '';
-    if ((this.frameN || 0) % 5 === 0) this.updateTeamBar();
+    if ((this.frameN || 0) % 5 === 0) { this.updateTeamBar(); this.updateDlStats(); }
     if ((this.frameN || 0) % 10 === 0) {
       const row = (v) => `<div class="${v.alive ? '' : 'dead'}${v === this.player ? ' me' : ''}${v.team === 1 && v.alive && !(v.spottedBy[0] > this.time) ? ' unseen' : ''}"><span>${v.name.split(' · ')[0]}</span><small>${v.spec.name.split(' ')[0]}</small><i style="width:${(v.hp / v.spec.hp) * 100}%"></i></div>`;
       this.ui.rosterA.innerHTML = this.vehicles.filter((v) => v.team === 0).map(row).join('');
