@@ -373,6 +373,9 @@ SPECS.strider = reward();
 for (const s of Object.values(SPECS)) s.moveDisp = s.arty ? 0 : +(0.3 + 0.0034 * (Math.min(800, s.ammo.AP.dmg) - 30)).toFixed(2);
 applyCaliber(SPECS.strider, { gunLen: 5.6 });
 applyWeapon(SPECS.strider);
+/** Global view range scale (all vehicles; spotting, AI, HUD and garage all read spec.view). */
+export const VIEW_SCALE = 0.8;
+for (const s of Object.values(SPECS)) s.view = Math.round(s.view * VIEW_SCALE);
 
 /** Shell behaviour by kind, used in hit resolution. */
 export const SHELLS = {

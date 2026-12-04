@@ -414,6 +414,38 @@ export class World {
     return b;
   }
 
+  /**
+   * Bushes the player's tank is inside turn 40% transparent (so you can see out): the solid instance is hidden
+   * and a see-through stand-in takes its place; restored as soon as the tank leaves. At most three at once.
+   */
+  seeThroughBushes(pos, pad = 1) {
+    const M = this.bushMesh, G = this.bushGhosts;
+    if (!M || !G) return;
+    const inside = [];
+    if (pos) {
+      const cx = Math.floor(pos.x / 20), cz = Math.floor(pos.z / 20);
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        for (const b of this.bushGrid.get(`${cx + i},${cz + j}`) || []) if ((pos.x - b.x) ** 2 + (pos.z - b.z) ** 2 < (b.r + pad) ** 2 && inside.length < G.length) inside.push(b);
+      }
+    }
+    const shown = (this.ghostOf ||= new Map());       // bush -> ghost mesh
+    let changed = false;
+    for (const [b, g] of shown) {
+      if (inside.includes(b)) continue;
+      M.setMatrixAt(b.i, b.matrix); g.visible = false; shown.delete(b); changed = true;   // left it: solid again
+    }
+    for (const b of inside) {
+      if (shown.has(b)) continue;
+      const g = G.find((x) => ![...shown.values()].includes(x));
+      if (!g) break;
+      b.matrix ||= new THREE.Matrix4(); M.getMatrixAt(b.i, b.matrix);
+      const c = new THREE.Color(); M.getColorAt(b.i, c); g.material.color.copy(c);
+      g.matrix.copy(b.matrix); g.matrixWorldNeedsUpdate = true; g.visible = true;
+      M.setMatrixAt(b.i, new THREE.Matrix4().makeScale(0, 0, 0)); shown.set(b, g); changed = true;
+    }
+    if (changed) M.instanceMatrix.needsUpdate = true;
+  }
+
   /** Camouflage bonus from standing inside a bush. */
   bushCamo(x, z) {
     const cx = Math.floor(x / 20), cz = Math.floor(z / 20);

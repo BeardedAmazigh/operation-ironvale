@@ -606,11 +606,14 @@ class Game {
     const unwarm = this.fx.prewarm(this.quality < 1, this.player.pos);
     const vis = this.vehicles.map((v) => v.root.visible);
     this.vehicles.forEach((v) => { v.root.visible = true; });
+    this.world.bushGhosts?.forEach((m) => { m.visible = true; m.matrix.makeTranslation(this.player.pos.x, this.player.pos.y, this.player.pos.z); m.matrixWorldNeedsUpdate = true; });
     const probe = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), vehicleMaterials().wreck);
     probe.position.copy(this.player.pos); this.scene.add(probe);
     try { this.renderer.compile(this.scene, this.camera); } catch { /* best effort */ }
     this.scene.remove(probe); probe.geometry.dispose(); unwarm();
     this.vehicles.forEach((v, i) => { v.root.visible = vis[i]; });
+    this.world.bushGhosts?.forEach((m) => { m.visible = false; });
+    this.world.seeThroughBushes(null);            // any bush left see-through by the last battle: solid again
   }
   lockPointer() {
     if (this.touch) return;
@@ -1924,6 +1927,7 @@ class Game {
     this.ui.capTxt.textContent = cap.contested ? 'CONTESTED' : cap.team === 0 ? `ALLIES CAPTURING ${Math.floor(cap.progress[0])}%` : cap.team === 1 ? `ENEMY CAPTURING ${Math.floor(cap.progress[1])}%` : 'CAPTURE POINT';
     this.ui.capTxt.dataset.s = cap.contested ? 'c' : cap.team === 0 ? 'a' : cap.team === 1 ? 'e' : '';
     if ((this.frameN || 0) % 5 === 0) { this.updateTeamBar(); this.updateDlStats(); }
+    if ((this.frameN || 0) % 3 === 0) this.world.seeThroughBushes(this.player?.alive ? this.player.pos : null, this.player?.radius * 0.4);
     if ((this.frameN || 0) % 10 === 0) {
       const row = (v) => `<div class="${v.alive ? '' : 'dead'}${v === this.player ? ' me' : ''}${v.team === 1 && v.alive && !(v.spottedBy[0] > this.time) ? ' unseen' : ''}"><span>${v.name.split(' · ')[0]}</span><small>${v.spec.name.split(' ')[0]}</small><i style="width:${(v.hp / v.spec.hp) * 100}%"></i></div>`;
       this.ui.rosterA.innerHTML = this.vehicles.filter((v) => v.team === 0).map(row).join('');

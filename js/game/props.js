@@ -347,11 +347,20 @@ export function addGrassAndBushes(world, quality, avoid, okSpot) {
   for (const [x, z, s] of spots) {
     bushes.setMatrixAt(j, M4(x, world.heightAt(x, z) - 0.25, z, rng() * 6.283, 0, 0, s * 1.15, s * (0.9 + rng() * 0.25), s * 1.15));
     bushes.setColorAt(j++, new THREE.Color().setHSL(0.08 + rng() * 0.06, 0.15, 0.85 + rng() * 0.2));
-    out.push({ x, z, r: s * 1.25 });
+    out.push({ x, z, r: s * 1.25, i: j - 1 });
   }
   bushes.count = j;
   bushes.castShadow = bushes.receiveShadow = true;
   world.scene.add(bushes);
+  world.bushMesh = bushes;
+  // see-through stand-ins for the bushes the player sits in (World.seeThroughBushes): same shape, 60% opaque
+  world.bushGhosts = [0, 1, 2].map(() => {
+    const m = new THREE.Mesh(bushGeo, paperMaterial(0xffffff, { ink: 0 }));
+    m.material.transparent = true; m.material.opacity = 0.6; m.material.depthWrite = false;
+    m.matrixAutoUpdate = false; m.visible = false; m.castShadow = true; m.renderOrder = 2;
+    world.scene.add(m);
+    return m;
+  });
   return out;
 }
 
