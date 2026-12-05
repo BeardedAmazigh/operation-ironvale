@@ -219,7 +219,19 @@ export class AI {
         b.dest = c?.p || this.homeward(55);
         b.why += c ? ` → ${c.hard ? 'hard' : 'soft'} cover, fighting from there` : ' → backing off toward base';
       } else { b.reverseT = 3; b.dest = this.homeward(60); }
-    } else if (kind === 'defend' || kind === 'capture') b.dest = this.capSpot;
+    } else if (kind === 'defend' || kind === 'capture') {
+      b.dest = this.capSpot;
+      // map knowledge (Sakura): meet attackers at the temple approach they use, from the rim wall, while none is on the flag
+      const K = g.world.mapAI;
+      if (K && kind === 'defend' && cfg.objective.jobs) {
+        const near = fresh.filter((c) => Math.hypot(c.pos.x - CAP.x, c.pos.z - CAP.y) < 260).sort((a, c) => Math.hypot(a.pos.x - CAP.x, a.pos.z - CAP.y) - Math.hypot(c.pos.x - CAP.x, c.pos.z - CAP.y));
+        if (near.length && Math.hypot(near[0].pos.x - CAP.x, near[0].pos.z - CAP.y) > CAP_R + 6) {
+          const ap = K.approach(near[0].pos), mid = ap.clone().lerp(new THREE.Vector3(CAP.x, 0, CAP.y), 0.4);
+          const c = findCover(this, { threats: near.map((q) => q.pos), aimAt: ap, mode: 'firing', around: mid, radius: 28, samples });
+          if (c) { b.holdSpot = c.p; b.why = 'holding the temple approach'; }
+        }
+      }
+    }
     else if (kind === 'advance') {
       let p;
       if (this.kind === 'second') {
@@ -490,6 +502,10 @@ export class AI {
       }
       case 'defend': case 'capture': {
         const dCap = Math.hypot(v.pos.x - CAP.x, v.pos.z - CAP.y);
+        if (b.holdSpot && !(g.cap.team !== v.team && g.cap.progress[1 - v.team] > 0)) {   // hold the approach until they reach the flag
+          if (v.pos.distanceTo(b.holdSpot) < 6) return { throttle: 0, faceDir: faceThreat() };
+          return { target: b.holdSpot, throttle: 1 };
+        }
         if (dCap < CAP_R * 0.7) return { throttle: 0, faceDir: faceThreat() };
         return { target: this.capSpot, throttle: 1 };
       }
@@ -621,7 +637,7 @@ export class AI {
     }
     const dk = danger ? `d${Math.floor(now / 4)}` : '';
     if (!this.path || this.pathGoal.distanceToSquared(dest) > 144 || now > this.pathT || this.pathDk !== dk) {
-      const r = nav.find(v.pos, dest, danger, dk);
+      const r = nav.find(v.pos, dest, danger, dk, g.world.mapAI?.layer(this));
       if (r.path) { this.path = r.path; this.pi = 0; this.pathGoal = dest.clone(); this.pathT = now + 6; this.pathDk = dk; }
       else if (!r.ok) {
         this.log('path-fail', `no route to ${dest.x.toFixed(0)},${dest.z.toFixed(0)}`);
@@ -747,7 +763,7 @@ export class AI {
       if (!this.detour) this.strafe *= -1;
       const now = g.time;
       this.stuckEvents = (this.stuckEvents || []).filter((t) => now - t < 12); this.stuckEvents.push(now);
-      if (this.stuckEvents.length >= 3) { this.log('stuck', `stuck ${this.stuckEvents.length}× in 12 s at ${v.pos.x.toFixed(0)},${v.pos.z.toFixed(0)}`); this.stuckEvents.length = 0; this.beh.done = true; this.tTac = 0; }
+      if (this.stuckEvents.length >= 3) { if (cfg.mapLearn) g.world.mapAI?.hurt(v.team, v.pos.x, v.pos.z, 2.5, 1); this.log('stuck', `stuck ${this.stuckEvents.length}× in 12 s at ${v.pos.x.toFixed(0)},${v.pos.z.toFixed(0)}`); this.stuckEvents.length = 0; this.beh.done = true; this.tTac = 0; }
     }
     if (this.unstick > 0) { this.unstick -= dt; throttle = -0.8; steer = -(this.detourSide || this.strafe); }
     v.input.throttle = throttle;

@@ -144,7 +144,7 @@ export class World {
   /** AI routing helper: next point to drive to (city streets), or the target itself. */
   waypoint(from, to) { return this.city ? cityWaypoint(this.city, from, to) : this.canyon ? canyonWaypoint(this, from, to) : to; }
   /** Canyon: no cliff on the straight line from a to b (always true on the other maps). */
-  drivable(ax, az, bx, bz) { return !this.canyon || canyonDrivable(this, ax, az, bx, bz); }
+  drivable(ax, az, bx, bz) { return !(this.canyon || this.sakura) || canyonDrivable(this, ax, az, bx, bz); }
 
   roadDist(x, z) {
     let best = Infinity;

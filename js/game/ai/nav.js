@@ -1,5 +1,5 @@
 /**
- * AI navigation for the open maps (Valley, Desert, Snow): a 10 m grid built once per map from the same
+ * AI navigation for the open maps (Valley, Desert, Snow, Sakura): a 10 m grid built once per map from the same
  * blocking rules the AI's obstacle checks use (water, map edge, houses and big rocks, very steep ground),
  * searched with A*. Old Town and Crimson Canyon keep their own street / ramp graphs (world.waypoint).
  *
@@ -33,10 +33,13 @@ export class NavGrid {
       if (Math.abs(x) > lim || Math.abs(z) > lim) { this.block[i] = 1; continue; }
       let wet = 0;
       for (const [dx, dz] of [[0, 0], [-3.5, -3.5], [3.5, -3.5], [-3.5, 3.5], [3.5, 3.5]]) if (w.groundAt(x + dx, z + dz) === 2) wet++;
+      const cross = w.sakura?.crossing(x, z);
+      if (cross === 'bridge') { this.cost[i] += 0.5; continue; }      // sakura: the deck is open whatever the river under it
+      if (wet >= 2 && cross === 'ford') { this.cost[i] += 3; continue; }
       if (wet >= 2) { this.block[i] = 1; continue; }
       if (wet) this.cost[i] += 2;                                    // fords are slow: avoid when there's a way round
       const ny = w.normalAt(x, z).y;
-      if (ny < 0.72) { this.block[i] = 1; continue; }
+      if (ny < (w.sakura ? 0.8 : 0.72)) { this.block[i] = 1; continue; }   // sakura: its hill and ridge flanks are too steep to climb
       if (ny < 0.85) this.cost[i] += 1.5;
     }
     // solid obstacles: houses (rings of wall colliders) and rocks too tall to crawl over
@@ -44,6 +47,7 @@ export class NavGrid {
       if (c.kind === 'tree') continue;
       const solid = c.h === undefined || c.h > 1.9;
       if (!solid) continue;
+      if (w.sakura && c.kind === 'post' && c.r < 1.3) { const i = this.idx(c.x, c.z); if (i >= 0) this.cost[i] += 1; continue; }   // torii and lantern posts: steer past them
       const R = c.r + 2.2, i0 = this.idx(c.x - R, c.z - R), i1 = this.idx(c.x + R, c.z + R);
       if (i0 < 0 || i1 < 0) continue;
       for (let iz = Math.floor(i0 / N); iz <= Math.floor(i1 / N); iz++) for (let ix = i0 % N; ix <= i1 % N; ix++) {
@@ -87,24 +91,25 @@ export class NavGrid {
    * danger(x, z) -> extra cost per cell (e.g. inside a known enemy's gun arc); dangerKey names it for the cache.
    * Returns { path, ok } where ok=false means "no route exists" (the caller should give up on that goal).
    */
-  find(a, b, danger = null, dangerKey = '') {
+  find(a, b, danger = null, dangerKey = '', layer = null) {
     let si = this.idx(a.x, a.z), gi = this.idx(b.x, b.z);
     if (si < 0 || gi < 0) return { path: null, ok: false };
     if (this.block[gi]) { const f = this.nearestFree(b); if (!f) return { path: null, ok: false }; gi = this.idx(f.x, f.z); }
     if (this.block[si]) { const f = this.nearestFree(a, 3); if (f) si = this.idx(f.x, f.z); }
-    const key = `${si}|${gi}|${dangerKey}`, hit = this.cache.get(key), now = performance.now();
+    const key = `${si}|${gi}|${dangerKey}|${layer?.key || ''}`, hit = this.cache.get(key), now = performance.now();
     if (hit && now - hit.t < 8000) return { path: hit.path.map((p) => p.clone()), ok: !!hit.path.length || si === gi };
     if (this.budget <= 0 || (danger && this.budget < 2)) return { path: null, ok: true };
     this.budget -= danger ? 2 : 1;                     // a danger-weighted search costs more: at most one per frame
-    let path = this.astar(si, gi, danger);
-    if (!path && danger) path = this.astar(si, gi, null);   // the careful route ran out of search: take the plain one
+    let path = this.astar(si, gi, danger, layer);
+    if (!path && danger) path = this.astar(si, gi, null, layer);   // the careful route ran out of search: take the plain one
     if (!path) this.fails++;
     const out = path ? this.smooth(a, path, b) : [];
     if (this.cache.size > 300) this.cache.clear();
     this.cache.set(key, { path: out, t: now });
     return { path: out.map((p) => p.clone()), ok: !!path };
   }
-  astar(si, gi, danger) {
+  astar(si, gi, danger, layer = null) {
+    const LA = layer?.arr, LP = layer?.pain, LK = layer?.k ?? 0;
     const run = ++this.run, g = this.g, from = this.from, stamp = this.stamp, closed = this.closed;
     const heap = [], gx = gi % N, gz = Math.floor(gi / N);
     const hw = danger ? 1.6 : 1;                       // greedier toward the goal when costs are inflated by danger
@@ -128,6 +133,7 @@ export class NavGrid {
         if (this.block[j] || closed[j] === run) continue;
         if (dx && dz && (this.block[iz * N + jx] || this.block[jz * N + ix])) continue;   // no corner cutting
         let c = this.cost[j];
+        if (LA) c += LK * (LA[j] + (LP ? LP[j] * 0.5 : 0));            // map knowledge: class preferences, learned danger
         if (danger) { let d = dcache.get(j); if (d === undefined) { d = danger(this.cx(j), this.cz(j)); dcache.set(j, d); } c += d; }
         const ng = g[i] + m * c;
         if (stamp[j] !== run || ng < g[j]) { g[j] = ng; stamp[j] = run; from[j] = i; push(j, ng + h(j)); }

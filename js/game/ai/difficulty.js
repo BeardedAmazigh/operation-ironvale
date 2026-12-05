@@ -28,6 +28,8 @@ export const DIFFICULTY = {
     team: { focus: 0, protect: 0, push: false, pushAdv: 1 },
     objective: { awareness: 0.45, jobs: false, protectLead: false },
     aggression: 0.8,               // < 1: waits longer before going hunting; > 1: hunts sooner
+    mapSense: 0.3,                 // weight of the map's route knowledge (cover, high ground, chokepoints), maps that have it
+    mapLearn: false,               // remembers where the team was hurt or got stuck and routes round it
     angling: 0.4,                  // how well heavies keep their armour angled at the threat
     mistakes: 0.25,                // chance per re-plan of a positioning mistake (open ground, overextending, lingering)
     firstShot: [6, 9],             // s after the battle starts before AI may fire
@@ -56,6 +58,8 @@ export const DIFFICULTY = {
     team: { focus: 0.6, protect: 0.6, push: true, pushAdv: 0.2 },
     objective: { awareness: 0.85, jobs: true, protectLead: false },
     aggression: 1.1,
+    mapSense: 0.7,
+    mapLearn: true,
     angling: 0.85,
     mistakes: 0.03,
     firstShot: [3, 5],
@@ -84,6 +88,8 @@ export const DIFFICULTY = {
     team: { focus: 1, protect: 1, push: true, pushAdv: -0.05 },
     objective: { awareness: 1, jobs: true, protectLead: false },
     aggression: 1.6,
+    mapSense: 1,
+    mapLearn: true,
     angling: 1,
     mistakes: 0,
     firstShot: [1, 2],

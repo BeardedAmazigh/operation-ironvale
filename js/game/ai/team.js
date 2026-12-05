@@ -76,9 +76,11 @@ export class TeamAI {
     const heard = this.isSpotted(shooter) || this.g.vehicles.some((a) => a.team === this.team && a.alive && a.pos.distanceTo(shooter.pos) < 160);
     if (c && heard) c.lastShotT = this.g.time;
   }
-  onDamage(victim, attacker) {
+  onDamage(victim, attacker, dmg = 0, killed = false) {
     if (!attacker || attacker.team === victim.team) return;
     const now = this.g.time;
+    if (victim.team === this.team && this.cfg.mapLearn && this.g.world.mapAI)   // remember where it hurt (map knowledge)
+      this.g.world.mapAI.hurt(this.team, victim.pos.x, victim.pos.z, (dmg / victim.spec.hp) * 8 + (killed ? 6 : 0));
     if (victim.team === this.team) {
       const known = this.isSpotted(attacker) || attacker.pos.distanceTo(victim.pos) < 150;
       this.engaged.push({ ally: victim, enemy: attacker, t: now, known });

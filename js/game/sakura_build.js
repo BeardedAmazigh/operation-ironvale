@@ -4,7 +4,7 @@ import { propMaterials } from './props.js';
 import { ColorBatch, BatchSimple, rockPrism } from './canyon.js';
 
 /**
- * Sakura Highlands, the buildings and scenery: the temple on the hill (main hall, five-storey pagoda, bell tower,
+ * Sakura Highlands, the buildings and scenery: the temple on the hill (the palace, five-storey pagoda, bell tower,
  * two shrines, the south gate, a low stone rim wall, stone lanterns), torii gates, four bridges, the riverside
  * village (farmhouses, storehouses, bamboo fences), water in the rice paddies, two waterfalls, rock outcrops,
  * the distant mountains and the cherry groves (planted by World through L.groveTrees).
@@ -72,28 +72,52 @@ export function buildSakura(world, rng) {
   const T = L.TEMPLE, top = world.heightAt(T.x, T.z);
   const local = (x0, z0, yaw) => (lx, ly, lz, ry = 0, rx = 0, rz = 0, sx = 1, sy = 1, sz = 1) => M4(x0, 0, z0, yaw).multiply(M4(lx, ly, lz, ry, rx, rz, sx, sy, sz));
 
-  // main hall (north of the flag, facing south)
+  // the palace (north of the flag, facing south): a sloped stone base, a three-tier keep with gables and gilded
+  // roof ornaments, and two low galleries either side
   {
     const x = 0, z = -42, P = local(x, z, 0), y = top;
-    B.add(new THREE.BoxGeometry(28, 1.6, 20), C.stone, P(0, y + 0.3, 0));
-    B.add(new THREE.BoxGeometry(9, 0.8, 3), C.stoneDark, P(0, y + 0.1, 11.2));
-    B.add(new THREE.BoxGeometry(24, 0.3, 16), C.plank, P(0, y + 1.25, 0));
-    for (let u = -11; u <= 11.01; u += 3.66) for (const v of [-7, 7]) B.add(new THREE.CylinderGeometry(0.34, 0.38, 5.4, 8), C.red, P(u, y + 4, v));
-    for (const u of [-11, 11]) for (let v = -3.5; v <= 3.51; v += 3.5) B.add(new THREE.CylinderGeometry(0.34, 0.38, 5.4, 8), C.red, P(u, y + 4, v));
-    B.add(new THREE.BoxGeometry(18, 3.6, 10), C.woodDark, P(0, y + 3.2, 0));
-    B.add(new THREE.BoxGeometry(18.2, 1.4, 10.2), C.plaster, P(0, y + 5.7, 0));
-    for (let u = -6; u <= 6; u += 3) B.add(new THREE.BoxGeometry(2.4, 2.8, 0.12), C.shoji, P(u, y + 3.0, 5.06));
-    B.add(new THREE.BoxGeometry(24.4, 0.5, 14.4), C.redDark, P(0, y + 6.75, 0));
-    B.add(roofGeo(32, 23, 6.2, 2.0), C.tile, P(0, y + 6.9, 0));
-    B.add(roofGeo(19, 10, 3.4, 0.8), C.tile, P(0, y + 10.6, 0));
-    B.add(new THREE.BoxGeometry(14, 0.7, 0.9), C.tileDark, P(0, y + 14.1, 0));
-    for (const s of [-1, 1]) B.add(new THREE.ConeGeometry(0.5, 1.6, 5), C.gold, P(s * 7.1, y + 14.9, 0, 0, 0, s * 0.4));
+    // stone base with battered (sloping) walls: stacked courses, each a little smaller
+    for (let k = 0; k < 4; k++) B.add(new THREE.BoxGeometry(28 - k * 0.8, 1, 20 - k * 0.8), k % 2 ? C.stoneDark : C.stone, P(0, y + 0.5 + k, 0));
+    B.add(new THREE.BoxGeometry(8, 0.6, 4), C.stoneDark, P(0, y + 0.3, 11.5));
+    B.add(new THREE.BoxGeometry(6, 1.6, 3), C.stone, P(0, y + 1.2, 10.5));
+    const b0 = y + 4;
+    // galleries (low wings) left and right on the base
+    for (const s of [-1, 1]) {
+      B.add(new THREE.BoxGeometry(6, 3, 14), C.plaster, P(s * 10, b0 + 1.5, 0));
+      B.add(new THREE.BoxGeometry(6.1, 0.8, 14.1), C.woodDark, P(s * 10, b0 + 0.4, 0));
+      for (let v = -5; v <= 5; v += 2.5) B.add(new THREE.BoxGeometry(0.1, 1, 1.2), C.black, P(s * 13.06, b0 + 1.9, v));
+      B.add(roofGeo(16, 8.5, 2.4, 0.7), C.tile, P(s * 10, b0 + 3, 0, Math.PI / 2));
+    }
+    // the keep: three storeys, each with its own roof skirt, windows and a front gable
+    const tiers = [[13, 11, 4.4], [10, 8.5, 3.8], [7, 6, 3.4]];
+    let yy = b0;
+    tiers.forEach(([W, D, H], i) => {
+      B.add(new THREE.BoxGeometry(W, H, D), C.plaster, P(0, yy + H / 2, 0));
+      B.add(new THREE.BoxGeometry(W + 0.1, 0.9, D + 0.1), C.woodDark, P(0, yy + 0.45, 0));
+      for (let u = -W / 2 + 1.5; u < W / 2 - 0.5; u += 2.2) { B.add(new THREE.BoxGeometry(1.1, 1.1, 0.1), C.shoji, P(u + 0.4, yy + H * 0.6, D / 2 + 0.03)); B.add(new THREE.BoxGeometry(1.1, 1.1, 0.1), C.shoji, P(u + 0.4, yy + H * 0.6, -D / 2 - 0.03)); }
+      for (const sx of [-1, 1]) B.add(new THREE.BoxGeometry(0.1, 1.1, 1.1), C.shoji, P(sx * (W / 2 + 0.03), yy + H * 0.6, 0));
+      yy += H;
+      const last = i === tiers.length - 1;
+      B.add(roofGeo(W + 4, D + 4, last ? 3.6 : 1.8, last ? 1.6 : 1.2), C.tile, P(0, yy, 0));
+      // front gable (chidori-hafu): a small triangular roof facing the flag
+      if (!last) {
+        B.add(roofGeo(5, 3.2, 1.6, 0.4), C.tile, P(0, yy + 0.5, D / 2 + 1.2, Math.PI / 2));
+        B.add(new THREE.ConeGeometry(1.6, 1.4, 3).rotateX(Math.PI / 2).rotateZ(Math.PI), C.plaster, P(0, yy + 0.9, D / 2 + 1.1, 0, 0, 0, 1, 1, 0.15));
+      }
+      yy += last ? 0 : 0.8;
+    });
+    B.add(new THREE.BoxGeometry(4.5, 0.6, 0.7), C.tileDark, P(0, yy + 3.6, 0));
+    for (const s of [-1, 1]) {                                                      // golden shachi on the ridge
+      B.add(new THREE.ConeGeometry(0.45, 1.6, 5), C.gold, P(s * 2.4, yy + 4.5, 0, 0, 0, s * 0.35));
+      B.add(new THREE.ConeGeometry(0.35, 0.8, 4), C.gold, P(s * 2.7, yy + 5.3, 0, 0, 0, -s * 0.9));
+    }
     // bronze incense burner in front
     B.add(new THREE.CylinderGeometry(1, 1.2, 1.4, 8), C.bronze, P(0, y + 0.7, 16));
     B.add(new THREE.ConeGeometry(1.5, 1.3, 6), C.bronze, P(0, y + 2.1, 16));
     world.colliders.push({ x, z: z + 16, r: 1.4, kind: 'post' });
     wallRing(x, z, 28, 20, 0);
-    blocker(world, x, y, z, 25, 14, 17);
+    blocker(world, x, y, z, 26, 7.5, 19);
+    blocker(world, x, b0, z, 13, yy - b0 + 4, 11);
     built.push([x, z, 18], [x, z + 16, 3]);
     for (const [cx, cz] of [[-15, -32], [15, -32], [-15, -52], [15, -52]]) cover(cx, cz);
   }
@@ -151,24 +175,25 @@ export function buildSakura(world, rng) {
     built.push([x, z, 6]);
     cover(x - s * 5, z + 6);
   }
-  // south gate at the top of the south ramp: tanks drive through the middle bay
+  // south gate at the top of the south ramp: tanks drive through the 16 m middle bay
   {
-    const x = 0, z = 47, y = world.heightAt(0, 47), P = local(x, z, 0);
+    const x = 0, z = 47, y = world.heightAt(0, 47), P = local(x, z, 0), bx = 10.5;
     for (const s of [-1, 1]) {
-      B.add(new THREE.BoxGeometry(5, 5.4, 6), C.wood, P(s * 7.5, y + 2.7, 0));
-      B.add(new THREE.BoxGeometry(5.1, 1, 6.1), C.plaster, P(s * 7.5, y + 4.9, 0));
-      for (const v of [-3, 3]) for (const u of [5, 10]) B.add(new THREE.CylinderGeometry(0.36, 0.4, 6, 8), C.red, P(s * u, y + 3, v));
-      wallRing(s * 7.5, z, 5, 6, 0, 1.2, 0.75);
-      blocker(world, s * 7.5, y, z, 5, 6, 6);
+      B.add(new THREE.BoxGeometry(5, 5.4, 6), C.wood, P(s * bx, y + 2.7, 0));
+      B.add(new THREE.BoxGeometry(5.1, 1, 6.1), C.plaster, P(s * bx, y + 4.9, 0));
+      for (const v of [-3, 3]) for (const u of [bx - 2.5, bx + 2.5]) B.add(new THREE.CylinderGeometry(0.36, 0.4, 6, 8), C.red, P(s * u, y + 3, v));
+      wallRing(s * bx, z, 5, 6, 0, 1.2, 0.75);
+      blocker(world, s * bx, y, z, 5, 6, 6);
     }
-    B.add(new THREE.BoxGeometry(21, 0.6, 7.2), C.redDark, P(0, y + 6.2, 0));
-    B.add(new THREE.BoxGeometry(17, 3.2, 5.4), C.red, P(0, y + 8.1, 0));
-    for (let u = -6; u <= 6; u += 3) B.add(new THREE.BoxGeometry(1.8, 1.6, 0.1), C.shoji, P(u, y + 8.1, 2.72));
-    B.add(roofGeo(25, 12, 4.2, 1.6), C.tile, P(0, y + 9.7, 0));
-    B.add(new THREE.BoxGeometry(12, 0.5, 0.7), C.tileDark, P(0, y + 14.0, 0));
-    blocker(world, x, y + 6, z, 20, 8, 7);
-    built.push([x, z, 14]);
-    cover(-12, 52); cover(12, 52);
+    B.add(new THREE.BoxGeometry(27, 0.6, 7.2), C.redDark, P(0, y + 6.2, 0));
+    B.add(new THREE.BoxGeometry(22, 3.2, 5.4), C.red, P(0, y + 8.1, 0));
+    for (let u = -9; u <= 9; u += 3) B.add(new THREE.BoxGeometry(1.8, 1.6, 0.1), C.shoji, P(u, y + 8.1, 2.72));
+    B.add(roofGeo(31, 12.5, 4.4, 1.7), C.tile, P(0, y + 9.7, 0));
+    B.add(new THREE.BoxGeometry(17, 0.5, 0.7), C.tileDark, P(0, y + 14.2, 0));
+    for (const s of [-1, 1]) B.add(new THREE.ConeGeometry(0.4, 1.3, 5), C.gold, P(s * 8.6, y + 14.8, 0, 0, 0, s * 0.4));
+    blocker(world, x, y + 6, z, 26, 8, 7);
+    built.push([x, z, 17]);
+    cover(-15, 52); cover(15, 52);
   }
   // low stone rim wall round the hilltop, open at the four ramps: hull-down cover over the slopes
   {
@@ -182,7 +207,7 @@ export function buildSakura(world, rng) {
     for (let a = 0; a < Math.PI * 2; a += seg / R) {
       const x = T.x + Math.sin(a) * R, z = T.z - Math.cos(a) * R;
       const da = Math.min(...rampA.map((r) => Math.abs(Math.atan2(Math.sin(a - r), Math.cos(a - r)))));
-      if (da < 0.2 || Math.hypot(x, z - 47) < 12) { flush(); continue; }
+      if (da < 0.2 || Math.hypot(x, z - 47) < 16) { flush(); continue; }
       const y = world.heightAt(x, z);
       B.add(geo, C.stone, M4(x, y + 0.4, z, -a));
       B.add(new THREE.BoxGeometry(seg + 0.2, 0.25, 1.1), C.stoneDark, M4(x, y + 1.0, z, -a));
@@ -230,9 +255,9 @@ export function buildSakura(world, rng) {
     built.push([x, z, 2]);
   };
   torii(L.torii.x, L.torii.z, 1, 0, 13, 12, true);                          // the great gate in the eastern pass
-  torii(0, -140, 0, 1, 10, 8);                                              // north and south approaches to the temple
-  torii(0, 141, 0, 1, 10, 8);
-  torii(-141, -4, 1, 0, 10, 8); torii(141, -4, 1, 0, 10, 8);
+  torii(0, -100, 0, 1, 11, 8);                                             // one partway up each temple ramp
+  torii(0, 100, 0, 1, 11, 8);
+  torii(-100, -4, 1, 0, 11, 8); torii(100, -4, 1, 0, 11, 8);
   torii(-226, -294, 1, 0, 10, 7);                                           // up on the western heights
   torii(112, 112, 1, 1, 10, 7);                                             // village entrance from the ring road
 

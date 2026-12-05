@@ -19,6 +19,7 @@ import { AI } from './ai/brain.js';
 import { TeamAI } from './ai/team.js';
 import { NavGrid } from './ai/nav.js';
 import { coverAnchors } from './ai/cover.js';
+import { SakuraKnowledge } from './ai/maps/sakura.js';
 import { AIDebug } from './ai/debug.js';
 import { DIFFICULTY, DIFFICULTY_KEYS, DEFAULT_DIFFICULTY, difficulty } from './ai/difficulty.js';
 
@@ -190,6 +191,7 @@ class Game {
     this.hemi.color.set(NI.hemiSky); this.hemi.groundColor.set(NI.hemiGround); this.hemi.intensity = NI.hemiI;
     this.renderer.toneMappingExposure = NI.exposure;
     this.nav = new NavGrid(w);                 // AI routes on the open maps (city/canyon use their own graphs)
+    w.mapAI = w.sakura ? new SakuraKnowledge({ world: w }) : null;   // map knowledge: route layers, firing positions, learning
     coverAnchors(w);                           // AI cover candidates, built once per map (not mid-battle)
     // the first raycast against the scenery computes every mesh's bounding volumes: do it now, not mid-battle
     for (const m of w.blockers) { m.geometry?.boundingSphere || m.geometry?.computeBoundingSphere(); if (m.isInstancedMesh && !m.boundingSphere) m.computeBoundingSphere?.(); }
@@ -568,6 +570,7 @@ class Game {
     // AI: one commander per team, the chosen difficulty for every AI tank (a test override can set one per team)
     this.aiRng = seededRng(this.aiSeed ?? (Date.now() & 0xffffff));
     this.aiTeams = [0, 1].map((t) => new TeamAI(this, t, this.aiConfig(t)));
+    this.world.mapAI?.reset();
     for (const team of [0, 1]) {
       const sp = team === 0 ? SPAWN_PLAYER : SPAWN_ENEMY, dir = team === 0 ? 1 : -1;
       lineups[team].forEach((k, i) => {
@@ -1303,7 +1306,7 @@ class Game {
   applyDamage(v, dmg, attacker, point) {
     dmg = Math.min(dmg, v.hp); // only count damage that actually lands
     const killed = v.damage(dmg);
-    if (this.aiTeams && attacker) for (const t of this.aiTeams) t.onDamage(v, attacker);
+    if (this.aiTeams && attacker) for (const t of this.aiTeams) t.onDamage(v, attacker, dmg, killed);
     if (attacker && attacker.team !== v.team) { attacker.stats.damage += dmg; if (killed) attacker.stats.kills++; }
     // assisted damage: an ally's damage to an enemy you have immobilised (track still off) or are spotting
     const P = this.player;
@@ -2131,6 +2134,7 @@ class Game {
       if (this.state === 'playing') this.updatePlayer(dt);
       this.nav?.newFrame(); this.aiPlanBudget = 2;
       if (this.aiTeams) for (const t of this.aiTeams) t.update(dt);
+      this.world.mapAI?.update(dt);
       for (const ai of this.ais) ai.update(dt);
       if (this.aiDebug?.on && (this.frameN || 0) % 4 === 0) this.aiDebug.update();
       if (this.state === 'playing') {

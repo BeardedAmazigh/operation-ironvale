@@ -182,6 +182,15 @@ export function sakuraLayout(world, { spawns, cap }) {
     return y;
   };
 
+  /** River crossings for the AI's grid: 'bridge' over a deck, 'ford' in a shallow ford, else null. */
+  L.crossing = (x, z) => {
+    for (const b of L.bridges) {
+      const ca = Math.cos(b.ang), sa = Math.sin(b.ang), u = (x - b.x) * sa + (z - b.z) * -ca, w = (x - b.x) * ca + (z - b.z) * sa;
+      if (Math.abs(u) < b.len / 2 + 6 && Math.abs(w) < b.w / 2 + 1) return 'bridge';
+    }
+    for (const f of L.fords) if (Math.hypot(x - f.x, z - f.z) < f.r * 0.8) return 'ford';
+    return null;
+  };
   /** Kept clear of rocks, trees and props: ramps, bridges and their approaches. */
   L.onRamp = (x, z, pad = 0) => L.ramps.some((r) => distPoly([r.a, r.b], x, z) < r.w / 2 + 6 + pad)
     || L.bridges.some((b) => Math.hypot(x - b.x, z - b.z) < b.len / 2 + 12 + pad);
