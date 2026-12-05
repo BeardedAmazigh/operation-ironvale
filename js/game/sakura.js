@@ -93,6 +93,7 @@ export function sakuraLayout(world, { spawns, cap }) {
   ];
   L.fords = [{ x: -122, z: -130, r: 22 }, { x: 160, z: -182, r: 20 }];
   L.torii = { x: 300, z: -40 };
+  L.pool = { x: -249, z: -207 };
 
   L.roadDist = segGrid(L.roads, 60);
   L.riverDist = segGrid([L.river], 60);
@@ -163,6 +164,8 @@ export function sakuraLayout(world, { spawns, cap }) {
     const kv = 1 - smooth(8, 24, dv), ks = edge < 380 ? 1 - smooth(4, 13, ds) : 0;
     if (kv > 0) y = lerp(y, bed, kv);
     if (ks > 0) y = lerp(y, -1.4, ks);
+    const kp = 1 - smooth(8, 15, Math.hypot(x - L.pool.x, z - L.pool.z));   // plunge pool under the waterfall
+    if (kp > 0) y = lerp(y, -1.6, kp);
     // bridges: a causeway under the deck, arched along it
     for (const b of L.bridges) {
       const ca = Math.cos(b.ang), sa = Math.sin(b.ang);
@@ -194,7 +197,7 @@ export function sakuraGround(L, t, zone, x, z, roadDist, slopeY) {
   if (roadDist < 3.6) return 5;
   if (slopeY < 0.76) return 3;
   if (zone === 1) return Math.hypot(x - L.cap.x, z - L.cap.y) < 30 ? 5 : 0;
-  if (zone === 3) return slopeY > 0.97 ? 4 : 0;
+  if (zone === 3) return 4;
   if (L.lastRiver < 13) return 1;
   return t === 4 || t === 1 ? 0 : t;
 }

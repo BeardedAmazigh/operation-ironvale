@@ -104,6 +104,6 @@ THEMES.sakura = {
   tex: { layers: ['leafy_grass', 'brown_mud_02', 'brown_mud_02', 'aerial_rocks_02', 'grass_ground', 'gravelly_sand'], scale: [4, 3, 3, 7, 4.5, 3],
     tint: [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1]], rock: 'rock_boulder_dry', plaster: 'white_plaster_02', plasterTint: 0xf3eee4, brightness: 1.12, rockBright: 1.6 },
   dust: [0.55, 0.48, 0.38], trackMark: [0.2, 0.15, 0.1], clouds: { count: 30, opacity: 0.3, color: 0xfff4f6 }, snowfall: false,
-  blossom: ['#f4b8c8', '#efa3b8', '#f8cdd8', '#e98fa8'],
+  blossom: ['#f4b8c8', '#efa3b8', '#f8cdd8', '#e98fa8'], petals: true,
 };
 export const THEME_KEYS = ['valley', 'desert', 'snow', 'city', 'canyon', 'sakura'];

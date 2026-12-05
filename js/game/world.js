@@ -7,6 +7,7 @@ import { makeNightSky } from './lighting.js';
 import { Breakables } from './breakables.js';
 import { canyonLayout, buildCanyon, canyonWaypoint, canyonDrivable, STRATA } from './canyon.js';
 import { sakuraLayout, sakuraGround } from './sakura.js';
+import { buildSakura } from './sakura_build.js';
 
 export const MAP = 900;          // metres, square
 const N = 300;                   // terrain grid cells per side (3 m)
@@ -284,7 +285,7 @@ export class World {
       if (this.roadDist(x, z) < 6 || nearHouse(x, z, 4)) return false;
       if (this.city?.inCity(x, z) && !this.city.green(x, z)) return false;
       if (this.canyon?.onRamp(x, z, 4)) return false;
-      if (this.sakura?.reserved(x, z)) return false;
+      if (this.sakura && (this.sakura.reserved(x, z) || this.sakura.built?.some(([bx, bz, br]) => Math.abs(x - bx) < br + 4 && Math.hypot(x - bx, z - bz) < br + 4))) return false;
       const t = this.groundAt(x, z);
       return t !== 2 && t !== 1;
     };
@@ -293,6 +294,7 @@ export class World {
     this.breakables = new Breakables(this);   // fences, poles and lamps that tanks flatten
     if (this.city) buildCity(this, rng);
     if (this.canyon) buildCanyon(this, rng);
+    if (this.sakura) buildSakura(this, rng);
     const along = this.city || this.canyon || this.sakura ? [] : [[0.12, 1], [0.15, -1], [0.18, 1], [0.21, -1], [0.38, 1], [0.41, -1], [0.44, 1], [0.6, -1], [0.63, 1], [0.66, -1], [0.82, 1], [0.85, -1], [0.88, 1]];
     for (const [f, side] of along) {
       const i = Math.floor(f * (this.road.length - 2)) + 1;
@@ -326,6 +328,8 @@ export class World {
       const sp = byGroup[grp][Math.floor(rng() * byGroup[grp].length)];
       addTree(x, z, sp);
     }
+    // sakura: cherry groves, village and hilltop cherries (spots chosen by buildSakura)
+    if (this.sakura) this.sakura.groveTrees.forEach(([x, z], k) => addTree(x, z, species.findIndex((s, i) => this.theme.trees[i] === 'cherry')));
     // city: a row of plane trees down the boulevard's central strip
     if (this.city) for (let z = -this.city.EXTENT + 12; z < this.city.EXTENT - 12; z += 14) {
       if (Math.hypot(z - CAP.y, 0) < 64 || this.city.LINES.some((L) => Math.abs(z - L) < 12)) continue;
@@ -362,6 +366,7 @@ export class World {
     }
     this.clouds = [];   // paper clouds live in the night sky backdrop
     if (this.theme.snowfall) this.buildSnowfall();
+    if (this.theme.petals) this.buildSnowfall({ n: 1400, color: 0xf6c2d0, size: 0.24, speed: [0.5, 0.9], drift: 1.6 });
     if (!this.city && this.theme.paper.roadLine) this.buildRoadLine();
     this.buildColliderGrid();
   }
@@ -490,17 +495,19 @@ export class World {
     t.fall = 0.001;
     (this.fallen ||= []).push(t);
   }
-  buildSnowfall() {
-    const n = 4500, pos = new Float32Array(n * 3);
+  /** Falling flakes round the camera (snow; cherry petals on the sakura map). */
+  buildSnowfall({ n = 4500, color = 0xffffff, size = 0.14, speed = [1.2, 1.6], drift = 0.4 } = {}) {
+    const pos = new Float32Array(n * 3);
     this.snowSpeed = new Float32Array(n);
-    for (let i = 0; i < n; i++) { pos.set([(Math.random() - 0.5) * 160, Math.random() * 70, (Math.random() - 0.5) * 160], i * 3); this.snowSpeed[i] = 1.2 + Math.random() * 1.6; }
+    this.snowDrift = drift;
+    for (let i = 0; i < n; i++) { pos.set([(Math.random() - 0.5) * 160, Math.random() * 70, (Math.random() - 0.5) * 160], i * 3); this.snowSpeed[i] = speed[0] + Math.random() * speed[1]; }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     const c = document.createElement('canvas'); c.width = c.height = 32;
     const x = c.getContext('2d'), gr = x.createRadialGradient(16, 16, 0, 16, 16, 16);
     gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, 'rgba(255,255,255,0.7)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
     x.fillStyle = gr; x.fillRect(0, 0, 32, 32);
-    this.snow = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, map: new THREE.CanvasTexture(c), size: 0.14, transparent: true, opacity: 0.8, depthWrite: false }));
+    this.snow = new THREE.Points(g, new THREE.PointsMaterial({ color, map: new THREE.CanvasTexture(c), size, transparent: true, opacity: 0.8, depthWrite: false }));
     this.snow.frustumCulled = false;
     this.scene.add(this.snow);
   }
@@ -514,7 +521,7 @@ export class World {
         if (y < cam.y - 30) y += 70;
         if (y > cam.y + 40) y -= 70;
         a[i * 3 + 1] = y;
-        a[i * 3] += Math.sin(t * 0.7 + i) * 0.3 * dt + 0.4 * dt;
+        a[i * 3] += Math.sin(t * 0.7 + i) * 0.75 * this.snowDrift * dt + this.snowDrift * dt;
         // keep flakes in a box around the camera
         const wx = a[i * 3] + ox, wz = a[i * 3 + 2] + oz;
         if (wx - cam.x > 80) a[i * 3] -= 160; else if (wx - cam.x < -80) a[i * 3] += 160;
