@@ -293,6 +293,7 @@ export async function ambience(kind) {
   if (kind === 'snow') { wind(L, 380, 2.5, 0.3, 0.4); wind(Rr, 420, 2.5, 0.3, 0.45); wind(L, 900, 4, 0.08, 0.3); }
   if (kind === 'city') { wind(L, 300, 0.7, 0.14, 0.4); wind(Rr, 320, 0.7, 0.14, 0.5); R.tone({ dur: D, gain: 0.02, type: 'sawtooth', f0: 60, attack: 1, to: L }); for (let i = 0; i < 3; i++) R.metal({ t: Math.random() * 9, dur: 0.6, gain: 0.03, f: rnd(200, 400), to: i % 2 ? L : Rr }); }
   if (kind === 'canyon') { wind(L, 600, 0.6, 0.2, 0.5); wind(Rr, 640, 0.6, 0.2, 0.55); wind(L, 1250, 9, 0.06, 0.35); wind(Rr, 1700, 9, 0.05, 0.3); for (let i = 0; i < 2; i++) R.tone({ t: 2 + i * 5, dur: 1.4, gain: 0.02, type: 'triangle', f0: 330, f1: 260, to: i ? L : Rr }); }   // whistling rock, a creaking windmill
+  if (kind === 'sakura') { wind(L, 520, 0.5, 0.15, 0.6); wind(Rr, 480, 0.5, 0.15, 0.8); wind(L, 2400, 3, 0.05, 1.6); wind(Rr, 2600, 3, 0.05, 1.4); chirps(L, 30, 3900, 0.025); chirps(Rr, 30, 4400, 0.025); for (let i = 0; i < 2; i++) R.tone({ t: 1 + i * 5.5, dur: 2.2, gain: 0.018, type: 'sine', f0: 523, f1: 520, to: i ? L : Rr }); }   // breeze, the stream, birds, a distant temple bell
   return loopify(await render(R, 0.6), 0.8);
 }
 /** A far-off gun or shell: dull thud with a long roll (random battle ambience). */
@@ -336,7 +337,7 @@ export async function ui(kind) {
 
 /** Room / terrain reverb impulse per map: decay time, early echoes off walls or cliffs, damping. */
 export function impulse(ctx, kind) {
-  const P = { valley: [1.3, [], 5000], desert: [1.1, [], 6000], snow: [0.8, [], 2600], city: [1.6, [0.11, 0.23, 0.37], 4500], canyon: [2.8, [0.32, 0.71, 1.15], 4000] }[kind] || [1.2, [], 5000];
+  const P = { valley: [1.3, [], 5000], desert: [1.1, [], 6000], snow: [0.8, [], 2600], city: [1.6, [0.11, 0.23, 0.37], 4500], canyon: [2.8, [0.32, 0.71, 1.15], 4000], sakura: [1.9, [0.45, 0.9], 4800] }[kind] || [1.2, [], 5000];
   const [T, echoes, damp] = P, sr = ctx.sampleRate, n = Math.floor(sr * (T + 0.2)), buf = ctx.createBuffer(2, n, sr);
   for (let c = 0; c < 2; c++) {
     const d = buf.getChannelData(c); let lp = 0;

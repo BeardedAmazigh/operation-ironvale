@@ -17,7 +17,7 @@ const M4 = (x, y, z, ry = 0, rx = 0, rz = 0, sx = 1, sy = 1, sz = 1) =>
 export const STRATA = ['#b8583a', '#d27a4c', '#9a4630', '#c9693f', '#e09460', '#a9512f'];
 const BONE = '#ece2c6', BONE_SHADE = '#cdbf9b';
 
-function distPoly(pts, x, z, skip = 140) {
+export function distPoly(pts, x, z, skip = 140) {
   let best = Infinity;
   for (let i = 1; i < pts.length; i++) {
     const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
@@ -28,7 +28,7 @@ function distPoly(pts, x, z, skip = 140) {
   }
   return best;
 }
-function spline(ctrl, n) {
+export function spline(ctrl, n) {
   const c = new THREE.CatmullRomCurve3(ctrl.map(([x, z]) => new THREE.Vector3(x, 0, z)));
   return c.getSpacedPoints(n).map((v) => [v.x, v.z]);
 }
@@ -133,7 +133,7 @@ export const canyonDrivable = drivable;
 
 // ---------------------------------------------------------------- props
 /** Collects faceted, vertex-coloured pieces and merges them into one paper mesh (colour per face). */
-class ColorBatch {
+export class ColorBatch {
   constructor() { this.geos = []; }
   add(geo, matrix, colorFn) {
     let g = geo.index ? geo.toNonIndexed() : geo.clone();
@@ -168,7 +168,7 @@ const strataColor = (c, y, x, z, ny, noise) => {
   return c;
 };
 /** A faceted cylinder with jittered vertices (rock pillars, spire segments). */
-function rockPrism(rTop, rBot, h, seg, rng, jit = 0.18) {
+export function rockPrism(rTop, rBot, h, seg, rng, jit = 0.18) {
   const g = new THREE.CylinderGeometry(rTop, rBot, h, seg, 2);
   const p = g.attributes.position;
   const key = (x, y, z) => `${x.toFixed(3)},${y.toFixed(3)},${z.toFixed(3)}`, off = new Map();
@@ -451,7 +451,7 @@ export function buildCanyon(world, rng) {
 }
 
 /** Plain batch for painted parts (no vertex colours): one merged mesh per material. */
-class BatchSimple {
+export class BatchSimple {
   constructor() { this.map = new Map(); }
   add(geo, mat, matrix) {
     let g = geo.index ? geo.toNonIndexed() : geo.clone();

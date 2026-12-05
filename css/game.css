@@ -445,6 +445,7 @@ html.g-playing, html.g-playing body { overflow: hidden; }
 .g-mcard.m-snow { background-image: linear-gradient(180deg, #8495a8 0%, #dce3ea 42%, #f4f8fb 43%, #cfd8df 100%); }
 .g-mcard.m-city { background-image: linear-gradient(180deg, #66788c 0%, #b4b1a8 40%, #8a6e5a 41%, #d8b884 52%, #9e5a3c 60%, #6d6860 61%, #5a5650 100%); }
 .g-mcard.m-canyon { background-image: linear-gradient(180deg, #5f8fc4 0%, #e8c8a0 34%, #b8583a 35%, #d27a4c 46%, #9a4630 47%, #c9693f 60%, #e6b886 61%, #d49a62 100%); }
+.g-mcard.m-sakura { background-image: linear-gradient(180deg, #4d6276 0%, #d8b8c4 38%, #f2b6c6 39%, #e898b0 50%, #68803c 51%, #4f6230 100%); }
 .g-mcard.m-snow small, .g-mcard.m-desert small, .g-mcard.m-canyon small { opacity: 1; }
 @media (max-width: 560px) { .g-mcard { min-height: 52px; padding: 7px 8px; } .g-mcard b { font-size: 12.5px; } .g-mcard small { display: none; } }
 

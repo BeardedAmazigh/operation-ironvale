@@ -265,7 +265,7 @@ export class AudioManager {
     }
     const L = this.loop(key, { cat: 'ambience', gain: 0 });
     if (!L) return;
-    const lvl = { valley: 0.2, desert: 0.13, snow: 0.12, city: 0.17, canyon: 0.15 }[kind] ?? 0.15;   // a bed under the battle, not over it
+    const lvl = { valley: 0.2, desert: 0.13, snow: 0.12, city: 0.17, canyon: 0.15, sakura: 0.18 }[kind] ?? 0.15;   // a bed under the battle, not over it
     L.set(lvl * (this.style === 'realistic' ? 0.55 : 1));                                             // recordings are denser
     this.amb = { kind, L };
     this.loops.delete(L);              // ambience survives stopAll of battle loops only via stopAmbience

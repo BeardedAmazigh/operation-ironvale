@@ -41,7 +41,7 @@ export const SAMPLE_KEYS = {
   // loops
   trackLoop: [['tracks', 1]], servoT: [['servoT', 1]], servoE: [['servoE', 1]], fire: [['fire', 1]], siren: [['siren', 1]],
   engL: [['engL', 1]], engM: [['engM', 1]], engH: [['engH', 1]],
-  amb_valley: [['amb_valley', 1]], amb_desert: [['amb_desert', 1]], amb_snow: [['amb_snow', 1]], amb_city: [['amb_city', 1]], amb_canyon: [['amb_canyon', 1]],
+  amb_valley: [['amb_valley', 1]], amb_desert: [['amb_desert', 1]], amb_snow: [['amb_snow', 1]], amb_city: [['amb_city', 1]], amb_canyon: [['amb_canyon', 1]], amb_sakura: [['amb_valley', 1]],
 };
 
 /** Recorded engine loop per class (rate follows revs; the nation's engine profile shifts the pitch). */

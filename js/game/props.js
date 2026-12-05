@@ -268,6 +268,19 @@ export function treeSpecies(rng, theme) {
       const crown = blobs([[0, 4.75, 0, 2.6], [1.7, 4.45, 0.6, 1.7], [-1.6, 4.55, -0.5, 1.8]], L, { flat: 0.28, dry: 1 });
       return { group: 1, trunk, crown, crownMat: 'leaf' };
     },
+    cherry: () => {
+      // sakura: a short, leaning, forked trunk under a wide, layered cloud of blossom
+      const B = [0.42, 0.3, 0.27];
+      const trunk = merge([bark(0.2, 0.34, 2.6, 6, B).rotateZ(0.12),
+        faceTint(lowpoly(cyl(0.08, 0.17, 2.6, 5).rotateZ(-0.95).translate(0.35, 2.3, 0.1), 0.03, rng), (c) => c.setRGB(...B)),
+        faceTint(lowpoly(cyl(0.08, 0.16, 2.4, 5).rotateZ(0.9).rotateY(2.4).translate(-0.2, 2.5, -0.1), 0.03, rng), (c) => c.setRGB(...B)),
+        faceTint(lowpoly(cyl(0.06, 0.12, 2.0, 5).rotateZ(0.7).rotateY(-1.1).translate(0, 2.7, 0.3), 0.03, rng), (c) => c.setRGB(...B))]);
+      const pink = [0.97, 0.7, 0.78];
+      const crown = faceTint(merge([[0, 4.3, 0, 2.3], [2.1, 3.8, 0.5, 1.7], [-2, 4.0, -0.6, 1.8], [0.5, 5.1, -0.4, 1.6], [-0.6, 3.6, 1.8, 1.5], [0.8, 3.7, -1.9, 1.5], [-1.4, 4.9, 1.0, 1.2]]
+        .map(([x, y, z, r]) => lowpoly(new THREE.IcosahedronGeometry(r, 1).scale(1, 0.72, 1).translate(x, y, z), r * 0.22, rng))),
+      (c, x, y, z, n) => { const k = 0.7 + 0.32 * Math.max(0, n.y) + 0.08 * Math.max(0, n.x), w = n.y > 0.55 ? 0.08 : 0; c.setRGB(Math.min(1, pink[0] * k + w), Math.min(1, pink[1] * k + w), Math.min(1, pink[2] * k + w)); });
+      return { group: 1, trunk, crown, crownMat: 'leaf' };
+    },
     cactus: () => {
       // saguaro: ribbed column with two raised arms
       const rib = (r, h) => cyl(r, r * 1.05, h, 8);

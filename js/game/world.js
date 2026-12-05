@@ -6,6 +6,7 @@ import { cityLayout, buildCity, cityWaypoint } from './city.js';
 import { makeNightSky } from './lighting.js';
 import { Breakables } from './breakables.js';
 import { canyonLayout, buildCanyon, canyonWaypoint, canyonDrivable, STRATA } from './canyon.js';
+import { sakuraLayout, sakuraGround } from './sakura.js';
 
 export const MAP = 900;          // metres, square
 const N = 300;                   // terrain grid cells per side (3 m)
@@ -68,11 +69,16 @@ export class World {
       this.roadDist = (x, z) => this.city.streetDist(x, z);
     }
     if (T.canyon) this.canyon = canyonLayout(this, { spawns: [SPAWN_PLAYER, SPAWN_ENEMY], cap: CAP });
+    if (T.sakura) { // temple hill, river, terraces, heights: shapes the whole height field and its own road network
+      this.sakura = sakuraLayout(this, { spawns: [SPAWN_PLAYER, SPAWN_ENEMY], cap: CAP });
+      this.roadDist = (x, z) => this.sakura.roadDist(x, z);
+    }
 
     // Height field
     const S = N + 1;
     const h = new Float32Array(S * S);
     const mesa = this.canyon ? new Float32Array(S * S) : null;   // canyon: 0 on the floor, 1 on the plateaus
+    const zone = this.sakura ? new Uint8Array(S * S) : null, riv = this.sakura ? new Float32Array(S * S) : null;
     this.riverZ = (x) => 70 * Math.sin(x * 0.008 + 0.6) + 22 * Math.sin(x * 0.021 + 2.1) + 60;
     let riverMin = Infinity;
     for (let iz = 0; iz < S; iz++) for (let ix = 0; ix < S; ix++) {
@@ -91,12 +97,13 @@ export class World {
       }
       if (this.city) y += this.city.moundAt(x, z);              // rubble hills of collapsed buildings
       if (this.canyon) { y = this.canyon.height(x, z, y); mesa[iz * S + ix] = this.canyon.lastMask; }
+      if (this.sakura) { y = this.sakura.height(x, z, y); zone[iz * S + ix] = this.sakura.lastZone; riv[iz * S + ix] = this.sakura.lastRiver; }
       const edge = Math.max(Math.abs(x), Math.abs(z));
       y += smooth(MAP / 2 - 55, MAP / 2 - 4, edge) * 34;
       h[iz * S + ix] = y;
       if (dr < 5 && edge < MAP / 2 - 60) riverMin = Math.min(riverMin, y);
     }
-    this.water = riverMin + T.terrain.waterAbove;
+    this.water = this.sakura ? this.sakura.WATER : riverMin + T.terrain.waterAbove;
     for (let i = 0; i < h.length; i++) h[i] = Math.max(h[i], this.water - 1.5); // shallow, fordable water everywhere
     this.h = h;
     this.S = S;
@@ -118,6 +125,7 @@ export class World {
         const m = mesa[iz * S + ix];
         t = m > 0.5 ? 4 : this.roadDist(x, z) < 5 && m < 0.05 ? 1 : 0;
       }
+      if (this.sakura) { this.sakura.lastRiver = riv[iz * S + ix]; t = sakuraGround(this.sakura, t, zone[iz * S + ix], x, z, this.roadDist(x, z), n.y); }
       type[iz * S + ix] = t;
     }
     this.type = type;
@@ -276,6 +284,7 @@ export class World {
       if (this.roadDist(x, z) < 6 || nearHouse(x, z, 4)) return false;
       if (this.city?.inCity(x, z) && !this.city.green(x, z)) return false;
       if (this.canyon?.onRamp(x, z, 4)) return false;
+      if (this.sakura?.reserved(x, z)) return false;
       const t = this.groundAt(x, z);
       return t !== 2 && t !== 1;
     };
@@ -284,7 +293,7 @@ export class World {
     this.breakables = new Breakables(this);   // fences, poles and lamps that tanks flatten
     if (this.city) buildCity(this, rng);
     if (this.canyon) buildCanyon(this, rng);
-    const along = this.city || this.canyon ? [] : [[0.12, 1], [0.15, -1], [0.18, 1], [0.21, -1], [0.38, 1], [0.41, -1], [0.44, 1], [0.6, -1], [0.63, 1], [0.66, -1], [0.82, 1], [0.85, -1], [0.88, 1]];
+    const along = this.city || this.canyon || this.sakura ? [] : [[0.12, 1], [0.15, -1], [0.18, 1], [0.21, -1], [0.38, 1], [0.41, -1], [0.44, 1], [0.6, -1], [0.63, 1], [0.66, -1], [0.82, 1], [0.85, -1], [0.88, 1]];
     for (const [f, side] of along) {
       const i = Math.floor(f * (this.road.length - 2)) + 1;
       const [ax, az] = this.road[i - 1], [bx, bz] = this.road[i];
@@ -293,7 +302,7 @@ export class World {
       if (this.groundAt(x, z) === 2 || Math.hypot(x - CAP.x, z - CAP.y) < CAP_R + 10) continue;
       this.houses.push(addHouse(this, x, z, Math.atan2(-(bz - az), bx - ax) + (rng() - 0.5) * 0.2, rng() < 0.3, this.theme.house));
     }
-    for (let k = 0, tries = 0; k < (this.city ? 0 : 4) && tries < 300; tries++) {
+    for (let k = 0, tries = 0; k < (this.city || this.sakura ? 0 : 4) && tries < 300; tries++) {
       const x = (rng() - 0.5) * (MAP - 120), z = (rng() - 0.5) * (MAP - 140);
       if (!okSpot(x, z, 45) || this.normalAt(x, z).y < 0.93) continue;
       k++;
@@ -341,7 +350,7 @@ export class World {
 
     // Defensive positions at the flag
     for (let k = 0; k < 4; k++) addSandbags(this, CAP.x, CAP.y, CAP_R - 5, k * Math.PI / 2 + 0.6);
-    if (!this.city) addRoadside(this, this.road);
+    if (!this.city && !this.sakura) addRoadside(this, this.road);
     this.breakables.build(this.scene, propMaterials(this.theme).wire);
     this.bushes = addGrassAndBushes(this, quality, (x, z) => this.roadDist(x, z) < 4.5 || nearHouse(x, z, 0.5) || Math.hypot(x - CAP.x, z - CAP.y) < 3 || (this.city?.inCity(x, z) && !this.city.green(x, z)), okSpot);
     // spatial hash for camouflage queries

@@ -177,7 +177,7 @@ class Game {
   // ---------------------------------------------------------------- maps
   makeWorld(key) {
     const T = THEMES[key], sc = this.scene;
-    const w = new World(sc, { seed: { valley: 11, desert: 23, snow: 37, city: 53, canyon: 67 }[key], quality: this.quality, theme: key });
+    const w = new World(sc, { seed: { valley: 11, desert: 23, snow: 37, city: 53, canyon: 67, sakura: 79 }[key], quality: this.quality, theme: key });
     // night: moonlight, soft sky fill and blue fog (see NIGHT in lighting.js)
     const NI = NIGHT[key] || NIGHT.valley;
     sc.fog.color.set(NI.fog); sc.fog.near = NI.fogNear; sc.fog.far = NI.fogFar;
