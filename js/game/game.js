@@ -21,6 +21,7 @@ import { NavGrid } from './ai/nav.js';
 import { coverAnchors } from './ai/cover.js';
 import { SakuraKnowledge } from './ai/maps/sakura.js';
 import { Hangar } from './hangar.js';
+import { Inspector } from './inspector.js';
 import { AIDebug } from './ai/debug.js';
 import { DIFFICULTY, DIFFICULTY_KEYS, DEFAULT_DIFFICULTY, difficulty } from './ai/difficulty.js';
 
@@ -320,6 +321,7 @@ class Game {
             <h3 class="stencil g-sname"></h3>
             <div class="g-sline"></div>
             <div class="g-sbars"></div>
+            <button type="button" class="g-inspbtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/></svg>Inspect armour &amp; penetration</button>
           </div>
         </div>
         <div class="g-garage">
@@ -340,6 +342,9 @@ class Game {
     // class icons, shared by the menu cards, the top bar and the tank labels
     if (!document.querySelector('.g-tdefs')) document.body.insertAdjacentHTML('beforeend', `<svg class="g-tdefs" aria-hidden="true"><defs>${TEAM_ICONS}</defs></svg>`);
     this.hangar = new Hangar();
+    this.inspector = new Inspector({ flagSvg, gunLine });
+    this.welcome.querySelector('.g-inspbtn').addEventListener('click', () => this.inspector.open(this.selectedKey));
+    if (/[?&]inspect\b/.test(location.search)) setTimeout(() => this.inspector.open(this.selectedKey), 300);
     this.welcome.querySelector('.g-play').addEventListener('click', () => this.start());
     this.welcome.querySelector('.g-ctrl')?.addEventListener('click', () => this.openControls());
     this.drawPicker();
