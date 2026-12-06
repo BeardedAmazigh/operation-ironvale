@@ -644,7 +644,7 @@ export class Vehicle {
     this.spec = SPECS[specKey];
     this.team = team ?? this.spec.team;
     this.name = name || this.spec.name;
-    const m = buildModel(this.spec, this.team, game.world.theme);
+    const m = buildModel(this.spec, this.team === (game.myTeam ?? 0) ? 0 : 1, game.world.theme);   // your team wears the ally marking
     Object.assign(this, m);
     this.proxies.forEach((p) => (p.userData.vehicle = this));
     game.scene.add(this.root);

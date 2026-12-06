@@ -843,3 +843,70 @@ html.g-inspecting, html.g-inspecting body { overflow: hidden; }
   .g-ilegend { bottom: 8px; } .g-ihint { display: none; }
   .g-insp.pen .g-icanvas { cursor: crosshair; }
 }
+
+/* ---------------------------------------------------------------- private battles (menu entry, host / join / room) */
+.g-mprow { width: var(--mw); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; padding: 10px 14px;
+  background: rgba(10, 11, 9, 0.72); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 3px; }
+.g-welcome .g-mprow p { display: block; flex: 1 1 340px; margin: 0; max-width: none; text-align: left; font-size: 13.5px; color: var(--dim); }
+.g-mpbtnrow { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.g-mp { position: fixed; inset: 0; z-index: 700; display: flex; flex-direction: column; background: #0e1012; color: var(--text); font-family: var(--body); }
+.g-mp[hidden] { display: none; }
+.g-mpchip { padding: 5px 10px; border-radius: 3px; font: 700 11px/1 var(--head); letter-spacing: 1.4px; text-transform: uppercase; }
+.g-mpchip.ok { color: var(--lime); background: rgba(124, 255, 107, 0.1); border: 1px solid rgba(124, 255, 107, 0.35); }
+.g-mpchip.warn { color: var(--pri); background: rgba(255, 174, 26, 0.1); border: 1px solid rgba(255, 174, 26, 0.45); }
+.g-mpbody { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-content: start; gap: 14px;
+  width: min(1120px, 100%); margin: 0 auto; padding: 18px 16px calc(24px + env(safe-area-inset-bottom)); box-sizing: border-box; }
+.g-mpcard { padding: 16px; background: #14171a; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 4px; min-width: 0; }
+.g-mpcard h4 { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font: 700 14px/1 var(--head); letter-spacing: 2px; text-transform: uppercase; color: var(--text); }
+.g-mpcard h4 span { color: var(--faint); letter-spacing: 1px; }
+.g-mpcard p { margin: 0 0 12px; color: var(--dim); font-size: 14px; line-height: 1.5; }
+.g-mpentry { grid-column: 1 / -1; width: min(560px, 100%); justify-self: center; box-sizing: border-box; }
+.g-mpfield { display: grid; gap: 5px; margin: 0 0 12px; }
+.g-mpfield span { font: 700 11px/1 var(--head); letter-spacing: 1.6px; text-transform: uppercase; color: var(--dim); }
+.g-mpfield input { padding: 10px 12px; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 3px; background: #0b0d0f; color: var(--text); font: 600 16px var(--body); }
+.g-mpfield input:focus { outline: none; border-color: var(--pri); }
+.g-mpcode { font-family: var(--head) !important; letter-spacing: 2px; text-transform: uppercase; }
+.g-mperr { color: #ff8a73 !important; }
+.g-mpbtns { display: flex; flex-wrap: wrap; gap: 8px; }
+.g-mp .btn { color: var(--text); }
+.g-mp .btn.primary { color: var(--bg); }
+.g-mp .btn.on { border-color: var(--pri); color: var(--pri); }
+.g-mpnotes { margin: 14px 0 0; padding: 12px 0 0 18px; border-top: 1px solid rgba(255, 255, 255, 0.07); color: var(--faint); font-size: 12.5px; line-height: 1.5; }
+.g-mpnotes li + li { margin-top: 5px; }
+.g-mpnotes b { color: var(--dim); }
+.g-mpsteps { margin: 4px 0 16px; padding: 0; list-style: none; display: grid; gap: 8px; }
+.g-mpsteps li { display: flex; align-items: center; gap: 10px; color: var(--faint); font-size: 14px; }
+.g-mpsteps li::before { content: ''; width: 10px; height: 10px; border-radius: 50%; border: 2px solid currentColor; box-sizing: border-box; }
+.g-mpsteps li.done { color: var(--dim); }
+.g-mpsteps li.done::before { background: var(--lime); border-color: var(--lime); }
+.g-mpsteps li.now { color: var(--text); }
+.g-mpsteps li.now::before { border-color: var(--pri); border-top-color: transparent; animation: g-spin 0.9s linear infinite; }
+@keyframes g-spin { to { transform: rotate(360deg); } }
+.g-mpcode2 { display: grid; gap: 4px; margin-bottom: 12px; }
+.g-mpcode2 small { font: 700 11px/1 var(--head); letter-spacing: 1.6px; text-transform: uppercase; color: var(--dim); }
+.g-mpcode2 b { font: 400 clamp(26px, 7.5vw, 34px)/1.1 var(--stencil); letter-spacing: 2px; white-space: nowrap; color: var(--pri); user-select: all; }
+.g-mpsub { margin: 12px 0 0 !important; }
+.g-mplock { font: 700 10px/1 var(--head); font-style: normal; letter-spacing: 1.4px; padding: 3px 6px; color: var(--pri); border: 1px solid rgba(255, 174, 26, 0.5); border-radius: 2px; }
+.g-mplist { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.g-mplist li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto 54px auto; align-items: center; gap: 10px; min-height: 38px; padding: 4px 8px; border-radius: 3px; background: rgba(255, 255, 255, 0.035); }
+.g-mplist li > i { font: 700 12px/1 var(--head); font-style: normal; color: var(--faint); text-align: center; }
+.g-mplist li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g-mplist li span b { font-weight: 600; }
+.g-mplist li span em { font: 700 10px/1 var(--head); font-style: normal; letter-spacing: 1.2px; text-transform: uppercase; color: var(--pri); }
+.g-mplist li.me { background: rgba(255, 174, 26, 0.08); box-shadow: inset 2px 0 0 var(--pri); }
+.g-mplist li.empty { color: var(--faint); font-size: 13px; background: transparent; border: 1px dashed rgba(255, 255, 255, 0.08); }
+.g-mpst { display: inline-flex; align-items: center; gap: 6px; font: 700 11px/1 var(--head); letter-spacing: 1px; text-transform: uppercase; color: var(--dim); }
+.g-mpst u { width: 8px; height: 8px; border-radius: 50%; background: var(--lime); }
+.g-mplist li.unstable .g-mpst u { background: var(--pri); }
+.g-mplist li.lost .g-mpst u { background: #ff4d3a; animation: g-blink 1s steps(2) infinite; }
+@keyframes g-blink { 50% { opacity: 0.2; } }
+.g-mpping { font: 600 12px/1 var(--body); color: var(--faint); text-align: right; }
+.g-mpkick { grid-column: 5; padding: 5px 8px; border: 1px solid rgba(255, 77, 58, 0.45); border-radius: 3px; background: transparent; color: #ff8a73; cursor: pointer; font: 700 10.5px/1 var(--head); letter-spacing: 1.2px; text-transform: uppercase; }
+.g-mpkick:hover { background: rgba(255, 77, 58, 0.14); }
+@media (max-width: 560px) {
+  .g-mplist li { grid-template-columns: 18px minmax(0, 1fr) auto auto; gap: 8px; }
+  .g-mpping { display: none; }
+  .g-mpkick { grid-column: 4; }
+  .g-mpbody { padding: 12px 10px calc(18px + env(safe-area-inset-bottom)); gap: 10px; }
+}

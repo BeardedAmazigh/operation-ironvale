@@ -113,7 +113,7 @@ export class Hangar {
   loop(now) {
     requestAnimationFrame(this.loop);
     const dt = Math.min(0.1, (now - this.last) / 1000);
-    const shown = this.host && this.host.isConnected && this.host.offsetParent !== null && !document.hidden;
+    const shown = this.host && this.host.isConnected && this.host.offsetParent !== null && !document.hidden && !document.documentElement.classList.contains('g-inspecting');
     if (!shown && this.host) return;                    // nothing to draw during a battle
     if (dt < 1 / 40 && !this.queue.length) return;     // the turning view runs at ~40 fps at most
     this.last = now;

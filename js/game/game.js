@@ -22,6 +22,7 @@ import { coverAnchors } from './ai/cover.js';
 import { SakuraKnowledge } from './ai/maps/sakura.js';
 import { Hangar } from './hangar.js';
 import { Inspector } from './inspector.js';
+import { PrivateBattles } from './lobby.js';
 import { AIDebug } from './ai/debug.js';
 import { DIFFICULTY, DIFFICULTY_KEYS, DEFAULT_DIFFICULTY, difficulty } from './ai/difficulty.js';
 
@@ -102,6 +103,7 @@ class Game {
     this.state = 'preview';
     this.time = 0;
     this.vehicles = [];
+    this.myTeam = 0;            // the team this screen plays for (single player: always 0; a private battle may put you on 1)
     this.ais = [];
     this.shells = [];
     this.wrecks = [];
@@ -190,7 +192,8 @@ class Game {
   // ---------------------------------------------------------------- maps
   makeWorld(key) {
     const T = THEMES[key], sc = this.scene;
-    const w = new World(sc, { seed: { valley: 11, desert: 23, snow: 37, city: 53, canyon: 67, sakura: 79 }[key], quality: this.quality, theme: key });
+    // a private battle builds the full map on every device (worldQuality = 1), so all screens share the same trees, rocks and bushes
+    const w = new World(sc, { seed: { valley: 11, desert: 23, snow: 37, city: 53, canyon: 67, sakura: 79 }[key], quality: this.worldQuality ?? this.quality, theme: key });
     // night: moonlight, soft sky fill and blue fog (see NIGHT in lighting.js)
     const NI = NIGHT[key] || NIGHT.valley;
     sc.fog.color.set(NI.fog); sc.fog.near = NI.fogNear; sc.fog.far = NI.fogFar;
@@ -293,12 +296,12 @@ class Game {
       cap.team = null;
       cap.progress = cap.progress.map((p) => Math.max(0, p - 4 * dt));
     }
-    const col = cap.contested ? 0xffd23f : cap.team === 0 ? 0x4cdb6a : cap.team === 1 ? 0xff4d3a : 0xffffff;
+    const col = cap.contested ? 0xffd23f : cap.team === this.myTeam ? 0x4cdb6a : cap.team !== null ? 0xff4d3a : 0xffffff;
     this.capRingMat.color.setHex(col);
     this.capRingMat.opacity = 0.55 + 0.25 * Math.sin(t * 4);
     this.beamMat.color.setHex(col);
     const lead = cap.progress[0] >= cap.progress[1] ? 0 : 1, pr = cap.progress[lead] / 100;
-    this.flagMat.color.set(0xe8e2d0).lerp(new THREE.Color(lead === 0 ? 0x3f9a3a : 0xc2321f), pr);
+    this.flagMat.color.set(0xe8e2d0).lerp(new THREE.Color(lead === this.myTeam ? 0x3f9a3a : 0xc2321f), pr);
   }
 
   // ---------------------------------------------------------------- DOM
@@ -337,6 +340,11 @@ class Game {
       </div>
       <div class="g-actions"><button class="btn primary g-play" type="button">▶ Play</button>${this.touch ? '' : '<button class="btn g-ctrl" type="button">⚙ Controls</button>'}</div>
       <div class="g-keys"></div>
+      <div class="g-sech"><i>04</i><span>Private battles</span><em>Beta</em></div>
+      <div class="g-mprow">
+        <p>Play with friends: up to 8 players, 4 per team. One player hosts the room in their browser, the others join with an invitation code or link.</p>
+        <div class="g-mpbtnrow"><button class="btn g-mphost" type="button">Host game</button><button class="btn g-mpjoin" type="button">Join game</button></div>
+      </div>
       ${best ? `<div class="g-best">Best score <b>${best.toLocaleString('en-US')}</b></div>` : ''}`;
     this.stage.appendChild(this.welcome);
     // class icons, shared by the menu cards, the top bar and the tank labels
@@ -346,6 +354,11 @@ class Game {
     this.welcome.querySelector('.g-inspbtn').addEventListener('click', () => this.inspector.open(this.selectedKey));
     if (/[?&]inspect\b/.test(location.search)) setTimeout(() => this.inspector.open(this.selectedKey), 300);
     this.welcome.querySelector('.g-play').addEventListener('click', () => this.start());
+    this.mp = new PrivateBattles();
+    this.welcome.querySelector('.g-mphost').addEventListener('click', () => this.mp.openHost());
+    this.welcome.querySelector('.g-mpjoin').addEventListener('click', () => this.mp.openJoin());
+    const join = new URLSearchParams(location.search).get('join');   // an invitation link opens straight into Join
+    if (join) setTimeout(() => this.mp.openJoin(join), 200);
     this.welcome.querySelector('.g-ctrl')?.addEventListener('click', () => this.openControls());
     this.drawPicker();
     this.drawMaps();
@@ -890,7 +903,7 @@ class Game {
     const table = (team) => {
       const rows = all.filter((v) => v.team === team).sort((a, b) => this.vehicleScore(b) - this.vehicleScore(a));
       const tot = rows.reduce((a, v) => ({ dmg: a.dmg + v.stats.damage, kills: a.kills + v.stats.kills }), { dmg: 0, kills: 0 });
-      return `<table class="g-sb ${team === 0 ? 'ally' : 'foe'}"><caption>${team === 0 ? 'Your team' : 'Enemy team'} <span>${Math.round(tot.dmg).toLocaleString('en-US')} dmg · ${tot.kills} kills</span></caption>
+      return `<table class="g-sb ${team === this.myTeam ? 'ally' : 'foe'}"><caption>${team === this.myTeam ? 'Your team' : 'Enemy team'} <span>${Math.round(tot.dmg).toLocaleString('en-US')} dmg · ${tot.kills} kills</span></caption>
         <thead><tr><th>Commander</th><th>Tank</th><th>Damage</th><th>Blocked</th><th>Kills</th><th>Hits</th><th>Score</th></tr></thead><tbody>
         ${rows.map((v) => `<tr class="${v.alive ? '' : 'dead'} ${v === this.player ? 'me' : ''}">
           <td>${v === mvp ? '<span class="g-mvp">MVP</span> ' : ''}${v.name.split(' · ')[0]}</td><td>${v.spec.name}</td>
@@ -898,7 +911,7 @@ class Game {
           <td>${v.stats.kills}</td><td>${v.stats.hits}/${v.stats.shots}</td><td><b>${this.vehicleScore(v).toLocaleString('en-US')}</b></td></tr>`).join('')}
         </tbody></table>`;
     };
-    return `<div class="g-sbwrap">${table(0)}${table(1)}</div><p class="g-sbdiff">AI difficulty: <b>${DIFFICULTY[this.difficulty].label}</b></p>`;
+    return `<div class="g-sbwrap">${table(this.myTeam)}${table(1 - this.myTeam)}</div><p class="g-sbdiff">AI difficulty: <b>${DIFFICULTY[this.difficulty].label}</b></p>`;
   }
   showBoard(on) {
     const b = this.ui.board;
@@ -1045,7 +1058,7 @@ class Game {
     else if (p.immobile) this.msg(`REPAIR KIT READY IN ${Math.ceil(p.kitReadyAt - this.time)} s`, 'nopen');
   }
   nextSpectate() {
-    const allies = this.vehicles.filter((v) => v.team === 0 && v.alive && v !== this.player);
+    const allies = this.vehicles.filter((v) => v.team === this.myTeam && v.alive && v !== this.player);
     if (!allies.length) return;
     const i = allies.indexOf(this.spectate);
     this.spectate = allies[(i + 1) % allies.length];
@@ -1330,7 +1343,7 @@ class Game {
       this.servoE?.set(er * 0.018, 0.7 + er * 0.2);
     }
     // flag capture: an air-raid siren from the flag while the enemy is capturing it
-    const cap = this.cap, enemyCapping = cap.team === 1 && !cap.contested && cap.progress[1] > 0 && cap.progress[1] < 100;
+    const E = 1 - this.myTeam, cap = this.cap, enemyCapping = cap.team === E && !cap.contested && cap.progress[E] > 0 && cap.progress[E] < 100;
     A.siren(enemyCapping, { x: CAP.x, y: this.world.heightAt(CAP.x, CAP.y) + 6, z: CAP.y }, true);
     // low health: a warning when you drop under a quarter
     if (p.alive && p.hp < p.spec.hp * 0.25 && !this.hpWarned) { this.hpWarned = true; A.ui('lowhp'); }
@@ -1386,8 +1399,8 @@ class Game {
     if (this.state === 'playing' && Math.hypot(v.pos.x - CAP.x, v.pos.z - CAP.y) < CAP_R && this.cap.progress[v.team] > 0) {
       this.cap.progress[v.team] = Math.max(0, this.cap.progress[v.team] - Math.min(35, dmg / 12));
     }
-    if (attacker === this.player && v.team === 0 && v !== this.player) this.msg('FRIENDLY FIRE', 'hurt');
-    if (attacker === this.player && this.state !== 'preview' && v.team !== 0) { this.stats.damage += dmg; this.stats.hits++; }
+    if (attacker === this.player && v.team === this.myTeam && v !== this.player) this.msg('FRIENDLY FIRE', 'hurt');
+    if (attacker === this.player && this.state !== 'preview' && v.team !== this.myTeam) { this.stats.damage += dmg; this.stats.hits++; }
     if (v === this.player) {
       this.stats.taken += dmg;
       this.ui.flash.classList.remove('hit'); void this.ui.flash.offsetWidth; this.ui.flash.classList.add('hit');
@@ -1409,12 +1422,12 @@ class Game {
     this.fx.debris.push({ obj: v.turret, vel: new THREE.Vector3((Math.random() - 0.5) * 5, 9 + Math.random() * 6, (Math.random() - 0.5) * 5), spin: new THREE.Vector3((Math.random() - 0.5) * 5, 0, (Math.random() - 0.5) * 5) });
     v.destroy();
     this.wrecks.push({ v, t: 0 });
-    if (attacker === this.player && v !== this.player && v.team !== 0) {
+    if (attacker === this.player && v !== this.player && v.team !== this.myTeam) {
       this.stats.kills++;
       this.msg(`${v.name.toUpperCase()} DESTROYED`, 'kill');
       this.dlog('out', 'kill', v, 'DESTROYED', 0);
     } else if (this.state === 'playing' && v !== this.player) {
-      this.msg(`${v.team === 0 ? 'ALLY' : 'ENEMY'} ${v.name.split(' · ')[0].toUpperCase()} DESTROYED`, v.team === 0 ? 'hurt' : 'saved');
+      this.msg(`${v.team === this.myTeam ? 'ALLY' : 'ENEMY'} ${v.name.split(' · ')[0].toUpperCase()} DESTROYED`, v.team === this.myTeam ? 'hurt' : 'saved');
     }
     if (v === this.player && this.state === 'playing') {
       this.msg('YOUR VEHICLE WAS DESTROYED — WATCHING ALLIES', 'hurt');
@@ -1426,11 +1439,11 @@ class Game {
 
   checkOutcome() {
     if (this.outcome) return;
-    const alive = [0, 1].map((t) => this.vehicles.filter((v) => v.team === t && v.alive).length);
-    if (!alive[1]) this.endBattle('win', 'All enemy vehicles destroyed');
-    else if (!alive[0]) this.endBattle('lose', 'Your team was destroyed');
-    else if (this.cap.progress[0] >= 100) this.endBattle('win', 'Capture point secured');
-    else if (this.cap.progress[1] >= 100) this.endBattle('lose', 'The enemy captured the flag');
+    const A = this.myTeam, E = 1 - A, alive = [0, 1].map((t) => this.vehicles.filter((v) => v.team === t && v.alive).length);
+    if (!alive[E]) this.endBattle('win', 'All enemy vehicles destroyed');
+    else if (!alive[A]) this.endBattle('lose', 'Your team was destroyed');
+    else if (this.cap.progress[A] >= 100) this.endBattle('win', 'Capture point secured');
+    else if (this.cap.progress[E] >= 100) this.endBattle('lose', 'The enemy captured the flag');
     else if (this.battleLeft <= 0) this.endBattle('draw', 'Time ran out');
   }
 
@@ -1498,7 +1511,7 @@ class Game {
     return false;
   }
   updateSpotting() {
-    const t = this.time, wasSpotted = this.player.spottedBy[1] > t;
+    const t = this.time, A = this.myTeam, E = 1 - A, wasSpotted = this.player.spottedBy[E] > t;
     for (const target of this.vehicles) {
       if (!target.alive) { target.spottedBy = [Infinity, Infinity]; continue; }
       const camo = this.camoOf(target);
@@ -1514,13 +1527,13 @@ class Game {
         if (d <= spotDist && this.sightLine(obs, target)) target.spottedBy[obs.team] = t + 2;
       }
     }
-    const now = this.player.alive && this.player.spottedBy[1] > t;
+    const now = this.player.alive && this.player.spottedBy[E] > t;
     if (now && !wasSpotted && this.state === 'playing') { this.audio.spotted?.(); this.ui.lamp.classList.remove('on'); void this.ui.lamp.offsetWidth; }
     this.ui.lamp.classList.toggle('on', now);
     // enemies the team can't see are hidden from the player
     for (const v of this.vehicles) {
-      if (v.team === 0 || !v.alive) { v.root.visible = !(v === this.player && this.sniper); continue; }
-      const seen = v.spottedBy[0] > t || this.state === 'preview';
+      if (v.team === A || !v.alive) { v.root.visible = !(v === this.player && this.sniper); continue; }
+      const seen = v.spottedBy[A] > t || this.state === 'preview';
       v.root.visible = seen;
       if (seen) v.lastSeenAt = v.pos.clone();
     }
@@ -1878,7 +1891,7 @@ class Game {
   // top bar: team HP totals + one icon per tank, heavies nearest the centre, then mediums, TDs, lights, artillery
   buildTeamBar() {
     this.teamBar = [0, 1].map((team) => {
-      const side = this.ui.tsides[team];
+      const side = this.ui.tsides[team === this.myTeam ? 0 : 1];
       const tanks = this.vehicles.filter((v) => v.team === team)
         .map((v, i) => ({ v, i })).sort((a, b) => clsRank(a.v) - clsRank(b.v) || a.i - b.i).map((o) => o.v);
       side.icons.innerHTML = tanks.map((v) => `<i class="g-tic${v === this.player ? ' me' : ''}" title="${v.spec.name}"><svg viewBox="0 0 26 14"><use href="#tic-${clsIcon(v)}"/></svg><b></b></i>`).join('');
@@ -1895,7 +1908,7 @@ class Game {
       for (const it of tb.items) {
         const v = it.v, hp = v.alive ? Math.max(0, v.hp) : 0;
         cur += hp;
-        const st = !v.alive ? 'dead' : tb.team === 1 && !(v.spottedBy[0] > this.time) ? 'unseen' : '';
+        const st = !v.alive ? 'dead' : tb.team !== this.myTeam && !(v.spottedBy[this.myTeam] > this.time) ? 'unseen' : '';
         if (st !== it.st) { it.el.classList.toggle('dead', st === 'dead'); it.el.classList.toggle('unseen', st === 'unseen'); it.st = st; }
         const pct = Math.round((hp / v.spec.hp) * 100);
         if (pct !== it.hp) { it.hpEl.style.width = `${pct}%`; it.hp = pct; }
@@ -1987,21 +2000,22 @@ class Game {
     this.ui.hp.style.background = hpPct > 0.5 ? 'var(--lime)' : hpPct > 0.25 ? 'var(--pri)' : '#ff4d3a';
     this.ui.hpTxt.textContent = `${Math.ceil(p.hp)} / ${p.spec.hp}`;
     this.ui.speed.textContent = Math.round(Math.abs(p.speed) * 3.6);
-    const aliveA = this.vehicles.filter((v) => v.team === 0 && v.alive).length, aliveE = this.vehicles.filter((v) => v.team === 1 && v.alive).length;
+    const TA = this.myTeam, TE = 1 - TA;
+    const aliveA = this.vehicles.filter((v) => v.team === TA && v.alive).length, aliveE = this.vehicles.filter((v) => v.team === TE && v.alive).length;
     this.ui.countA.textContent = aliveA; this.ui.countE.textContent = aliveE;
     const tl = Math.max(0, this.battleLeft), mm = Math.floor(tl / 60), ss = Math.floor(tl % 60);
     this.ui.timer.textContent = `${mm}:${String(ss).padStart(2, '0')}`;
     const cap = this.cap;
-    this.ui.capA.style.width = `${cap.progress[0]}%`;
-    this.ui.capE.style.width = `${cap.progress[1]}%`;
-    this.ui.capTxt.textContent = cap.contested ? 'CONTESTED' : cap.team === 0 ? `ALLIES CAPTURING ${Math.floor(cap.progress[0])}%` : cap.team === 1 ? `ENEMY CAPTURING ${Math.floor(cap.progress[1])}%` : 'CAPTURE POINT';
-    this.ui.capTxt.dataset.s = cap.contested ? 'c' : cap.team === 0 ? 'a' : cap.team === 1 ? 'e' : '';
+    this.ui.capA.style.width = `${cap.progress[TA]}%`;
+    this.ui.capE.style.width = `${cap.progress[TE]}%`;
+    this.ui.capTxt.textContent = cap.contested ? 'CONTESTED' : cap.team === TA ? `ALLIES CAPTURING ${Math.floor(cap.progress[TA])}%` : cap.team === TE ? `ENEMY CAPTURING ${Math.floor(cap.progress[TE])}%` : 'CAPTURE POINT';
+    this.ui.capTxt.dataset.s = cap.contested ? 'c' : cap.team === TA ? 'a' : cap.team === TE ? 'e' : '';
     if ((this.frameN || 0) % 5 === 0) { this.updateTeamBar(); this.updateDlStats(); }
     if ((this.frameN || 0) % 3 === 0) this.world.seeThroughBushes(this.player?.alive ? this.player.pos : null, this.player?.radius * 0.4);
     if ((this.frameN || 0) % 10 === 0) {
-      const row = (v) => `<div class="${v.alive ? '' : 'dead'}${v === this.player ? ' me' : ''}${v.team === 1 && v.alive && !(v.spottedBy[0] > this.time) ? ' unseen' : ''}"><span>${v.name.split(' · ')[0]}</span><small>${v.spec.name.split(' ')[0]}</small><i style="width:${(v.hp / v.spec.hp) * 100}%"></i></div>`;
-      this.ui.rosterA.innerHTML = this.vehicles.filter((v) => v.team === 0).map(row).join('');
-      this.ui.rosterE.innerHTML = this.vehicles.filter((v) => v.team === 1).map(row).join('');
+      const row = (v) => `<div class="${v.alive ? '' : 'dead'}${v === this.player ? ' me' : ''}${v.team !== this.myTeam && v.alive && !(v.spottedBy[this.myTeam] > this.time) ? ' unseen' : ''}"><span>${v.name.split(' · ')[0]}</span><small>${v.spec.name.split(' ')[0]}</small><i style="width:${(v.hp / v.spec.hp) * 100}%"></i></div>`;
+      this.ui.rosterA.innerHTML = this.vehicles.filter((v) => v.team === this.myTeam).map(row).join('');
+      this.ui.rosterE.innerHTML = this.vehicles.filter((v) => v.team !== this.myTeam).map(row).join('');
     }
     this.shell.classList.toggle('dead', !p.alive);
     if (p.alive && p.camoInfo && (this.frameN || 0) % 6 === 0) {
@@ -2015,7 +2029,7 @@ class Game {
     for (const v of this.vehicles) {
       if (v === p || !v.alive) continue;
       const d = v.pos.distanceTo(this.camera.position);
-      if (d > 500 || (v.team === 0 && d > 300) || (v.team === 1 && !(v.spottedBy[0] > this.time))) continue;
+      if (d > 500 || (v.team === this.myTeam && d > 300) || (v.team !== this.myTeam && !(v.spottedBy[this.myTeam] > this.time))) continue;
       const q = v.pos.clone(); q.y += v.spec.dims.H + v.spec.dims.th + 1.6;
       q.project(cam);
       if (q.z > 1 || Math.abs(q.x) > 1.05 || Math.abs(q.y) > 1.05) continue;
@@ -2027,7 +2041,7 @@ class Game {
         this.ui.bars.appendChild(el); this.barPool.push(el);
       }
       const P = el.parts, ic = clsIcon(v), hpK = `${Math.round(v.hp)}/${v.spec.hp}`, dK = Math.round(d / 5) * 5;
-      if (el.v !== v) { el.v = v; el.classList.toggle('ally', v.team === 0); P.use.setAttribute('href', `#tic-${ic}`); P.name.textContent = v.spec.name; el.title = v.name; }
+      if (el.v !== v) { el.v = v; el.classList.toggle('ally', v.team === this.myTeam); P.use.setAttribute('href', `#tic-${ic}`); P.name.textContent = v.spec.name; el.title = v.name; }
       if (el.hpK !== hpK) { el.hpK = hpK; P.hp.textContent = `${Math.round(v.hp)} / ${v.spec.hp}`; P.bar.style.width = `${(v.hp / v.spec.hp) * 100}%`; el.classList.toggle('low', v.hp < v.spec.hp * 0.3); }
       if (el.dK !== dK) { el.dK = dK; P.dist.textContent = `${dK} m`; }
       el.style.display = '';
@@ -2044,7 +2058,7 @@ class Game {
     const toM = (x, z) => [((x + MAP / 2) / MAP) * S, ((z + MAP / 2) / MAP) * S];
     this.aiDebug?.drawMinimap(g, toM);
     const [cxm, czm] = toM(CAP.x, CAP.y);
-    g.strokeStyle = this.cap.contested ? '#ffd23f' : this.cap.team === 0 ? '#4cdb6a' : this.cap.team === 1 ? '#ff4d3a' : '#ffffff';
+    g.strokeStyle = this.cap.contested ? '#ffd23f' : this.cap.team === this.myTeam ? '#4cdb6a' : this.cap.team !== null ? '#ff4d3a' : '#ffffff';
     g.lineWidth = 2;
     g.beginPath(); g.arc(cxm, czm, (CAP_R / MAP) * S, 0, 6.283); g.stroke();
     g.lineWidth = 1;
@@ -2052,11 +2066,11 @@ class Game {
       const [x, y] = toM(v.pos.x, v.pos.z);
       if (v === this.player) continue;
       if (!v.alive) { g.strokeStyle = 'rgba(30,30,30,0.9)'; g.beginPath(); g.moveTo(x - 3, y - 3); g.lineTo(x + 3, y + 3); g.moveTo(x + 3, y - 3); g.lineTo(x - 3, y + 3); g.stroke(); continue; }
-      if (v.team === 1 && !(v.spottedBy[0] > this.time)) {
+      if (v.team !== this.myTeam && !(v.spottedBy[this.myTeam] > this.time)) {
         if (v.lastSeenAt) { const [lx, ly] = toM(v.lastSeenAt.x, v.lastSeenAt.z); g.strokeStyle = 'rgba(255,110,90,0.55)'; g.strokeRect(lx - 2.5, ly - 2.5, 5, 5); }
         continue;
       }
-      g.fillStyle = v.team === 0 ? '#4cdb6a' : '#ff4d3a';
+      g.fillStyle = v.team === this.myTeam ? '#4cdb6a' : '#ff4d3a';
       g.beginPath(); g.arc(x, y, 4, 0, 6.283); g.fill();
     }
     const p = this.player, [px, py] = toM(p.pos.x, p.pos.z);
@@ -2175,7 +2189,8 @@ class Game {
     if (this.disposed) return;
     const playing = this.state === 'playing' || this.state === 'over';
     if (this.state === 'paused') { this.last = now; return; }
-    if (!playing && (!this.stageVisible || document.hidden)) { this.last = now; return; }
+    // menu covered by a full-screen panel (armour inspector, private battles): no need to draw the preview behind it
+    if (!playing && (!this.stageVisible || document.hidden || document.documentElement.classList.contains('g-inspecting'))) { this.last = now; return; }
     if (!playing && now - this.last < 33) return; // preview at ~30 fps
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;

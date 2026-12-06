@@ -146,6 +146,20 @@ export class World {
   /** Canyon: no cliff on the straight line from a to b (always true on the other maps). */
   drivable(ax, az, bx, bz) { return !(this.canyon || this.sakura) || canyonDrivable(this, ax, az, bx, bz); }
 
+  /**
+   * Short hash of everything that changes how a battle plays (colliders, trees, bushes, shell blockers). In a private
+   * battle every screen must build the same map: the host compares the players' fingerprints with its own.
+   */
+  fingerprint() {
+    let h = 2166136261 >>> 0;
+    const mix = (x) => { h = Math.imul(h ^ (Math.round(x * 8) | 0), 16777619) >>> 0; };
+    mix(this.colliders.length); mix(this.trees.length); mix(this.bushes?.length || 0); mix(this.blockers.length);
+    for (const c of this.colliders) { mix(c.x); mix(c.z); mix(c.r); mix(c.h || 0); }
+    for (const b of this.bushes || []) { mix(b.x); mix(b.z); mix(b.r); }
+    for (let i = 0; i < 64; i++) { const x = ((i * 37) % 64 - 32) * 13, z = ((i * 11) % 64 - 32) * 13; mix(this.heightAt(x, z) * 4); mix(this.groundAt(x, z)); }
+    return h.toString(16).padStart(8, '0');
+  }
+
   roadDist(x, z) {
     let best = Infinity;
     const r = this.road;
