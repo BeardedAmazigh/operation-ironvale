@@ -713,3 +713,10 @@ html.g-playing .home-link, html.g-playing .brand-tag { display: none; }
   .g-sbars, .g-sline .g-sgun { display: none; }
   .g-welcome .g-sech { margin-top: 2px; }
 }
+
+/* the game failed to load (usually a half-updated cache): a readable message instead of a black screen */
+.g-loadfail { position: absolute; inset: 0; z-index: 3; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; background: var(--bg); }
+.g-loadfail h2 { margin: 0; font-size: clamp(28px, 5vw, 44px); }
+.g-loadfail p { margin: 0; max-width: 52ch; color: var(--dim); }
+.g-loadfail small { color: var(--faint); }
+.g-loadfail code { max-width: 70ch; font: 11px/1.4 ui-monospace, monospace; color: var(--faint); word-break: break-word; }
