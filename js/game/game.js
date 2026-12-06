@@ -11,7 +11,7 @@ import { World, MAP, SPAWN_PLAYER, SPAWN_ENEMY, CAP, CAP_R } from './world.js';
 /** Seconds a team needs inside the flag circle, uncontested, to capture it. */
 const CAP_TIME = 90;
 import { Vehicle, SPECS, KIT_COOLDOWN, materials as vehicleMaterials } from './vehicle.js';
-import { NATIONS, NATION_KEYS, ARTY_NATIONS, CLASS_KEYS, CLASSES, SHELLS } from './nations.js';
+import { NATIONS, NATION_KEYS, ARTY_NATIONS, CLASS_KEYS, CLASSES, SHELLS, REWARD } from './nations.js';
 import { Effects } from './fx.js';
 import { GameAudio, CATEGORIES } from './audio.js';
 import { Controls, ACTIONS, LAYOUT_NAMES } from './controls.js';
@@ -20,6 +20,7 @@ import { TeamAI } from './ai/team.js';
 import { NavGrid } from './ai/nav.js';
 import { coverAnchors } from './ai/cover.js';
 import { SakuraKnowledge } from './ai/maps/sakura.js';
+import { Hangar } from './hangar.js';
 import { AIDebug } from './ai/debug.js';
 import { DIFFICULTY, DIFFICULTY_KEYS, DEFAULT_DIFFICULTY, difficulty } from './ai/difficulty.js';
 
@@ -51,6 +52,16 @@ const CLS_ORDER = ['heavy', 'medium', 'td', 'light', 'spg'];
 const clsIcon = (v) => (v.spec.arty ? 'spg' : CLS_ORDER.includes(v.cls) ? v.cls : 'medium');
 const clsRank = (v) => CLS_ORDER.indexOf(clsIcon(v));
 const TRACK = '<rect x="2" y="10" width="21" height="3.6" rx="1.8"/>';
+/** Small flags for the nation tabs (simplified designs, 3:2). */
+const FLAGS = {
+  ussr: '<rect width="30" height="20" fill="#c3262a"/><path fill="#f4c542" d="M6 1.4l.45 1.3h1.37l-1.1.8.42 1.3L6 4l-1.14.8.42-1.3-1.1-.8h1.37z"/><path d="M4.2 7.4a2.6 2.6 0 1 0 3.9 -.6" fill="none" stroke="#f4c542" stroke-width=".75"/><path d="M3.8 10.4l3.6-3.4M6.6 6.2l1.6 1.6" stroke="#f4c542" stroke-width=".8"/>',
+  usa: '<rect y="0.000" width="30" height="2.857" fill="#c62f33"/><rect y="2.857" width="30" height="2.857" fill="#f3efe6"/><rect y="5.714" width="30" height="2.857" fill="#c62f33"/><rect y="8.571" width="30" height="2.857" fill="#f3efe6"/><rect y="11.429" width="30" height="2.857" fill="#c62f33"/><rect y="14.286" width="30" height="2.857" fill="#f3efe6"/><rect y="17.143" width="30" height="2.857" fill="#c62f33"/><rect width="13" height="10.8" fill="#26407e"/><g fill="#f3efe6"><circle cx="1.6" cy="1.5" r="0.45"/><circle cx="3.8" cy="1.5" r="0.45"/><circle cx="6.0" cy="1.5" r="0.45"/><circle cx="8.2" cy="1.5" r="0.45"/><circle cx="10.4" cy="1.5" r="0.45"/><circle cx="2.7" cy="3.5" r="0.45"/><circle cx="4.9" cy="3.5" r="0.45"/><circle cx="7.1" cy="3.5" r="0.45"/><circle cx="9.3" cy="3.5" r="0.45"/><circle cx="1.6" cy="5.5" r="0.45"/><circle cx="3.8" cy="5.5" r="0.45"/><circle cx="6.0" cy="5.5" r="0.45"/><circle cx="8.2" cy="5.5" r="0.45"/><circle cx="10.4" cy="5.5" r="0.45"/><circle cx="2.7" cy="7.5" r="0.45"/><circle cx="4.9" cy="7.5" r="0.45"/><circle cx="7.1" cy="7.5" r="0.45"/><circle cx="9.3" cy="7.5" r="0.45"/><circle cx="1.6" cy="9.5" r="0.45"/><circle cx="3.8" cy="9.5" r="0.45"/><circle cx="6.0" cy="9.5" r="0.45"/><circle cx="8.2" cy="9.5" r="0.45"/><circle cx="10.4" cy="9.5" r="0.45"/></g>',
+  germany: '<rect width="30" height="6.67" fill="#1e1d1c"/><rect y="6.67" width="30" height="6.67" fill="#cc2620"/><rect y="13.33" width="30" height="6.67" fill="#f0c02c"/>',
+  france: '<rect width="10" height="20" fill="#24489c"/><rect x="10" width="10" height="20" fill="#f3efe6"/><rect x="20" width="10" height="20" fill="#d23338"/>',
+  sweden: '<rect width="30" height="20" fill="#1d5c9e"/><rect x="8.5" width="4" height="20" fill="#f3c22e"/><rect y="8" width="30" height="4" fill="#f3c22e"/>',
+  reward: '<rect width="30" height="20" fill="#1b1716"/><path d="M0 20 15 9 30 20z" fill="#a3221a"/><path d="M0 20 15 12.5 30 20z" fill="#1b1716"/><path fill="#ffb43a" d="M15.00 2.40L15.85 4.84L18.42 4.89L16.37 6.44L17.12 8.91L15.00 7.44L12.88 8.91L13.63 6.44L11.58 4.89L14.15 4.84z"/>',
+};
+const flagSvg = (n) => `<svg class="g-flag" viewBox="0 0 30 20" aria-hidden="true">${FLAGS[n] || FLAGS.reward}</svg>`;
 const TEAM_ICONS = [
   ['heavy', `${TRACK}<path d="M1 10 3 6h20l2 4z"/><path d="M7 6 8.5 2h9L19 6z"/><rect x="18" y="3" width="8" height="1.9"/>`],
   ['medium', `${TRACK}<path d="M2 10 4 7h17l3 3z"/><path d="M8 7 9.5 3.5h7L18 7z"/><rect x="17" y="4.4" width="9" height="1.4"/>`],
@@ -298,16 +309,37 @@ class Game {
       <div class="g-badge">Mini game</div>
       <h2 class="stencil">Operation Ironvale</h2>
       <p>7 vs 7 (8 vs 8 with artillery) on a 900 m battlefield. Spot before you're spotted: bushes and fallen trees hide you, moving and firing give you away. Destroy the enemy team or capture the flag.</p>
+      <div class="g-sech"><i>01</i><span>Battlefield</span><em class="g-mapname"></em></div>
       <div class="g-maps" role="radiogroup" aria-label="Choose the battlefield"></div>
-      <div class="g-nations" role="tablist" aria-label="Choose a nation"></div>
-      <div class="g-pick" role="radiogroup" aria-label="Choose your tank"></div>
-      <div class="g-artyopt"></div>
-      <div class="g-diffopt" role="radiogroup" aria-label="AI difficulty"></div>
-      <p class="g-nblurb"></p>
+      <div class="g-sech"><i>02</i><span>Nation &amp; tank</span></div>
+      <div class="g-hangar">
+        <div class="g-show">
+          <div class="g-stage3d"><span class="g-shint">Drag to turn</span></div>
+          <div class="g-sinfo">
+            <div class="g-sflag"></div>
+            <h3 class="stencil g-sname"></h3>
+            <div class="g-sline"></div>
+            <div class="g-sbars"></div>
+          </div>
+        </div>
+        <div class="g-garage">
+          <div class="g-nations" role="tablist" aria-label="Choose a nation"></div>
+          <div class="g-pick" role="radiogroup" aria-label="Choose your tank"></div>
+          <p class="g-nblurb"></p>
+        </div>
+      </div>
+      <div class="g-sech"><i>03</i><span>Battle settings</span></div>
+      <div class="g-settings2">
+        <div class="g-artyopt"></div>
+        <div class="g-diffopt" role="radiogroup" aria-label="AI difficulty"></div>
+      </div>
       <div class="g-actions"><button class="btn primary g-play" type="button">▶ Play</button>${this.touch ? '' : '<button class="btn g-ctrl" type="button">⚙ Controls</button>'}</div>
       <div class="g-keys"></div>
       ${best ? `<div class="g-best">Best score <b>${best.toLocaleString('en-US')}</b></div>` : ''}`;
     this.stage.appendChild(this.welcome);
+    // class icons, shared by the menu cards, the top bar and the tank labels
+    if (!document.querySelector('.g-tdefs')) document.body.insertAdjacentHTML('beforeend', `<svg class="g-tdefs" aria-hidden="true"><defs>${TEAM_ICONS}</defs></svg>`);
+    this.hangar = new Hangar();
     this.welcome.querySelector('.g-play').addEventListener('click', () => this.start());
     this.welcome.querySelector('.g-ctrl')?.addEventListener('click', () => this.openControls());
     this.drawPicker();
@@ -323,7 +355,6 @@ class Game {
           <div class="g-tmid"><span class="g-count ally">7</span><span class="g-timer">8:00</span><span class="g-count foe">7</span></div>
           <div class="g-tside foe"><div class="g-thp"><i class="g"></i><i class="f"></i><b></b></div><div class="g-ticons"></div></div>
         </div>
-        <svg class="g-tdefs" aria-hidden="true"><defs>${TEAM_ICONS}</defs></svg>
         <div class="g-cap"><div class="g-capbar"><i class="a"></i><i class="e"></i></div><span class="g-captxt">CAPTURE POINT</span></div>
         <div class="g-roster ally"></div><div class="g-roster foe"></div>
         <div class="g-spec"></div>
@@ -397,31 +428,58 @@ class Game {
     const mob = norm((s) => s.maxF * 0.6 + s.yaw * 8);
     const view = norm((s) => s.view);
     const bar = (l, v) => `<span class="g-pbar"><em>${l}</em><i style="--w:${Math.min(100, v * 100).toFixed(0)}%"></i></span>`;
-    const card = (sp, extra = '', locked = false) => `<button type="button" class="g-pcard ${sp.key === this.selectedKey ? 'on' : ''} ${locked ? 'locked' : ''} ${sp.reward ? 'reward' : ''}" data-k="${sp.key}" role="radio" aria-checked="${sp.key === this.selectedKey}" ${locked ? 'aria-disabled="true"' : ''}>
-        <b>${sp.name}</b><small>${sp.reward ? 'Reward tank' : CLASSES[sp.cls].label} · ${sp.hp} HP · −${Math.round(((sp.depTotal ?? -sp.elev[0]) * 180) / Math.PI)}°${sp.hydro ? (sp.hydro.mode === 'siege' ? ' siege' : ' kneeling') : ''}<br>${gunLine(sp)}</small>
-        ${extra || `${bar('Armour', armour(sp))}${bar('Firepower', fire(sp))}${bar('Accuracy', acc(sp))}${bar('Mobility', mob(sp))}${bar('View', view(sp))}`}</button>`;
+    const icon = (sp) => (sp.arty ? 'spg' : sp.cls);
+    const clsName = (sp) => (sp.reward ? 'Reward tank' : CLASSES[sp.cls].label);
+    const hangar = this.hangar;
+    const card = (sp, lock = '', locked = false) => {
+      const img = hangar.cached(sp.key);
+      return `<button type="button" class="g-pcard ${sp.key === this.selectedKey ? 'on' : ''} ${locked ? 'locked' : ''} ${sp.reward ? 'reward' : ''}" data-k="${sp.key}" role="radio" aria-checked="${sp.key === this.selectedKey}" ${locked ? 'aria-disabled="true"' : ''} title="${sp.name} · ${clsName(sp)}">
+        <span class="g-pimg">${img ? `<img src="${img}" alt="">` : '<i class="g-pload"></i>'}</span>
+        <span class="g-pname"><svg viewBox="0 0 26 14"><use href="#tic-${icon(sp)}"/></svg><b>${sp.name}</b></span>
+        <small>${clsName(sp).replace(' tank', '').replace('Tank destroyer', 'Destroyer')} · ${sp.hp} HP</small>${lock}</button>`;
+    };
     const nat = this.welcome.querySelector('.g-nations');
-    nat.innerHTML = NATION_KEYS.map((k) => { const N = NATIONS[k]; return `<button type="button" class="g-ncard ${k === this.selNation ? 'on' : ''}" data-n="${k}" style="--nc:${N.color}" role="tab" aria-selected="${k === this.selNation}"><b>${N.name}</b><small>${N.style}</small></button>`; }).join('');
+    nat.innerHTML = NATION_KEYS.map((k) => { const N = NATIONS[k]; return `<button type="button" class="g-ncard ${k === this.selNation ? 'on' : ''}" data-n="${k}" style="--nc:${N.color}" role="tab" aria-selected="${k === this.selNation}">${flagSvg(k)}<span><b>${N.name}</b><small>${N.style}</small></span></button>`; }).join('');
     const selSpec = SPECS[this.selectedKey];
     this.welcome.querySelector('.g-nblurb').textContent = selSpec.arty ? `${selSpec.name}: ${selSpec.arty.blurb} Shift opens the artillery view: aim over the map, the line shows the real shell path.`
+      : selSpec.reward ? REWARD.blurb
       : `${NATIONS[this.selNation].blurb} Special round: ${NATIONS[this.selNation].special.label} (${NATIONS[this.selNation].special.hint.toLowerCase()}).`;
-    const unlocked = this.rewardUnlocked(), wins = this.rewardWins();
-    const lockInfo = `<span class="g-lock">🔒 Win on 3 different maps</span>${THEME_KEYS.map((k) => `<span class="g-lockmap ${wins[k] ? 'done' : ''}">${wins[k] ? '✓' : '·'} ${THEMES[k].name}</span>`).join('')}`;
+    const unlocked = this.rewardUnlocked(), wins = this.rewardWins(), nWins = THEME_KEYS.filter((k) => wins[k]).length;
+    const lockInfo = `<span class="g-lock">🔒 Win on 3 maps · ${Math.min(3, nWins)}/3</span>`;
     const el = this.welcome.querySelector('.g-pick');
     const artyOn = this.battleConfig.artillery, spg = SPECS[`${this.selNation}_spg`];
     el.innerHTML = CLASS_KEYS.map((ck) => card(SPECS[`${this.selNation}_${ck}`])).join('')
-      + (spg ? card(spg, artyOn ? '' : '<span class="g-lock">Artillery is off: turn it on below</span>', !artyOn) : '')
+      + (spg ? card(spg, artyOn ? '' : '<span class="g-lock">Artillery is off</span>', !artyOn) : '')
       + card(SPECS.strider, unlocked ? '' : lockInfo, !unlocked);
+    if (!unlocked) el.querySelector('[data-k="strider"]').title = `Strider: win a battle on 3 different maps to unlock (${THEME_KEYS.map((k) => `${wins[k] ? '✓' : '·'} ${THEMES[k].name}`).join(', ')})`;
+    // stills of the tanks: rendered in the background, the selected nation first
+    for (const b of el.querySelectorAll('[data-k]')) {
+      const k = b.dataset.k;
+      if (!hangar.cached(k)) hangar.thumb(k).then((url) => { const im = this.welcome.querySelector(`.g-pcard[data-k="${k}"] .g-pimg`); if (url && im) im.innerHTML = `<img src="${url}" alt="">`; });
+    }
+    if (!this.thumbsQueued) {
+      this.thumbsQueued = true;
+      setTimeout(() => { for (const n of NATION_KEYS) for (const c of [...CLASS_KEYS, 'spg']) if (SPECS[`${n}_${c}`]) hangar.thumb(`${n}_${c}`); }, 1500);
+    }
+    // the showcase: turning 3D model, name, nation, gun and the stat bars
+    const show = this.welcome.querySelector('.g-show'), N = NATIONS[selSpec.nation];
+    show.style.setProperty('--nc', N?.color || '#ff4a2d');
+    show.classList.toggle('reward', !!selSpec.reward);
+    hangar.live(show.querySelector('.g-stage3d'), this.selectedKey);
+    show.querySelector('.g-sflag').innerHTML = `${flagSvg(selSpec.nation)}<span>${N ? N.name : 'Reward'}</span><svg class="g-scls" viewBox="0 0 26 14"><use href="#tic-${icon(selSpec)}"/></svg><span>${clsName(selSpec)}</span>`;
+    show.querySelector('.g-sname').textContent = selSpec.name;
+    show.querySelector('.g-sline').innerHTML = `<span><b>${selSpec.hp}</b> HP</span><span><b>−${Math.round(((selSpec.depTotal ?? -selSpec.elev[0]) * 180) / Math.PI)}°</b> gun depression${selSpec.hydro ? (selSpec.hydro.mode === 'siege' ? ' (siege)' : ' (kneeling)') : ''}</span><span class="g-sgun">${gunLine(selSpec)}</span>`;
+    show.querySelector('.g-sbars').innerHTML = `${bar('Armour', armour(selSpec))}${bar('Firepower', fire(selSpec))}${bar('Accuracy', acc(selSpec))}${bar('Mobility', mob(selSpec))}${bar('View range', view(selSpec))}`;
     const opt = this.welcome.querySelector('.g-artyopt');
-    opt.innerHTML = `<button type="button" class="g-artybtn ${artyOn ? 'on' : ''}" role="switch" aria-checked="${artyOn}"><span>Artillery in battles</span><b>${artyOn ? 'ON' : 'OFF'}</b></button>
-      <small>${artyOn ? 'Each team fields one artillery (8 vs 8). Turning it off removes artillery from both teams.' : 'No artillery on either team (7 vs 7).'}</small>`;
+    opt.innerHTML = `<button type="button" class="g-artybtn ${artyOn ? 'on' : ''}" role="switch" aria-checked="${artyOn}"><span>Artillery</span><b>${artyOn ? 'ON' : 'OFF'}</b></button>
+      <small>${artyOn ? 'One artillery per team (8 vs 8).' : 'No artillery on either team (7 vs 7).'}</small>`;
     opt.querySelector('button').addEventListener('click', () => {
       this.battleConfig.artillery = !this.battleConfig.artillery;
       store.set('game:arty', this.battleConfig.artillery);
       if (!this.battleConfig.artillery && SPECS[this.selectedKey].cls === 'spg') this.pickTank(`${this.selNation}_medium`); else this.drawPicker();
     });
     const dif = this.welcome.querySelector('.g-diffopt');
-    dif.innerHTML = `<span class="g-difflabel">AI difficulty</span>${DIFFICULTY_KEYS.map((k) => { const D = DIFFICULTY[k]; return `<button type="button" class="g-diffbtn d-${k} ${k === this.difficulty ? 'on' : ''}" data-d="${k}" role="radio" aria-checked="${k === this.difficulty}"><b>${D.label}</b><small>${D.blurb}</small></button>`; }).join('')}`;
+    dif.innerHTML = `${DIFFICULTY_KEYS.map((k) => { const D = DIFFICULTY[k]; return `<button type="button" class="g-diffbtn d-${k} ${k === this.difficulty ? 'on' : ''}" data-d="${k}" role="radio" aria-checked="${k === this.difficulty}" title="${D.blurb}"><b>${D.label}</b><small>${D.blurb}</small></button>`; }).join('')}`;
     dif.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', () => {
       this.difficulty = b.dataset.d;
       store.set('game:difficulty', this.difficulty);
@@ -448,14 +506,18 @@ class Game {
   drawMaps() {
     const el = this.welcome.querySelector('.g-maps');
     el.innerHTML = THEME_KEYS.map((k) => {
-      const T = THEMES[k];
-      return `<button type="button" class="g-mcard m-${k} ${k === this.mapKey ? 'on' : ''}" data-m="${k}" role="radio" aria-checked="${k === this.mapKey}"><b>${T.name}</b><small>${T.blurb}</small></button>`;
+      const T = THEMES[k], url = new URL(`../../assets/thumbs/${k}.webp`, import.meta.url).href;
+      return `<button type="button" class="g-mcard m-${k} ${k === this.mapKey ? 'on' : ''}" data-m="${k}" role="radio" aria-checked="${k === this.mapKey}" style="--img:url('${url}')"><b>${T.name}</b><small>${T.blurb}</small></button>`;
     }).join('');
+    const nm = this.welcome.querySelector('.g-mapname');
+    if (nm) nm.textContent = THEMES[this.mapKey]?.name || '';
     el.querySelectorAll('[data-m]').forEach((b) => b.addEventListener('click', () => {
       if (b.dataset.m === this.mapKey) return;
       el.classList.add('busy');
+      el.querySelectorAll('.on').forEach((o) => o.classList.remove('on'));
+      b.classList.add('on', 'loading');
       // let the button state paint before the (blocking) terrain rebuild
-      setTimeout(() => { this.loadMap(b.dataset.m); el.classList.remove('busy'); this.drawMaps(); }, 30);
+      setTimeout(() => { this.loadMap(b.dataset.m); el.classList.remove('busy'); this.drawMaps(); }, 60);
     }));
   }
 

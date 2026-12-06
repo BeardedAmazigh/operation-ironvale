@@ -623,6 +623,9 @@ function mergeGroup(group, keep, yOff = 0) {
   return out;
 }
 
+/** A tank's model on its own (no simulation), for the menu's hangar view. */
+export function previewModel(key, team = 0) { return buildModel(SPECS[key], team); }
+
 // ---------------------------------------------------------------- vehicle simulation
 const G = 9.81;
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
