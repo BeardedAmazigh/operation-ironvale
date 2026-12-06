@@ -802,7 +802,7 @@ class Game {
     }
     this.menu(`<h3 class="stencil g-res-${o.result}">${title}</h3><p class="g-reason">${o.reason}</p>${unlockNote}
       <div class="g-result">
-        <div><span>Score</span><b>${score.toLocaleString('en-US')}</b></div><div><span>Best</span><b>${best.toLocaleString('en-US')}</b></div>
+        <div><span>Score</span><b>${score.toLocaleString('en-US')}</b></div>${net ? '<div><span>Battle</span><b>Private</b></div>' : `<div><span>Best</span><b>${best.toLocaleString('en-US')}</b></div>`}
         <div><span>Your kills</span><b>${s.kills}</b></div><div><span>Damage dealt</span><b>${Math.round(s.damage).toLocaleString('en-US')}</b></div>
         <div><span>Accuracy</span><b>${acc}%</b></div><div><span>Survived</span><b>${this.player.alive ? 'Yes' : 'No'}</b></div>
         <div><span>Damage blocked</span><b>${Math.round(ps.blocked).toLocaleString('en-US')}</b></div><div><span>Assisted damage</span><b title="Spotting ${Math.round(s.assistSpot).toLocaleString('en-US')} · tracking ${Math.round(s.assistTrack).toLocaleString('en-US')}">${Math.round(s.assist).toLocaleString('en-US')}</b></div>
