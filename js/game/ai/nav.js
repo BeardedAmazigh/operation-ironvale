@@ -39,7 +39,7 @@ export class NavGrid {
       if (wet >= 2) { this.block[i] = 1; continue; }
       if (wet) this.cost[i] += 2;                                    // fords are slow: avoid when there's a way round
       const ny = w.normalAt(x, z).y;
-      if (ny < (w.sakura ? 0.8 : 0.72)) { this.block[i] = 1; continue; }   // sakura: its hill and ridge flanks are too steep to climb
+      if (ny < (w.sakura ? 0.84 : 0.72)) { this.block[i] = 1; continue; }   // sakura: its hill and ridge flanks are too steep to climb
       if (ny < 0.85) this.cost[i] += 1.5;
     }
     // solid obstacles: houses (rings of wall colliders) and rocks too tall to crawl over

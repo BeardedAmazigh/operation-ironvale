@@ -133,10 +133,15 @@ html.g-playing, html.g-playing body { overflow: hidden; }
 .g-msg.saved { color: #c9d4e0; border-color: #8fa3b0; }
 @keyframes msg { 0% { opacity: 0; transform: translateY(8px) scale(1.15); } 10% { opacity: 1; transform: none; } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(-10px); } }
 .g-bars { position: absolute; inset: 0; }
-.g-ebar { position: absolute; left: 0; top: 0; width: 0; will-change: transform; }
-.g-ebar span { position: absolute; left: -70px; width: 140px; top: -26px; text-align: center; font-size: 11px; font-weight: 700; letter-spacing: 1px; color: #ff8a70; white-space: nowrap; }
-.g-ebar div { position: absolute; left: -32px; top: -10px; width: 64px; height: 5px; background: rgba(0, 0, 0, 0.6); border: 1px solid rgba(255, 80, 60, 0.6); }
-.g-ebar i { display: block; height: 100%; background: #ff4d3a; }
+.g-ebar { position: absolute; left: 0; top: 0; width: 0; will-change: transform; transform-origin: 0 0; pointer-events: none; --tc: #ff8a70; --tb: #ff4d3a; --tl: rgba(255, 80, 60, 0.65); }
+.g-ebar.ally { --tc: #8dff86; --tb: #4cdb6a; --tl: rgba(76, 219, 106, 0.65); }
+.g-ebar .g-tname { position: absolute; left: -90px; width: 180px; top: -40px; display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.6px; color: var(--tc); white-space: nowrap; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9); }
+.g-ebar .g-tname svg { width: 22px; height: 12px; fill: var(--tc); filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.8)); flex: none; }
+.g-ebar div { position: absolute; left: -42px; top: -23px; width: 84px; height: 12px; background: rgba(0, 0, 0, 0.62); border: 1px solid var(--tl); border-radius: 2px; overflow: hidden; }
+.g-ebar i { display: block; height: 100%; background: linear-gradient(180deg, color-mix(in srgb, var(--tb) 80%, #fff), var(--tb)); transition: width 0.25s; }
+.g-ebar.low i { background: linear-gradient(180deg, #ffd27a, #ff9a2a); }
+.g-ebar em { position: absolute; inset: 0; font: 700 9.5px/12px var(--head, sans-serif); font-style: normal; text-align: center; color: #fff; letter-spacing: 0.4px; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.95); }
+.g-ebar small { position: absolute; left: -40px; width: 80px; top: -9px; text-align: center; font-size: 9.5px; color: rgba(255, 255, 255, 0.6); text-shadow: 0 1px 1px #000; }
 .g-flash { position: absolute; inset: 0; opacity: 0; box-shadow: inset 0 0 160px 40px rgba(255, 30, 10, 0.75); }
 .g-flash.hit { animation: hitflash 0.6s ease-out; }
 @keyframes hitflash { from { opacity: 1; } to { opacity: 0; } }
@@ -285,9 +290,6 @@ html.g-playing, html.g-playing body { overflow: hidden; }
 .g-roster.foe div { border-right: 2px solid #ff4d3a; }
 .g-roster div.me { color: var(--pri); }
 .g-roster div.dead { opacity: 0.35; text-decoration: line-through; }
-.g-ebar.ally span { color: #7dff7a; }
-.g-ebar.ally div { border-color: rgba(76, 219, 106, 0.6); }
-.g-ebar.ally i { background: #4cdb6a; }
 .g-spec { position: absolute; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translateX(-50%); font: 700 13px var(--head); letter-spacing: 2px; color: var(--pri); white-space: nowrap; }
 .g-shell.dead .g-xhair, .g-shell.dead .g-ammo, .g-shell.dead .g-rl { visibility: hidden; }
 .g-res-win { color: #5cff6a !important; }

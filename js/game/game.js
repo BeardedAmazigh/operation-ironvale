@@ -1943,22 +1943,29 @@ class Game {
     }
     this.ui.spec.textContent = !p.alive && this.spectate ? `WATCHING ${this.spectate.name.toUpperCase()} · CLICK FOR NEXT` : '';
 
-    // Enemy health bars
+    // Tank labels: class icon, tank name, health bar with current / base HP, distance (enemies only while spotted)
     let used = 0;
     for (const v of this.vehicles) {
       if (v === p || !v.alive) continue;
       const d = v.pos.distanceTo(this.camera.position);
-      if (d > 500 || (v.team === 0 && d > 140) || (v.team === 1 && !(v.spottedBy[0] > this.time))) continue;
+      if (d > 500 || (v.team === 0 && d > 300) || (v.team === 1 && !(v.spottedBy[0] > this.time))) continue;
       const q = v.pos.clone(); q.y += v.spec.dims.H + v.spec.dims.th + 1.6;
       q.project(cam);
       if (q.z > 1 || Math.abs(q.x) > 1.05 || Math.abs(q.y) > 1.05) continue;
       let el = this.barPool[used];
-      if (!el) { el = document.createElement('div'); el.className = 'g-ebar'; el.innerHTML = '<span></span><div><i></i></div>'; this.ui.bars.appendChild(el); this.barPool.push(el); }
-      el.classList.toggle('ally', v.team === 0);
+      if (!el) {
+        el = document.createElement('div'); el.className = 'g-ebar';
+        el.innerHTML = '<span class="g-tname"><svg viewBox="0 0 26 14"><use href=""/></svg><b></b></span><div><i></i><em></em></div><small></small>';
+        el.parts = { use: el.querySelector('use'), name: el.querySelector('b'), bar: el.querySelector('i'), hp: el.querySelector('em'), dist: el.querySelector('small') };
+        this.ui.bars.appendChild(el); this.barPool.push(el);
+      }
+      const P = el.parts, ic = clsIcon(v), hpK = `${Math.round(v.hp)}/${v.spec.hp}`, dK = Math.round(d / 5) * 5;
+      if (el.v !== v) { el.v = v; el.classList.toggle('ally', v.team === 0); P.use.setAttribute('href', `#tic-${ic}`); P.name.textContent = v.spec.name; el.title = v.name; }
+      if (el.hpK !== hpK) { el.hpK = hpK; P.hp.textContent = `${Math.round(v.hp)} / ${v.spec.hp}`; P.bar.style.width = `${(v.hp / v.spec.hp) * 100}%`; el.classList.toggle('low', v.hp < v.spec.hp * 0.3); }
+      if (el.dK !== dK) { el.dK = dK; P.dist.textContent = `${dK} m`; }
       el.style.display = '';
-      el.style.transform = `translate(${(q.x * 0.5 + 0.5) * w}px, ${(-q.y * 0.5 + 0.5) * h}px)`;
-      el.firstChild.textContent = d < 160 ? `${v.name} · ${Math.round(d)} m` : `${Math.round(d)} m`;
-      el.querySelector('i').style.width = `${(v.hp / v.spec.hp) * 100}%`;
+      const sc = Math.max(0.72, Math.min(1, 1.12 - d / 900));                       // a little smaller far away
+      el.style.transform = `translate(${(q.x * 0.5 + 0.5) * w}px, ${(-q.y * 0.5 + 0.5) * h}px) scale(${sc.toFixed(2)})`;
       used++;
     }
     for (let i = used; i < this.barPool.length; i++) this.barPool[i].style.display = 'none';

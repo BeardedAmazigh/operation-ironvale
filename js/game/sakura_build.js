@@ -271,9 +271,9 @@ export function buildSakura(world, rng) {
     built.push([x, z, 2]);
   };
   torii(L.torii.x, L.torii.z, 1, 0, 13, 12, true);                          // the great gate in the eastern pass
-  torii(0, -100, 0, 1, 11, 8);                                             // one partway up each temple ramp
-  torii(0, 100, 0, 1, 11, 8);
-  torii(-100, -4, 1, 0, 11, 8); torii(100, -4, 1, 0, 11, 8);
+  torii(0, -100, 0, 1, 15.5, 9);                                           // one partway up each temple ramp, pillars clear of the lane
+  torii(0, 100, 0, 1, 15.5, 9);
+  torii(-100, -4, 1, 0, 15.5, 9); torii(100, -4, 1, 0, 15.5, 9);
   torii(-226, -294, 1, 0, 10, 7);                                           // up on the western heights
   torii(112, 112, 1, 1, 10, 7);                                             // village entrance from the ring road
 
@@ -306,8 +306,7 @@ export function buildSakura(world, rng) {
     if (b.kind === 'arch') for (const s of [-1, 1]) for (const e of [-1, 1]) {       // gilded finials on the end posts
       const [x, z] = along((e * b.len) / 2, s * (hw - 0.2)), y = world.heightAt(x, z);
       B.add(new THREE.CylinderGeometry(0.24, 0.24, 1.5, 8), C.red, M4(x, y + 0.75, z));
-      B.add(new THREE.SphereGeometry(0.3, 8, 5), C.gold, M4(x, y + 1.7, z));
-      world.colliders.push({ x, z, r: 0.45, kind: 'post' });
+      B.add(new THREE.SphereGeometry(0.3, 8, 5), C.gold, M4(x, y + 1.7, z));   // no collider: it would push tanks off the deck
     }
     built.push([b.x, b.z, b.len / 2 + 4]);
   }

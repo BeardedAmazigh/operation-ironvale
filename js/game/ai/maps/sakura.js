@@ -5,7 +5,7 @@
  *
  *  - Route cost layers per class (10 m nav cells): open ground without cover nearby, low ground the enemy's
  *    high ground looks down on (the river valley under the western heights, the fields under the terraces),
- *    the bridges (narrow, watched chokepoints), and the brawl round the temple hill for the tank destroyers
+ *    the bridges (narrow chokepoints: a small cost, more once the team gets hurt there), and the brawl round the temple hill for the tank destroyers
  *    and artillery. Heavies care least, tank destroyers and artillery most; lights mainly avoid the hill.
  *  - Firing positions: the rims of the western heights, the north-east outcrop and the terrace top, the
  *    shoulders of the torii pass and the edge of the village, added to the cover spots the AI chooses from.
@@ -18,11 +18,11 @@ import { MAP, CAP } from '../../world.js';
 
 const C = 10, N = MAP / C;
 const CLASS_W = {              // open ground, dominated low ground, bridges, temple brawl
-  light: [0.35, 0.35, 0.8, 0.6],
-  medium: [0.5, 0.5, 0.8, 0.1],
-  heavy: [0.15, 0.3, 0.6, -0.15],
-  td: [0.9, 0.7, 1.2, 0.9],
-  spg: [1.0, 0.8, 1.5, 1.6],
+  light: [0.35, 0.35, 0.3, 0.6],
+  medium: [0.5, 0.5, 0.15, 0.1],
+  heavy: [0.15, 0.3, 0.05, -0.15],
+  td: [0.9, 0.7, 0.4, 0.9],
+  spg: [1.0, 0.8, 0.6, 1.6],
 };
 
 export class SakuraKnowledge {

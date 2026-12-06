@@ -86,7 +86,7 @@ export function sakuraLayout(world, { spawns, cap }) {
   ];
   // crossings over the river: the terrain under the deck is a causeway the tanks drive on
   L.bridges = [
-    { x: 0, z: -158, ang: 0, len: 38, w: 11, arch: 2.2, kind: 'arch' },        // red arched bridge on the north road
+    { x: 0, z: -158, ang: 0, len: 40, w: 15, arch: 1.6, kind: 'arch' },        // red arched bridge on the north road
     { x: -200, z: -4, ang: Math.PI / 2, len: 38, w: 12, arch: 0.6, kind: 'stone' },
     { x: -233, z: 238, ang: Math.PI / 2, len: 38, w: 10, arch: 0.8, kind: 'wood' },
     { x: 369, z: -210, ang: 0, len: 38, w: 10, arch: 0.8, kind: 'wood' },
@@ -161,7 +161,7 @@ export function sakuraLayout(world, { spawns, cap }) {
     const edge = Math.max(Math.abs(x), Math.abs(z));
     let bed = L.BED;
     for (const f of L.fords) bed = lerp(bed, -1.1, 1 - smooth(f.r * 0.5, f.r, Math.hypot(x - f.x, z - f.z)));
-    const kv = 1 - smooth(8, 24, dv), ks = edge < 380 ? 1 - smooth(4, 13, ds) : 0;
+    const kv = 1 - smooth(8, 30, dv), ks = edge < 380 ? 1 - smooth(4, 13, ds) : 0;
     if (kv > 0) y = lerp(y, bed, kv);
     if (ks > 0) y = lerp(y, -1.4, ks);
     const kp = 1 - smooth(8, 15, Math.hypot(x - L.pool.x, z - L.pool.z));   // plunge pool under the waterfall
@@ -170,8 +170,10 @@ export function sakuraLayout(world, { spawns, cap }) {
     for (const b of L.bridges) {
       const ca = Math.cos(b.ang), sa = Math.sin(b.ang);
       const u = (x - b.x) * sa + (z - b.z) * -ca, w = (x - b.x) * ca + (z - b.z) * sa;   // u along the bridge, w across
-      if (Math.abs(u) > b.len / 2 + 8 || Math.abs(w) > b.w / 2 + 3) continue;
-      const kb = (1 - smooth(b.w / 2 - 1, b.w / 2 + 3, Math.abs(w))) * (1 - smooth(b.len / 2, b.len / 2 + 8, Math.abs(u)));
+      if (Math.abs(u) > b.len / 2 + 12 || Math.abs(w) > b.w / 2 + 6) continue;
+      // full height under the deck, then a wide sloping apron at each end so tanks can't drop off a corner
+      const apron = Math.max(0, Math.abs(u) - b.len / 2) / 12, wd = b.w / 2 + 1 + apron * 6;
+      const kb = (1 - smooth(wd - 1, wd + 5, Math.abs(w))) * (1 - smooth(b.len / 2, b.len / 2 + 12, Math.abs(u)));
       const deck = L.GROUND + 0.3 + b.arch * Math.max(0, 1 - (u / (b.len / 2)) ** 2);
       y = lerp(y, Math.max(y, deck), kb);
     }
