@@ -72,16 +72,33 @@ export function buildSakura(world, rng) {
   const T = L.TEMPLE, top = world.heightAt(T.x, T.z);
   const local = (x0, z0, yaw) => (lx, ly, lz, ry = 0, rx = 0, rz = 0, sx = 1, sy = 1, sz = 1) => M4(x0, 0, z0, yaw).multiply(M4(lx, ly, lz, ry, rx, rz, sx, sy, sz));
 
-  // the palace (north of the flag, facing south): a sloped stone base, a three-tier keep with gables and gilded
-  // roof ornaments, and two low galleries either side
+  // the palace (north of the flag, facing south), astride the north ramp: a stone gatehouse base with a wide arched
+  // passage tanks drive through, a three-tier keep with gables and gilded roof ornaments, two low galleries
   {
-    const x = 0, z = -42, P = local(x, z, 0), y = top;
-    // stone base with battered (sloping) walls: stacked courses, each a little smaller
-    for (let k = 0; k < 4; k++) B.add(new THREE.BoxGeometry(28 - k * 0.8, 1, 20 - k * 0.8), k % 2 ? C.stoneDark : C.stone, P(0, y + 0.5 + k, 0));
-    B.add(new THREE.BoxGeometry(8, 0.6, 4), C.stoneDark, P(0, y + 0.3, 11.5));
-    B.add(new THREE.BoxGeometry(6, 1.6, 3), C.stone, P(0, y + 1.2, 10.5));
-    const b0 = y + 4;
-    // galleries (low wings) left and right on the base
+    const x = 0, z = -42, P = local(x, z, 0), y = top, HW = 8.5, SPR = 4.2, APEX = 8, DECK = 9.5;
+    // side blocks of the base (battered: each course a little narrower), leaving the passage open
+    for (const s of [-1, 1]) {
+      for (let k = 0; k < 4; k++) { const wdt = 14 - HW - k * 0.4; B.add(new THREE.BoxGeometry(wdt, 1, 20 - k * 0.8), k % 2 ? C.stoneDark : C.stone, P(s * (HW + wdt / 2), y + 0.5 + k, 0)); }
+      B.add(new THREE.BoxGeometry(14 - HW - 1.6, DECK - 4, 18.4), C.stone, P(s * (HW + (14 - HW) / 2 - 0.4), y + 4 + (DECK - 4) / 2, 0));
+      wallRing(s * (HW + (14 - HW) / 2), z, 14 - HW, 20, 0, 1.2, 0.75);
+      blocker(world, s * (HW + (14 - HW) / 2), y, z, 14 - HW, DECK, 20);
+    }
+    // the arch: voussoirs on both faces, a lintel slab over the passage, a darker vault inside
+    const NSEG = 9;
+    for (const f of [-1, 1]) for (let k = 0; k < NSEG; k++) {
+      const t0 = k / NSEG, t1 = (k + 1) / NSEG, a0 = Math.PI * t0, a1 = Math.PI * t1;
+      const px = (a) => -Math.cos(a) * HW, py = (a) => SPR + Math.sin(a) * (APEX - SPR);
+      const mx = (px(a0) + px(a1)) / 2, my = (py(a0) + py(a1)) / 2, len = Math.hypot(px(a1) - px(a0), py(a1) - py(a0)) + 0.25;
+      B.add(new THREE.BoxGeometry(len, 1.1, 1.2), k % 2 ? C.stone : C.stoneDark, P(mx, y + my + 0.4, f * 9.5, 0, 0, Math.atan2(py(a1) - py(a0), px(a1) - px(a0))));
+      // spandrel fill above the arch up to the deck
+      B.add(new THREE.BoxGeometry(len - 0.2, DECK - my - 0.5, 1.0), C.stone, P(mx, y + (my + 0.9 + DECK) / 2, f * 9.5));
+    }
+    B.add(new THREE.BoxGeometry(HW * 2 + 0.2, 0.6, 18), C.stoneDark, P(0, y + APEX + 0.9, 0));
+    B.add(new THREE.BoxGeometry(28, 0.8, 20), C.stone, P(0, y + DECK - 0.4, 0));
+    blocker(world, x, y + APEX + 0.6, z, HW * 2, DECK - APEX - 0.6, 20);
+    for (const s of [-1, 1]) B.add(new THREE.CylinderGeometry(0.6, 0.7, SPR, 8), C.stoneDark, P(s * (HW - 0.3), y + SPR / 2, 9.6));
+    const b0 = y + DECK;
+    // galleries (low wings) left and right
     for (const s of [-1, 1]) {
       B.add(new THREE.BoxGeometry(6, 3, 14), C.plaster, P(s * 10, b0 + 1.5, 0));
       B.add(new THREE.BoxGeometry(6.1, 0.8, 14.1), C.woodDark, P(s * 10, b0 + 0.4, 0));
@@ -99,7 +116,6 @@ export function buildSakura(world, rng) {
       yy += H;
       const last = i === tiers.length - 1;
       B.add(roofGeo(W + 4, D + 4, last ? 3.6 : 1.8, last ? 1.6 : 1.2), C.tile, P(0, yy, 0));
-      // front gable (chidori-hafu): a small triangular roof facing the flag
       if (!last) {
         B.add(roofGeo(5, 3.2, 1.6, 0.4), C.tile, P(0, yy + 0.5, D / 2 + 1.2, Math.PI / 2));
         B.add(new THREE.ConeGeometry(1.6, 1.4, 3).rotateX(Math.PI / 2).rotateZ(Math.PI), C.plaster, P(0, yy + 0.9, D / 2 + 1.1, 0, 0, 0, 1, 1, 0.15));
@@ -111,15 +127,15 @@ export function buildSakura(world, rng) {
       B.add(new THREE.ConeGeometry(0.45, 1.6, 5), C.gold, P(s * 2.4, yy + 4.5, 0, 0, 0, s * 0.35));
       B.add(new THREE.ConeGeometry(0.35, 0.8, 4), C.gold, P(s * 2.7, yy + 5.3, 0, 0, 0, -s * 0.9));
     }
-    // bronze incense burner in front
-    B.add(new THREE.CylinderGeometry(1, 1.2, 1.4, 8), C.bronze, P(0, y + 0.7, 16));
-    B.add(new THREE.ConeGeometry(1.5, 1.3, 6), C.bronze, P(0, y + 2.1, 16));
-    world.colliders.push({ x, z: z + 16, r: 1.4, kind: 'post' });
-    wallRing(x, z, 28, 20, 0);
-    blocker(world, x, y, z, 26, 7.5, 19);
     blocker(world, x, b0, z, 13, yy - b0 + 4, 11);
-    built.push([x, z, 18], [x, z + 16, 3]);
-    for (const [cx, cz] of [[-15, -32], [15, -32], [-15, -52], [15, -52]]) cover(cx, cz);
+    // two bronze incense burners either side of the way out to the flag
+    for (const s of [-1, 1]) {
+      B.add(new THREE.CylinderGeometry(0.8, 1, 1.2, 8), C.bronze, P(s * 12, y + 0.6, 15));
+      B.add(new THREE.ConeGeometry(1.2, 1.1, 6), C.bronze, P(s * 12, y + 1.8, 15));
+      world.colliders.push({ x: x + s * 12, z: z + 15, r: 1.2, kind: 'post' });
+    }
+    built.push([x - 11, z, 8], [x + 11, z, 8]);
+    for (const [cx, cz] of [[-17, -32], [17, -32], [-17, -52], [17, -52], [-11, -28], [11, -28]]) cover(cx, cz);
   }
 
   // five-storey pagoda (north-west) and the bell tower (north-east)
@@ -234,7 +250,7 @@ export function buildSakura(world, rng) {
     const dx = r.b[0] - r.a[0], dz = r.b[1] - r.a[1], len = Math.hypot(dx, dz), nx = -dz / len, nz = dx / len;
     for (let t = 0.06; t < 1.12; t += 0.16) for (const s of [-1, 1]) lantern(r.a[0] + dx * t + nx * s * (r.w / 2 + 1.2), r.a[1] + dz * t + nz * s * (r.w / 2 + 1.2));
   }
-  for (const [x, z] of [[-6, -24], [6, -24], [-24, 4], [24, 4], [-10, 30], [10, 30]]) lantern(T.x + x, T.z + z);
+  for (const [x, z] of [[-14, -24], [14, -24], [-24, 4], [24, 4], [-10, 30], [10, 30]]) lantern(T.x + x, T.z + z);
 
   // ------------------------------------------------------------ torii gates
   const torii = (x, z, dirX, dirZ, span, h, big = false) => {
