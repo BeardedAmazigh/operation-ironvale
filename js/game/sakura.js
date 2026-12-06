@@ -197,7 +197,7 @@ export function sakuraLayout(world, { spawns, cap }) {
   L.onRamp = (x, z, pad = 0) => L.ramps.some((r) => distPoly([r.a, r.b], x, z) < r.w / 2 + 6 + pad)
     || L.bridges.some((b) => Math.hypot(x - b.x, z - b.z) < b.len / 2 + 12 + pad);
   /** Places the stage 2 buildings use, kept free of random props. */
-  L.reserved = (x, z) => Math.hypot(x - cap.x, z - cap.y) < L.TEMPLE.r0 - 2 || Math.hypot(x - L.VILLAGE.x, z - L.VILLAGE.z) < L.VILLAGE.r0 - 8
+  L.reserved = (x, z) => Math.hypot(x - cap.x, z - cap.y) < L.TEMPLE.r1 + 4 || Math.hypot(x - L.VILLAGE.x, z - L.VILLAGE.z) < L.VILLAGE.r0 - 8
     || Math.hypot(x - L.torii.x, z - L.torii.z) < 24 || L.onRamp(x, z);
   return L;
 }
@@ -206,7 +206,7 @@ export function sakuraLayout(world, { spawns, cap }) {
 export function sakuraGround(L, t, zone, x, z, roadDist, slopeY) {
   if (t === 2) return 2;
   if (roadDist < 3.6) return 5;
-  if (slopeY < 0.76) return 3;
+  if (slopeY < 0.76) { const dc = Math.hypot(x - L.cap.x, z - L.cap.y); return dc > L.TEMPLE.r0 - 4 && dc < L.TEMPLE.r1 + 16 ? 0 : 3; }   // the hill's flanks are clad in stone walls (sakura_build)
   if (zone === 1) return Math.hypot(x - L.cap.x, z - L.cap.y) < 30 ? 5 : 0;
   if (zone === 3) return 4;
   if (L.lastRiver < 13) return 1;

@@ -3,6 +3,7 @@
  * an image-based environment map, sun glare, ambient occlusion and a light colour grade.
  */
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
@@ -113,7 +114,8 @@ export const NIGHT = {
   desert: { top: '#141a38', horizon: '#4a4a6e', fog: '#3e4064', fogNear: 280, fogFar: 1400, moon: '#e6e0f2', moonI: 2.4, hemiSky: '#a2a6d4', hemiGround: '#7a6a52', hemiI: 1.25, env: 0.55, exposure: 1.05, cloud: '#7a7894' },
   snow: { top: '#101a36', horizon: '#3b5078', fog: '#34466a', fogNear: 220, fogFar: 1150, moon: '#d2def8', moonI: 2.0, hemiSky: '#9ab0dc', hemiGround: '#8a96a8', hemiI: 1.2, env: 0.5, exposure: 1.0, cloud: '#7a87a6' },
   canyon: { top: '#16163a', horizon: '#5a3f62', fog: '#4a3552', fogNear: 280, fogFar: 1400, moon: '#f2e0d6', moonI: 2.4, hemiSky: '#a99ad0', hemiGround: '#7a4a3c', hemiI: 1.25, env: 0.55, exposure: 1.05, cloud: '#86728e' },
-  sakura: { top: '#121634', horizon: '#4a3f6a', fog: '#3a3858', fogNear: 260, fogFar: 1300, moon: '#f0e2ee', moonI: 2.3, hemiSky: '#a49ad2', hemiGround: '#5e6450', hemiI: 1.25, env: 0.55, exposure: 1.05, cloud: '#837a98' },
+  // Sakura Highlands is the one daytime map: blue sky, warm sun, white clouds (day: true switches the sky backdrop)
+  sakura: { day: true, top: '#2f86e6', horizon: '#bfe0f7', fog: '#b4d2ec', fogNear: 480, fogFar: 2100, moon: '#fff0d6', moonI: 2.7, hemiSky: '#cfe2ff', hemiGround: '#6a7a48', hemiI: 1.05, env: 0.6, exposure: 0.86, cloud: '#ffffff' },
   city: { top: '#0f1630', horizon: '#3a4266', fog: '#30395a', fogNear: 240, fogFar: 1200, moon: '#d8dcf2', moonI: 2.2, hemiSky: '#8f9ccc', hemiGround: '#5e5a52', hemiI: 1.2, env: 0.55, exposure: 1.05, cloud: '#727a96' },
 };
 
@@ -157,7 +159,8 @@ export function makeNightSky(key, rng = Math.random) {
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: { top: { value: new THREE.Color(C.top) }, hor: { value: new THREE.Color(C.horizon) } },
     vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform vec3 top; uniform vec3 hor; varying vec3 vD;
+    fragmentShader: `#define NIGHTK ${C.day ? '0.0' : '1.0'}
+      uniform vec3 top; uniform vec3 hor; varying vec3 vD;
       float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       void main(){
         float y = vD.y, k = smoothstep(-0.05, 0.55, y);
@@ -165,32 +168,35 @@ export function makeNightSky(key, rng = Math.random) {
         vec2 q = vec2(atan(vD.z, vD.x) * 260.0, y * 260.0);
         c *= 0.96 + 0.06 * h(floor(q));                       // paper grain
         float dot2 = step(0.9985, h(floor(q * 0.5) + 3.1)) * smoothstep(0.05, 0.3, y);   // tiny dust stars
-        c += vec3(0.6, 0.55, 0.45) * dot2 * 0.35;
+        c += vec3(0.6, 0.55, 0.45) * dot2 * 0.35 * NIGHTK;
         gl_FragColor = vec4(c, 1.0);
         #include <colorspace_fragment>
       }`,
   }));
   dome.renderOrder = -10;
   grp.add(dome);
-  // folded stars
-  const starMat = new THREE.SpriteMaterial({ map: starTexture(), fog: false, depthWrite: false, transparent: true });
-  for (let i = 0; i < 26; i++) {
-    const a = rng() * Math.PI * 2, el = 0.25 + rng() * 0.9, d = 1700;
-    const s = new THREE.Sprite(starMat);
-    s.position.set(Math.cos(a) * Math.cos(el) * d, Math.sin(el) * d, Math.sin(a) * Math.cos(el) * d);
-    s.scale.setScalar(28 + rng() * 46); s.material.rotation = rng();
-    grp.add(s);
+  if (C.day) addDaySky(grp, rng);
+  else {
+    // folded stars
+    const starMat = new THREE.SpriteMaterial({ map: starTexture(), fog: false, depthWrite: false, transparent: true });
+    for (let i = 0; i < 26; i++) {
+      const a = rng() * Math.PI * 2, el = 0.25 + rng() * 0.9, d = 1700;
+      const s = new THREE.Sprite(starMat);
+      s.position.set(Math.cos(a) * Math.cos(el) * d, Math.sin(el) * d, Math.sin(a) * Math.cos(el) * d);
+      s.scale.setScalar(28 + rng() * 46); s.material.rotation = rng();
+      grp.add(s);
+    }
+    // crescent moon
+    const moon = new THREE.Sprite(new THREE.SpriteMaterial({ fog: false, depthWrite: false, transparent: true, map: canvasTex(128, 128, (g) => {
+      g.fillStyle = '#f3efe2'; g.beginPath(); g.arc(64, 64, 52, 0, Math.PI * 2); g.fill();
+      g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.arc(88, 50, 46, 0, Math.PI * 2); g.fill();
+    }) }));
+    moon.position.set(-900, 980, -900); moon.scale.setScalar(260);
+    grp.add(moon);
   }
-  // crescent moon
-  const moon = new THREE.Sprite(new THREE.SpriteMaterial({ fog: false, depthWrite: false, transparent: true, map: canvasTex(128, 128, (g) => {
-    g.fillStyle = '#f3efe2'; g.beginPath(); g.arc(64, 64, 52, 0, Math.PI * 2); g.fill();
-    g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.arc(88, 50, 46, 0, Math.PI * 2); g.fill();
-  }) }));
-  moon.position.set(-900, 980, -900); moon.scale.setScalar(260);
-  grp.add(moon);
   // flat paper clouds on a ring around the map
   const cloudMat = new THREE.MeshBasicMaterial({ color: C.cloud, fog: false, side: THREE.DoubleSide, depthWrite: false });
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < (C.day ? 0 : 16); i++) {
     const a = (i / 16) * Math.PI * 2 + rng() * 0.3, d = 1500 + rng() * 250, y = 260 + rng() * 520, sc = 160 + rng() * 200;
     const m = new THREE.Mesh(cloudShape(rng), cloudMat);
     m.position.set(Math.cos(a) * d, y, Math.sin(a) * d); m.scale.set(sc, sc, 1);
@@ -200,6 +206,43 @@ export function makeNightSky(key, rng = Math.random) {
   }
   grp.traverse((o) => { o.frustumCulled = false; });
   return grp;
+}
+
+/** Daytime backdrop: a sun disc and puffy low-poly clouds (white tops, blue-grey undersides). */
+function addDaySky(grp, rng) {
+  const sun = new THREE.Sprite(new THREE.SpriteMaterial({ fog: false, depthWrite: false, transparent: true, map: canvasTex(128, 128, (g) => {
+    const gr = g.createRadialGradient(64, 64, 10, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(255,252,236,1)'); gr.addColorStop(0.32, 'rgba(255,246,214,1)'); gr.addColorStop(0.36, 'rgba(255,240,200,0.45)'); gr.addColorStop(1, 'rgba(255,236,200,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  }) }));
+  sun.position.set(-760, 1240, -720); sun.scale.setScalar(520);
+  grp.add(sun);
+  const top = new THREE.Color('#ffffff'), side = new THREE.Color('#eef3fa'), under = new THREE.Color('#c3d2e6');
+  const parts = [];
+  for (let i = 0; i < 34; i++) {
+    const a = rng() * Math.PI * 2, d = 900 + rng() * 800, y = 240 + rng() * 520, S = 34 + rng() * 60, n = 4 + Math.floor(rng() * 5);
+    const cx = Math.cos(a) * d, cz = Math.sin(a) * d, tx = -Math.sin(a), tz = Math.cos(a);
+    for (let k = 0; k < n; k++) {
+      const u = (k - (n - 1) / 2) * S * 0.9 + (rng() - 0.5) * S * 0.4, r = S * (0.55 + rng() * 0.6) * (1 - Math.abs(k - (n - 1) / 2) / n * 0.6);
+      const g = new THREE.IcosahedronGeometry(r, 1).toNonIndexed();
+      const p = g.attributes.position;
+      for (let v = 0; v < p.count; v++) p.setY(v, Math.max(p.getY(v), -r * 0.3));   // flat undersides
+      g.translate(cx + tx * u, y + r * 0.3 + (rng() - 0.3) * S * 0.3, cz + tz * u + (rng() - 0.5) * S * 0.5);
+      g.computeVertexNormals();
+      const nn = g.attributes.normal, col = new Float32Array(p.count * 3), c = new THREE.Color();
+      for (let v = 0; v < p.count; v += 3) {
+        const ny = (nn.getY(v) + nn.getY(v + 1) + nn.getY(v + 2)) / 3;
+        if (ny < -0.5) c.copy(under); else c.copy(side).lerp(top, Math.max(0, ny)).lerp(under, Math.max(0, -ny) * 0.6);
+        for (let q = 0; q < 3; q++) col.set([c.r, c.g, c.b], (v + q) * 3);
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      parts.push(g);
+    }
+  }
+  const merged = mergeGeometries(parts.map((g) => { g.deleteAttribute('uv'); return g; }));
+  const clouds = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
+  clouds.renderOrder = -9;
+  grp.add(clouds);
 }
 
 /** Soft night ambient: gradient sky above, the map's ground colour below (image-based light at low strength). */

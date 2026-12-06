@@ -187,7 +187,7 @@ export const NATIONS = {
     alpha: { heavy: 600, td: 800 },
     depression: { light: 8, medium: 8, heavy: 7, td: 8 },
     mods: { view: 1.03, disp: 0.9, dispHeavy: 1.02, aimTime: 0.94, bloom: 0.92, dmg: 0.95, dpm: 0.97, pen: 1.07, speed: 1.15, camo: 1, camoHeavy: 0.92, camoTD: 1.1, hp: 1, hpHeavy: 1.08 },
-    armor: { light: 0.9, medium: 0.85, heavy: { ufp: 1.28, lfp: 1.2, side: 1.25, rear: 1.15, tfront: 1.18, tside: 1.22, trear: 1.15, mantlet: 1.15 },
+    armor: { light: 0.9, medium: 0.85, heavy: { ufp: 1.28 * 1.2, lfp: 1.2, side: 1.25, rear: 1.15, tfront: 1.18 * 1.2, tside: 1.22, trear: 1.15, mantlet: 1.15 * 1.2 },
       td: { ufp: 1.3, lfp: 1.15, tfront: 1.3, mantlet: 1.25, side: 1.1 } },
     mobility: { heavy: { maxF: 0.85, accel: 0.85, yaw: 0.85, turretSpeed: 0.85 }, td: { maxF: 0.85, accel: 0.85, yaw: 0.85, turretSpeed: 0.8 } },
     massMul: 1, massHeavy: 1.3, massTD: 1.3,
@@ -253,7 +253,7 @@ NATIONS.sweden = {
     medium(s) {
       // very low, long wedge; flat turret far back; extremely sloped thin glacis (bounces, but weak lower plate and sides)
       Object.assign(s.dims, { L: s.dims.L * 1.07, H: s.dims.H * 0.86, ufp: 12, tx: -1.05, th: s.dims.th * 0.78, tw: s.dims.tw * 1.06, tl: s.dims.tl * 1.08 });
-      Object.assign(s.armor, { ufp: 50, lfp: 32, side: 38, rear: 28, roof: 18, tfront: 175, tside: 80, trear: 40, mantlet: 175 });
+      Object.assign(s.armor, { ufp: 50, lfp: 32, side: 38, rear: 28, roof: 18, tfront: Math.round(175 * 1.5), tside: 80, trear: 40, mantlet: Math.round(175 * 1.5) });
       s.hydro = { mode: 'auto', on: 15, off: 17, time: 0.8, down: 4, up: 3 };
     },
     heavy(s) {

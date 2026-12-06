@@ -281,6 +281,24 @@ export function treeSpecies(rng, theme) {
       (c, x, y, z, n) => { const k = 0.7 + 0.32 * Math.max(0, n.y) + 0.08 * Math.max(0, n.x), w = n.y > 0.55 ? 0.08 : 0; c.setRGB(Math.min(1, pink[0] * k + w), Math.min(1, pink[1] * k + w), Math.min(1, pink[2] * k + w)); });
       return { group: 1, trunk, crown, crownMat: 'leaf' };
     },
+    matsu: () => {
+      // garden pine: a leaning, twisting trunk, branches reaching out sideways, each ending in a flat cloud of needles
+      const Bk = [0.4, 0.31, 0.26], col = [P[0] * 1.3, P[1] * 1.45, P[2] * 1.05];
+      const lean = (rng() - 0.5) * 0.5, wood = [bark(0.2, 0.34, 2.4, 6, Bk).rotateZ(lean)];
+      const topX = -Math.sin(lean) * 2.4, pads = [];
+      const n = 3 + Math.floor(rng() * 2);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + rng() * 0.8, t = 1.05 + rng() * 0.35, len = 1.7 + rng() * 0.9, y0 = 1.6 + i * 0.55 + rng() * 0.3;
+        const sx = topX * (y0 / 2.4);
+        wood.push(faceTint(lowpoly(cyl(0.06, 0.13, len, 5).rotateZ(t).rotateY(a).translate(sx, y0, 0), 0.02, rng), (c) => c.setRGB(...Bk)));
+        const ex = sx - Math.sin(t) * Math.cos(a) * len, ey = y0 + Math.cos(t) * len, ez = Math.sin(t) * Math.sin(a) * len;
+        const r = 1.15 + rng() * 0.55;
+        pads.push(lowpoly(new THREE.IcosahedronGeometry(r, 1).scale(1, 0.34, 1).translate(ex, ey + 0.25, ez), r * 0.15, rng));
+      }
+      pads.push(lowpoly(new THREE.IcosahedronGeometry(1.5, 1).scale(1, 0.38, 1).translate(topX, 3.4, 0), 0.2, rng));
+      const crown = faceTint(merge(pads), (c, x, y, z, nn) => shade(c, col, 0.62 + 0.42 * Math.max(0, nn.y) + 0.08 * Math.max(0, nn.x)));
+      return { group: 0, trunk: merge(wood), crown, crownMat: 'leaf' };
+    },
     cactus: () => {
       // saguaro: ribbed column with two raised arms
       const rib = (r, h) => cyl(r, r * 1.05, h, 8);

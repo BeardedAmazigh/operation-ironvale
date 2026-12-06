@@ -90,13 +90,13 @@ THEMES.canyon = {
 THEMES.sakura = {
   atmo: { turbidity: 5, rayleigh: 1.8, mie: 0.007, mieG: 0.8, gain: 0.9, envGain: 0.55, exposure: 1.0 },
   // paper per ground type: 0 meadow, 1 riverbank gravel, 2 water, 3 grey stone, 4 young rice in the paddies, 5 sandy paths and the temple courtyard
-  paper: { ground: ['#8fae62', '#b9ab8c', '#7fa4ac', '#9a9890', '#a9c46a', '#d6c8a2'], water: '#8ab3bd', roadLine: false, wall: ['#efe6d2', '#e6dcc4', '#d8cbb0', '#f2ece0'], roof: '#4f5560', rock: '#9a9890' },
+  paper: { ground: ['#5fa23c', '#b5a582', '#5f9fb8', '#8f8a88', '#8cc24a', '#d8c79c'], water: '#5aa6c4', roadLine: false, wall: ['#efe6d2', '#e6dcc4', '#d8cbb0', '#f2ece0'], roof: '#4f5560', rock: '#9a9890' },
   key: 'sakura', name: 'Sakura Highlands', blurb: 'Cherry blossoms, mountain temples, rice terraces and riverside villages', sakura: true,
   terrain: { amp: 7, bumps: 1.6, dunes: 0, river: 0, waterAbove: -30 },
   ground: { grass: ['#4f6230', '#68803c'], dry: ['#6f8a34', '#86a040'], mud: '#5a4a36', bed: '#3e3a2c', rock: ['#5f5d58', '#7a7872'], road: '#9a8a68' },
   sky: { top: '#4d6276', mid: '#b49aa0', bot: '#7a6a66' }, fog: 0xd0c8cc, fogNear: 240, fogFar: 1150,
   sun: { color: 0xffe6c8, intensity: 2.5, dir: [-0.45, 0.78, -0.42] }, hemi: { sky: 0xd8d0e0, ground: 0x4a4030, intensity: 0.75 },
-  water: 'water', trees: ['cherry', 'cherry', 'pine', 'leaf'], treeCount: 560, house: 'minka',
+  water: 'water', trees: ['cherry', 'cherry', 'matsu', 'matsu', 'pine', 'leaf'], treeCount: 760, house: 'minka',
   rock: { tone: [1, 1, 1], top: '#56683a', topAmount: 0.55, base: 0.42 },
   grass: { hue: 0.23, sat: 0.42, light: 0.55, count: 14000 }, bush: [0.25, 0.36, 0.14], leaf: [0.22, 0.36, 0.14], pine: [0.15, 0.27, 0.14],
   paint: { ally: ['#4a5636', '#5b4a32', '#20241a'], enemy: ['#6b675c', '#4b4840', '#857c66'] },

@@ -44,8 +44,8 @@ export function buildSakura(world, rng) {
   const mat = (c, o = {}) => paperMaterial(c, { vertexColors: false, ...o });
   const C = {
     red: mat('#c8402e'), redDark: mat('#9e3022'), wood: mat('#5a4030'), woodDark: mat('#3e2c22'), plank: mat('#8a6a4c'),
-    plaster: mat('#efe6d2'), stone: mat('#a8a49a'), stoneDark: mat('#85817a'), tile: mat('#4a505a', { side: THREE.DoubleSide }),
-    tileDark: mat('#383d45'), thatch: mat('#9c8658', { side: THREE.DoubleSide }), thatchDark: mat('#7a6844'), gold: mat('#d4a84a'),
+    plaster: mat('#efe6d2'), stone: mat('#a8a49a'), stoneDark: mat('#85817a'), tile: mat('#3a5a9c', { side: THREE.DoubleSide }),
+    tileDark: mat('#2a4176'), tileGreen: mat('#3f8a5c', { side: THREE.DoubleSide }), pine: mat('#3f7f36'), pineLight: mat('#55973f'), thatch: mat('#9c8658', { side: THREE.DoubleSide }), thatchDark: mat('#7a6844'), gold: mat('#d4a84a'),
     bronze: mat('#6f6a4a'), black: mat('#24221f'), shoji: mat('#f4ecd8', { emissive: 0xffc77a, emissiveIntensity: 0.32 }),
     lamp: mat('#ffe2a8', { emissive: 0xffb860, emissiveIntensity: 0.9, ink: 0.3 }), bamboo: mat('#7f9a48'), bambooDark: mat('#5f7a34'),
     fall: mat('#e8f4f6', { ink: 0.2, side: THREE.DoubleSide }), foam: mat('#ffffff', { ink: 0.1, side: THREE.DoubleSide }),
@@ -138,27 +138,48 @@ export function buildSakura(world, rng) {
     for (const [cx, cz] of [[-17, -32], [17, -32], [-17, -52], [17, -52], [-11, -28], [11, -28]]) cover(cx, cz);
   }
 
-  // five-storey pagoda (north-west) and the bell tower (north-east)
-  {
-    const x = -34, z = -27, y = top, P = local(x, z, 0.3);
-    B.add(new THREE.BoxGeometry(12, 1, 12), C.stone, P(0, y + 0.3, 0));
-    let yy = y + 0.8;
-    for (let i = 0; i < 5; i++) {
-      const s = 7.6 - i * 0.85, h = i ? 3.0 : 3.6;
+  // pagoda: `n` storeys on a stone plinth, scaled by k (the hill's five-storey one, and one up on a rock spire)
+  const pagoda = (x, z, y, yaw, k = 1, n = 5) => {
+    const P = (lx, ly, lz, ry = 0, rx = 0, rz = 0) => M4(x, y, z, yaw).multiply(M4(lx * k, ly * k, lz * k, ry, rx, rz, k, k, k));
+    B.add(new THREE.BoxGeometry(12, 1, 12), C.stone, P(0, 0.3, 0));
+    let yy = 0.8;
+    for (let i = 0; i < n; i++) {
+      const s = 7.6 - i * 0.85 * (5 / n), h = i ? 3.0 : 3.6;
       B.add(new THREE.BoxGeometry(s, h, s), C.plaster, P(0, yy + h / 2, 0));
       for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) B.add(new THREE.BoxGeometry(0.4, h, 0.4), C.red, P((a * s) / 2, yy + h / 2, (b * s) / 2));
       for (const r of [0, Math.PI / 2]) B.add(new THREE.BoxGeometry(s + 0.1, 0.35, s * 0.35), C.red, P(0, yy + h - 0.2, 0, r));
       B.add(new THREE.BoxGeometry(s * 0.34, h * 0.7, 0.1), C.red, P(0, yy + h * 0.42, s / 2 + 0.03));
+      B.add(new THREE.BoxGeometry(s + 1.6, 0.25, s + 1.6), C.redDark, P(0, yy + h * 0.35, 0));          // balcony
       yy += h;
       B.add(roofGeo(s + 5.4, s + 5.4, 1.7, 1.1), C.tile, P(0, yy, 0));
       yy += 0.9;
     }
     B.add(new THREE.CylinderGeometry(0.22, 0.28, 7.5, 6), C.bronze, P(0, yy + 3.6, 0));
-    for (let k = 0; k < 9; k++) B.add(new THREE.TorusGeometry(0.55 - k * 0.03, 0.09, 4, 10).rotateX(Math.PI / 2), C.bronze, P(0, yy + 1.4 + k * 0.6, 0));
+    for (let q = 0; q < 9; q++) B.add(new THREE.TorusGeometry(0.55 - q * 0.03, 0.09, 4, 10).rotateX(Math.PI / 2), C.bronze, P(0, yy + 1.4 + q * 0.6, 0));
     B.add(new THREE.SphereGeometry(0.45, 6, 4), C.gold, P(0, yy + 7.6, 0));
+    return y + yy * k;
+  };
+  // a garden pine for rock tops and gardens (static: tanks never reach these)
+  const gardenPine = (x, y, z, k = 1) => {
+    const lean = (rng() - 0.5) * 0.6, yaw = rng() * 6;
+    const P = (lx, ly, lz, ry = 0, rx = 0, rz = 0, sx = 1, sy = 1, sz = 1) => M4(x, y, z, yaw).multiply(M4(lx * k, ly * k, lz * k, ry, rx, rz, sx * k, sy * k, sz * k));
+    B.add(new THREE.CylinderGeometry(0.18, 0.32, 3, 6), C.woodDark, P(Math.sin(lean) * -1.4, 1.4, 0, 0, 0, lean));
+    const tx = Math.sin(lean) * -2.8;
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + rng(), r = 1.4 + rng() * 1.2, py = 1.8 + i * 0.6, pr = 1 + rng() * 0.6;
+      B.add(new THREE.CylinderGeometry(0.06, 0.12, r, 4), C.woodDark, P(tx * 0.6 + Math.cos(a) * r / 2, py, Math.sin(a) * r / 2, -a, 0, Math.PI / 2 - 0.25));
+      B.add(new THREE.IcosahedronGeometry(pr, 0), i % 2 ? C.pine : C.pineLight, P(tx * 0.6 + Math.cos(a) * r, py + 0.35, Math.sin(a) * r, rng() * 3, 0, 0, 1, 0.34, 1));
+    }
+    B.add(new THREE.IcosahedronGeometry(1.5, 0), C.pineLight, P(tx, 3.4, 0, rng() * 3, 0, 0, 1, 0.38, 1));
+  };
+
+  // five-storey pagoda (north-west) and the bell tower (north-east)
+  {
+    const x = -34, z = -27, y = top;
+    const yy = pagoda(x, z, y, 0.3) - y;
     wallRing(x, z, 8, 8, 0.3, 1.3, 0.9);
     world.colliders.push({ x, z, r: 3.4, kind: 'wall' });
-    blocker(world, x, y, z, 7.6, yy - y + 1, 7.6, 0.3);
+    blocker(world, x, y, z, 7.6, yy + 1, 7.6, 0.3);
     built.push([x, z, 8]);
     cover(x + 6, z + 6); cover(x - 6, z + 6);
   }
@@ -316,12 +337,12 @@ export function buildSakura(world, rng) {
   {
     const V = L.VILLAGE;
     const cand = [];
-    for (let gx = -96; gx <= 96; gx += 19) for (let gz = -96; gz <= 96; gz += 19) cand.push([V.x + gx + (rng() - 0.5) * 6, V.z + gz + (rng() - 0.5) * 6]);
+    for (let gx = -96; gx <= 96; gx += 14) for (let gz = -96; gz <= 96; gz += 14) cand.push([V.x + gx + (rng() - 0.5) * 6, V.z + gz + (rng() - 0.5) * 6]);
     cand.sort(() => rng() - 0.5);
     for (const [x, z] of cand) {
-      if (houses.length >= 20) break;
-      if (Math.hypot(x - V.x, z - V.z) > V.r0 - 10 || world.roadDist(x, z) < 11 || !clear(x, z, 8)) continue;
-      if (houses.some((h) => Math.hypot(h[0] - x, h[1] - z) < 17)) continue;
+      if (houses.length >= 34) break;
+      if (Math.hypot(x - V.x, z - V.z) > V.r0 - 10 || world.roadDist(x, z) < 11 || !clear(x, z, 6)) continue;
+      if (houses.some((h) => Math.hypot(h[0] - x, h[1] - z) < 15.5)) continue;
       // face the nearest road
       let best = Infinity, yaw = 0;
       for (let a = 0; a < Math.PI * 2; a += Math.PI / 8) { const d = world.roadDist(x + Math.sin(a) * 14, z + Math.cos(a) * 14); if (d < best) { best = d; yaw = a; } }
@@ -538,6 +559,171 @@ export function buildSakura(world, rng) {
       BR.part(it, leafTuft, leafMat, M4(x + lean * 8, y + 8.6 * h, z - lean * 8, rng() * 3, 0, 0, 1.3, 0.8, 1.3));
     }
     built.push([cx, cz, 5]);
+    n++;
+  }
+
+
+  // ------------------------------------------------------------ the castle: stone-clad flanks, corner towers, rim halls
+  const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  const rampA = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
+  const rampGap = (a) => Math.min(...rampA.map((r) => Math.abs(wrapA(a - r))));
+  const onRim = (a, r) => [T.x + Math.sin(a) * r, T.z - Math.cos(a) * r];
+  {
+    // ishigaki: courses of grey stone laid over the steep flanks of the hill (visual: the slope is too steep to drive)
+    const NA = 260, NR = 14, R0 = T.r0 - 2, R1 = T.r1 + 4, pos = [], col = [];
+    const tones = ['#a09a90', '#8c877e', '#b0aa9f', '#958f86'].map((c) => new THREE.Color(c));
+    const P = (a, r) => { const [x, z] = onRim(a, r); return [x, world.heightAt(x, z) + 0.35, z]; };
+    for (let i = 0; i < NA; i++) {
+      const a0 = (i / NA) * Math.PI * 2, a1 = ((i + 1) / NA) * Math.PI * 2;
+      if (rampGap((a0 + a1) / 2) < 0.36) continue;
+      for (let j = 0; j < NR; j++) {
+        const r0 = R0 + ((R1 - R0) * j) / NR, r1 = R0 + ((R1 - R0) * (j + 1)) / NR;
+        const p00 = P(a0, r0), p10 = P(a1, r0), p01 = P(a0, r1), p11 = P(a1, r1);
+        if ((p00[1] - p01[1]) / (r1 - r0) < 0.45 || (p10[1] - p11[1]) / (r1 - r0) < 0.45) continue;   // only the steep part
+        const band = Math.floor((p00[1] + p01[1]) / 2 / 1.25), c = tones[(band * 3 + ((i + (band % 2)) >> 1)) % 4];
+        pos.push(...p00, ...p01, ...p11, ...p00, ...p11, ...p10);
+        for (let q = 0; q < 6; q++) col.push(c.r, c.g, c.b);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, paperMaterial(0xffffff, { ink: 0.5, side: THREE.DoubleSide }));
+    m.material.polygonOffset = true; m.material.polygonOffsetFactor = -2; m.material.polygonOffsetUnits = -2;
+    m.receiveShadow = true;
+    scene.add(m);
+  }
+  // yagura: watchtowers on the rim (stone base, white walls, blue roofs)
+  const yagura = (x, z, yaw, k = 1, tiers = 2) => {
+    const y = world.heightAt(x, z), P = (lx, ly, lz, ry = 0) => M4(x, y, z, yaw).multiply(M4(lx * k, ly * k, lz * k, ry, 0, 0, k, k, k));
+    for (let q = 0; q < 3; q++) B.add(new THREE.BoxGeometry(9.4 - q * 0.5, 1, 9.4 - q * 0.5), q % 2 ? C.stoneDark : C.stone, P(0, q + 0.5 - 0.6, 0));
+    let yy = 2.4;
+    for (let t = 0; t < tiers; t++) {
+      const W = 7.6 - t * 2.2, H = t ? 3 : 4;
+      B.add(new THREE.BoxGeometry(W, H, W), C.plaster, P(0, yy + H / 2, 0));
+      B.add(new THREE.BoxGeometry(W + 0.1, 0.8, W + 0.1), C.woodDark, P(0, yy + 0.4, 0));
+      for (const r of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) for (const u of t ? [0] : [-1.6, 1.6]) B.add(new THREE.BoxGeometry(1, 1, 0.1), C.black, M4(x, y, z, yaw).multiply(M4(0, 0, 0, r)).multiply(M4(u * k, (yy + H * 0.62) * k, (W / 2 + 0.04) * k, 0, 0, 0, k, k, k)));
+      yy += H;
+      B.add(roofGeo(W + 3.4, W + 3.4, t === tiers - 1 ? 2.8 : 1.4, 1.1), C.tile, P(0, yy, 0));
+      yy += t === tiers - 1 ? 0 : 0.7;
+    }
+    for (const sx of [-1, 1]) B.add(new THREE.ConeGeometry(0.3, 1, 5), C.gold, P(sx * 1.4, yy + 2.9, 0, 0));
+    wallRing(x, z, 8.6 * k, 8.6 * k, yaw, 1.2, 0.8);
+    world.colliders.push({ x, z, r: 3.6 * k, kind: 'wall' });
+    blocker(world, x, y - 0.6, z, 8.6 * k, (yy + 3) * k, 8.6 * k, yaw);
+    built.push([x, z, 6.5 * k]);
+  };
+  // corner towers at the diagonals, and smaller turrets either side of the east and west ramp tops
+  for (let q = 0; q < 4; q++) { const a = Math.PI / 4 + (q * Math.PI) / 2, [x, z] = onRim(a, 47.5); if (clear(x, z, 5)) { yagura(x, z, -a, 1, 2); cover(...onRim(a, 40)); } }
+  for (const c of [Math.PI / 2, -Math.PI / 2]) for (const d of [-0.4, 0.4]) { const a = c + d, [x, z] = onRim(a, 48); if (clear(x, z, 4)) yagura(x, z, -a, 0.75, 1); }
+  // long halls along the rim (backs to the drop, red posts and shoji facing the courtyard)
+  for (let q = 0; q < 4; q++) for (const d of [0.58, 1.0]) {
+    const a = (q * Math.PI) / 2 + d, [x, z] = onRim(a, 47);
+    if (rampGap(a) < 0.45 || !clear(x, z, 6)) continue;
+    const y = world.heightAt(x, z), yaw = -a, P = (lx, ly, lz, ry = 0) => M4(x, y, z, yaw).multiply(M4(lx, ly, lz, ry));
+    const W = 11, D = 6;
+    B.add(new THREE.BoxGeometry(W + 1, 0.9, D + 1), C.stone, P(0, 0.2, 0));
+    B.add(new THREE.BoxGeometry(W, 3.2, D - 1.4), C.plaster, P(0, 2.2, -0.7));
+    for (let u = -W / 2 + 1.2; u < W / 2 - 0.5; u += 2.2) B.add(new THREE.BoxGeometry(1.6, 1.6, 0.1), C.shoji, P(u + 0.3, 2.1, D / 2 - 1.35));
+    for (let u = -W / 2; u <= W / 2 + 0.01; u += W / 4) B.add(new THREE.CylinderGeometry(0.22, 0.25, 3.4, 8), C.red, P(u, 2.3, D / 2 - 0.3));
+    B.add(new THREE.BoxGeometry(W + 0.4, 0.35, 0.4), C.red, P(0, 3.8, D / 2 - 0.3));
+    B.add(roofGeo(W + 3, D + 3, 2.6, 0.9), C.tile, P(0, 4, 0));
+    B.add(new THREE.BoxGeometry(W - D + 0.8, 0.4, 0.5), C.tileDark, P(0, 6.6, 0));
+    wallRing(x, z, W, D, yaw, 1.2, 0.75);
+    blocker(world, x, y, z, W, 5.5, D, yaw);
+    built.push([x, z, 7]);
+    cover(...onRim(a, 40));
+  }
+  // two green-roofed pavilions on the courtyard (open sided: posts only), stone lanterns in front of them
+  for (const s of [-1, 1]) {
+    const x = T.x + s * 24, z = T.z - 22, y = world.heightAt(x, z);
+    if (!clear(x, z, 4)) continue;
+    B.add(new THREE.BoxGeometry(6, 0.5, 6), C.stone, M4(x, y + 0.1, z));
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { B.add(new THREE.CylinderGeometry(0.2, 0.22, 3.2, 8), C.red, M4(x + a * 2.3, y + 1.9, z + b * 2.3)); world.colliders.push({ x: x + a * 2.3, z: z + b * 2.3, r: 0.5, kind: 'post' }); }
+    B.add(roofGeo(7.5, 7.5, 2.4, 0.9), C.tileGreen, M4(x, y + 3.5, z));
+    B.add(new THREE.ConeGeometry(0.3, 0.9, 6), C.gold, M4(x, y + 6.2, z));
+    blocker(world, x, y + 3.4, z, 6.5, 2.4, 6.5);
+    built.push([x, z, 4.5]);
+  }
+
+  // ------------------------------------------------------------ rock spires round the edge of the map, pines on top
+  const spireColor = (c, cx, cy, cz, ny) => (ny > 0.55 ? c.set(world.noise(cx * 0.1, cz * 0.1) > 0 ? '#5d9a3a' : '#6fae45')
+    : c.set(cy % 9 < 4.5 ? (world.noise(cx * 0.05, cy * 0.08) > 0 ? '#8d8698' : '#7d768a') : world.noise(cx * 0.07, cz * 0.07) > 0 ? '#9a94a2' : '#6f6a7c'));
+  const spires = [];
+  const spire = (x, z, h, r, flatTop = false) => {
+    const y = world.heightAt(x, z) - 2;
+    // two or three stacked, offset prisms: a jagged pillar, wider at the foot; green ledges where the top is flat
+    rocks.add(rockPrism(r * 0.62, r, h * 0.55, 7, rng, 0.22), M4(x, y + h * 0.27, z, rng() * 3), spireColor);
+    const ox = (rng() - 0.5) * r * 0.3, oz = (rng() - 0.5) * r * 0.3;
+    rocks.add(rockPrism(flatTop ? r * 0.55 : r * 0.28, r * 0.66, h * 0.5, 6, rng, 0.2), M4(x + ox, y + h * 0.75, z + oz, rng() * 3), spireColor);
+    if (!flatTop && rng() < 0.6) rocks.add(rockPrism(r * 0.08, r * 0.3, h * 0.22, 5, rng, 0.25), M4(x + ox * 1.6, y + h * 1.08, z + oz * 1.6, rng() * 3), spireColor);
+    // grassy ledge and pines
+    const ty = y + h;
+    B.add(new THREE.CylinderGeometry(r * (flatTop ? 0.58 : 0.34), r * (flatTop ? 0.6 : 0.36), 0.6, 7), C.pineLight, M4(x + ox, ty - 0.1, z + oz, rng() * 3));
+    if (!flatTop) { gardenPine(x + ox + r * 0.12, ty, z + oz, 0.9 + rng() * 0.5); if (rng() < 0.5) gardenPine(x + ox - r * 0.3, y + h * 0.62, z + oz + r * 0.45, 0.8); }
+    world.colliders.push({ x, z, r: r * 0.9, kind: 'rock' });
+    blocker(world, x, y, z, r * 1.3, h, r * 1.3);
+    built.push([x, z, r + 2]);
+    spires.push({ x: x + ox, z: z + oz, top: ty, r, flatTop });
+  };
+  // the tallest one carries a small pagoda, like a mountain shrine (west, beyond the valley road)
+  {
+    let best = null;
+    for (const [x, z] of [[-418, 30], [-420, -60], [-414, 120], [-405, -150]]) {
+      if (world.roadDist(x, z) > 34 && L.riverDist(x, z) > 40 && clear(x, z, 22)) { best = [x, z]; break; }
+    }
+    if (best) {
+      spire(best[0], best[1], 46, 20, true);
+      const S = spires[spires.length - 1];
+      pagoda(S.x, S.z, S.top + 0.1, 0.5, 0.85, 4);
+      gardenPine(S.x + 7, S.top, S.z - 6, 1.2); gardenPine(S.x - 7, S.top, S.z + 5, 1);
+    }
+  }
+  // clusters of two to five pillars (a tall one and its smaller neighbours)
+  const spireOK = (x, z, r) => world.roadDist(x, z) > r + 16 && L.riverDist(x, z) > r + 18 && !L.reserved(x, z) && !L.onRamp(x, z, r) && clear(x, z, r + 3)
+    && !L.spawns.some((s) => Math.hypot(x - s.x, z - s.y) < 110) && Math.hypot(x - L.TERRACE.x, z - L.TERRACE.z) > L.TERRACE.r1 + r && Math.max(Math.abs(x), Math.abs(z)) < 445;
+  for (let tries = 0, n = 0; n < 16 && tries < 5000; tries++) {
+    const x = (rng() - 0.5) * 880, z = (rng() - 0.5) * 880, edge = Math.max(Math.abs(x), Math.abs(z));
+    const onRidge = x > 262 && x < 336 && z > -160 && z < 100 && Math.abs(z - L.RIDGE.pass) > 34;
+    if (!(edge > 345 || onRidge)) continue;
+    const r = 8 + rng() * 8, h = 34 + rng() * 30 + (edge > 400 ? 10 : 0);
+    if (!spireOK(x, z, r)) continue;
+    spire(x, z, h, r);
+    const k = 1 + Math.floor(rng() * 4);
+    for (let j = 0, t2 = 0; j < k && t2 < 30; t2++) {
+      const a = rng() * Math.PI * 2, d = r + 6 + rng() * 14, x2 = x + Math.cos(a) * d, z2 = z + Math.sin(a) * d, r2 = 4 + rng() * 5;
+      if (!spireOK(x2, z2, r2)) continue;
+      spire(x2, z2, h * (0.4 + rng() * 0.4), r2);
+      j++;
+    }
+    n++;
+  }
+
+  // ------------------------------------------------------------ a small temple on the north-east outcrop
+  {
+    const O = L.OUTCROP, x = O.x + 4, z = O.z - 14, yaw = 0.1, P = local(x, z, yaw), [lo, hi] = groundMin(x, z, 14, 9, yaw), yb = hi + 0.5;
+    if (clear(x, z, 9)) {
+      B.add(new THREE.BoxGeometry(15, yb - lo + 0.6, 10), C.stone, P(0, (yb + lo) / 2 - 0.3, 0));
+      B.add(new THREE.BoxGeometry(12, 3.6, 7), C.plaster, P(0, yb + 1.8, -0.4));
+      for (let u = -5; u <= 5.01; u += 2.5) B.add(new THREE.CylinderGeometry(0.25, 0.28, 3.8, 8), C.red, P(u, yb + 1.9, 3.6));
+      for (let u = -4; u <= 4; u += 2.6) B.add(new THREE.BoxGeometry(1.8, 1.8, 0.1), C.shoji, P(u, yb + 1.7, 3.12));
+      B.add(roofGeo(16, 11, 3.4, 1.2), C.tile, P(0, yb + 3.8, 0));
+      B.add(new THREE.BoxGeometry(6, 0.45, 0.6), C.tileDark, P(0, yb + 7.2, 0));
+      wallRing(x, z, 14, 9, yaw);
+      blocker(world, x, lo, z, 14, yb - lo + 7, 9, yaw);
+      built.push([x, z, 10]);
+      cover(x - 10, z + 8); cover(x + 10, z + 8);
+      lantern(x - 4, z + 9); lantern(x + 4, z + 9);
+    }
+  }
+  // garden pines round the castle foot and along the ring road
+  for (let tries = 0, n = 0; n < 26 && tries < 800; tries++) {
+    const a = rng() * Math.PI * 2, r = T.r1 + 8 + rng() * 30, [x, z] = onRim(a, r);
+    if (world.roadDist(x, z) < 8 || L.onRamp(x, z, 3) || L.riverDist(x, z) < 15 || !clear(x, z, 3) || world.normalAt(x, z).y < 0.85) continue;
+    gardenPine(x, world.heightAt(x, z) - 0.2, z, 0.9 + rng() * 0.4);
+    world.colliders.push({ x, z, r: 0.6, kind: 'post' });
+    built.push([x, z, 3]);
     n++;
   }
 
