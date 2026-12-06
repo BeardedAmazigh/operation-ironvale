@@ -114,6 +114,18 @@ export class Link {
     this.h.close?.(why);
   }
   close() { this.onClose('local'); }
+  /** Close once everything already sent has left this browser (at most `max` ms), so a goodbye isn't cut off. */
+  closeAfterSend(max = 1500) {
+    const t0 = performance.now();
+    const wait = () => {
+      if (this.closed) return;
+      const dc = this.conn.dataChannel;
+      const pending = (this.conn.bufferSize || 0) + (dc && dc.readyState === 'open' ? dc.bufferedAmount : 0);
+      if (pending > 0 && performance.now() - t0 < max) { setTimeout(wait, 40); return; }
+      setTimeout(() => this.close(), 200);   // a little longer for the last packets to arrive
+    };
+    wait();
+  }
 
   /** Reliable, ordered: a small JSON object. */
   send(obj) {

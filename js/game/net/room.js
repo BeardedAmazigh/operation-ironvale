@@ -193,7 +193,7 @@ export class RoomHost extends Emitter {
     const p = this.players.find((q) => q.id === id && !q.host);
     if (!p) return;
     this.banned.add(p.token);
-    if (p.link?.open) { p.link.send({ t: 'bye', why: 'kicked' }); const l = p.link; setTimeout(() => l.close(), 300); }
+    if (p.link?.open) { p.link.send({ t: 'bye', why: 'kicked' }); p.link.closeAfterSend(); }
     this.remove(p, true);
   }
   remove(p, kicked) {
@@ -214,8 +214,13 @@ export class RoomHost extends Emitter {
     clearInterval(this.hb); clearTimeout(this.resignalT);
     removeEventListener('pagehide', this.unload);
     const peer = this.peer; this.peer = null;
-    const end = () => { for (const p of this.players) p.link?.close(); try { peer?.destroy(); } catch { /* ignore */ } };
-    if (unloading) end(); else setTimeout(end, 250);   // let the goodbye go out first
+    const links = this.players.map((p) => p.link).filter(Boolean);
+    if (unloading) { for (const l of links) l.close(); try { peer?.destroy(); } catch { /* ignore */ } }
+    else {
+      // let every goodbye leave before cutting the connections, then leave the matchmaking server
+      for (const l of links) l.closeAfterSend();
+      setTimeout(() => { for (const l of links) l.close(); try { peer?.destroy(); } catch { /* ignore */ } }, 2000);
+    }
     this.changed('state');
   }
 }
@@ -257,6 +262,9 @@ export class RoomClient extends Emitter {
       if (this.state === 'connecting') this.end('Could not reach the host. One of the two networks may block direct connections (strict firewalls, some mobile or office networks). Try another network, or let someone else host.');
     }, NET.connectTimeout * 1000);
     this.watch = setInterval(() => this.check(), 1000);
+    // a tab in the background may have its timers slowed down: look again as soon as it is shown
+    this.onVis = () => { if (!document.hidden) this.check(); };
+    document.addEventListener('visibilitychange', this.onVis);
     // closing or reloading the tab sends no goodbye: the host keeps the slot for a while, so a reload rejoins it
     this.unload = () => this.end(REFUSE_TEXT.left, true);
     addEventListener('pagehide', this.unload);
@@ -335,6 +343,7 @@ export class RoomClient extends Emitter {
     this.state = 'closed'; this.error = msg;
     clearTimeout(this.giveUpT); clearInterval(this.watch);
     removeEventListener('pagehide', this.unload);
+    document.removeEventListener('visibilitychange', this.onVis);
     const link = this.link, peer = this.peer;
     this.link = null; this.peer = null;
     const fin = () => { if (link) { link.h = {}; link.close(); } try { peer?.destroy(); } catch { /* ignore */ } };

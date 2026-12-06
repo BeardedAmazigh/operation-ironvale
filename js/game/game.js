@@ -623,6 +623,7 @@ class Game {
 
   // ---------------------------------------------------------------- flow
   start() {
+    if (this.mp?.room) this.mp.dropRoom();     // a single-player battle never keeps a private room open behind it
     this.unlockTarget();
     if (SPECS[this.selectedKey].cls === 'spg' && !this.battleConfig.artillery) this.selectedKey = `${this.selNation}_medium`;   // never ignore the setting
     this.audio.init();

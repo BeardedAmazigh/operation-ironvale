@@ -49,12 +49,11 @@ export class PrivateBattles {
   }
   /** Close the screen; an open room is closed (host) or left (player) after a confirmation. */
   close() {
-    if (this.room && this.room.state !== 'closed' && this.room.state !== 'error') {
+    if (this.active()) {
       const host = this.room instanceof RoomHost;
       if (!confirm(host ? 'Close the room for everyone?' : 'Leave the room?')) return;
-      host ? this.room.close() : this.room.leave();
     }
-    this.room = null;
+    this.dropRoom();
     this.el.hidden = true;
     this.chip.hidden = true;
     document.documentElement.classList.remove('g-inspecting');
@@ -62,8 +61,18 @@ export class PrivateBattles {
     this.setJoinParam(null);   // a closed room is spent: a reload shouldn't try it again
   }
 
+  /** A room is open (hosting) or joined (or on its way). */
+  active() { return !!this.room && this.room.state !== 'closed' && this.room.state !== 'error'; }
+  /** Close (host) or leave (player) the current room without asking: a room never outlives its screen. */
+  dropRoom() {
+    const r = this.room;
+    this.room = null;
+    if (r && r.state !== 'closed' && r.state !== 'error') (r instanceof RoomHost ? r.close() : r.leave());
+  }
+
   // ---------------------------------------------------------------- entry screens
   openHost() {
+    this.dropRoom();
     this.show();
     this.mode = 'host';
     this.body.innerHTML = `
@@ -87,6 +96,7 @@ export class PrivateBattles {
   wasIn(code) { try { return !!sessionStorage.getItem(`ti:mp:tok:${code}`); } catch { return false; } }
 
   openJoin(code = '') {
+    this.dropRoom();
     this.show();
     this.mode = 'join';
     const c = parseRoomCode(code);
@@ -124,6 +134,7 @@ export class PrivateBattles {
     if (!b) return;
     const a = b.dataset.a;
     if (a === 'create') {
+      this.dropRoom();
       const name = this.readName();
       this.room = new RoomHost({ name, onChange: () => this.render() });
       this.room.open();
@@ -143,6 +154,7 @@ export class PrivateBattles {
     else if (a === 'back') { const m = this.mode, code = this.room?.code; this.room = null; m === 'host' ? this.openHost() : this.openJoin(code ? showCode(code) : ''); }
   }
   startJoin(code, name) {
+    this.dropRoom();
     this.mode = 'join';
     this.room = new RoomClient({ code, name, onChange: () => this.render() });
     this.room.join();
