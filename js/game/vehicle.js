@@ -856,6 +856,29 @@ export class Vehicle {
   }
 
   /**
+   * Private battle, on a player's screen: another tank's pose comes from the host (pos, heading, pitch, roll,
+   * turretYaw, gunPitch, speed, yawRate already set, smoothed): no physics here, only what the model shows.
+   */
+  netPose(dt) {
+    const half = (this.spec.dims.W * 0.85) / 2;
+    this.vL = this.speed + this.yawRate * half;
+    this.vR = this.speed - this.yawRate * half;
+    this.root.position.copy(this.pos);
+    this.root.rotation.set(this.roll, this.heading, this.pitch, 'YZX');
+    this.root.updateMatrixWorld(true);
+    if (this.hydro) this.updateHydro(0);          // hull posture and struts at the host's deploy state and tilt (dt 0: nothing moves)
+    if (this.rock) this.updateRecoil(dt);
+    this.turret.rotation.y = this.turretYaw;
+    this.gun.rotation.z = this.gunPitch;
+    if (this.osc) this.osc.rotation.z = Math.max(this.spec.elev[0], Math.min(0.2, this.gunPitch));
+    [this.vL, this.vR].forEach((v, i) => { const dist = v * dt; this.tracks[i].map.offset.x -= dist / 1.2; this.markDist[i] += Math.abs(dist); });
+    this.recoil += dt;
+    const rec = this.weapon.type === 'autocannon' ? 0.1 : 0.6;
+    const k = this.recoil < 0.03 ? this.recoil / 0.03 : Math.max(0, 1 - (this.recoil - 0.03) / rec) ** 2;
+    this.barrel.position.x = -0.5 * k * (this.spec.blast || 1);
+  }
+
+  /**
    * Touchdown after a jump. Landing close to level with the ground: a hard jolt. Landing too tilted (more than
    * ~60° of roll or ~70° of pitch against the ground): the tank goes over onto its side or roof.
    */

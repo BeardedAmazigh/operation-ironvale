@@ -28,6 +28,8 @@ import { DIFFICULTY, DIFFICULTY_KEYS, DEFAULT_DIFFICULTY, difficulty } from './a
 
 const ZONE_NAMES = { ufp: 'upper plate', lfp: 'lower plate', belly: 'belly', roof: 'hull roof', rear: 'rear', side: 'side', track: 'tracks', tfront: 'turret front', tside: 'turret side', trear: 'turret rear', troof: 'turret roof', mantlet: 'gun mantlet' };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+/** A vector as a short array for network events (centimetres by default). */
+const P3 = (v, k = 100) => [Math.round(v.x * k) / k, Math.round(v.y * k) / k, Math.round(v.z * k) / k];
 const randn = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
 /** Small seeded generator for AI decisions (one per battle), so a battle's AI can be replayed in tests. */
 function seededRng(seed) {
@@ -89,6 +91,9 @@ export function battleComposition(config) {
   return config.artillery ? [...base, 'spg'] : base;   // with artillery: 8 per team
 }
 const BATTLE_TIME = 600;
+/** Spawn offsets round each base (team 1 mirrored): the AI lineups of a normal battle. */
+const SLOTS = [[[-60, 6], [-36, -8], [-18, 16], [18, 16], [36, -8], [60, 6], [22, 42]], [[-60, 6], [-36, -8], [-14, 14], [16, 14], [38, -8], [62, 6], [0, 24], [-22, 44]]];
+export { SLOTS, NAMES, BATTLE_TIME };
 
 // ---------------------------------------------------------------- game
 export function mountGame(stage) {
@@ -187,13 +192,14 @@ class Game {
   }
 
   /** AI settings for a team: the chosen difficulty (tests may set a per-team override in aiTeamDifficulty). */
-  aiConfig(team) { return difficulty(this.aiTeamDifficulty?.[team] || this.difficulty); }
+  aiConfig(team) { return difficulty(this.netDiff || this.aiTeamDifficulty?.[team] || this.difficulty); }
 
   // ---------------------------------------------------------------- maps
   makeWorld(key) {
     const T = THEMES[key], sc = this.scene;
     // a private battle builds the full map on every device (worldQuality = 1), so all screens share the same trees, rocks and bushes
     const w = new World(sc, { seed: { valley: 11, desert: 23, snow: 37, city: 53, canyon: 67, sakura: 79 }[key], quality: this.worldQuality ?? this.quality, theme: key });
+    w.builtQuality = this.worldQuality ?? this.quality;
     // night: moonlight, soft sky fill and blue fog (see NIGHT in lighting.js)
     const NI = NIGHT[key] || NIGHT.valley;
     sc.fog.color.set(NI.fog); sc.fog.near = NI.fogNear; sc.fog.far = NI.fogFar;
@@ -212,10 +218,10 @@ class Game {
     for (const m of w.blockers) { m.geometry?.boundingSphere || m.geometry?.computeBoundingSphere(); if (m.isInstancedMesh && !m.boundingSphere) m.computeBoundingSphere?.(); }
     return w;
   }
-  loadMap(key) {
-    if (key === this.mapKey && this.world) return;
+  loadMap(key, { force = false, remember = true } = {}) {
+    if (key === this.mapKey && this.world && !force) return;
     this.mapKey = key;
-    store.set('game:map', key);
+    if (remember) store.set('game:map', key);
     this.clearEntities();
     this.world.dispose();
     if (this.capGroup) { this.scene.remove(this.capGroup); this.capGroup.traverse((o) => o.geometry?.dispose()); }
@@ -283,18 +289,20 @@ class Game {
     if (this.state !== 'playing' && this.state !== 'over') { this.capRingMat.color.set(0xffffff); return; }
 
     const inside = [0, 0];
-    for (const v of this.vehicles) if (v.alive && Math.hypot(v.pos.x - CAP.x, v.pos.z - CAP.y) < CAP_R) inside[v.team]++;
-    cap.inside = inside;
-    cap.contested = inside[0] > 0 && inside[1] > 0;
-    if (cap.contested) cap.team = null;
-    else if (inside[0] || inside[1]) {
-      const tm = inside[0] ? 0 : 1;
-      if (cap.progress[1 - tm] > 0) cap.progress[1 - tm] = Math.max(0, cap.progress[1 - tm] - 6 * dt); // push the other team back first
-      else cap.progress[tm] = Math.min(100, cap.progress[tm] + (100 / CAP_TIME) * dt);
-      cap.team = tm;
-    } else {
-      cap.team = null;
-      cap.progress = cap.progress.map((p) => Math.max(0, p - 4 * dt));
+    if (this.netClient) { /* progress comes from the host's snapshots */ } else {
+      for (const v of this.vehicles) if (v.alive && Math.hypot(v.pos.x - CAP.x, v.pos.z - CAP.y) < CAP_R) inside[v.team]++;
+      cap.inside = inside;
+      cap.contested = inside[0] > 0 && inside[1] > 0;
+      if (cap.contested) cap.team = null;
+      else if (inside[0] || inside[1]) {
+        const tm = inside[0] ? 0 : 1;
+        if (cap.progress[1 - tm] > 0) cap.progress[1 - tm] = Math.max(0, cap.progress[1 - tm] - 6 * dt); // push the other team back first
+        else cap.progress[tm] = Math.min(100, cap.progress[tm] + (100 / CAP_TIME) * dt);
+        cap.team = tm;
+      } else {
+        cap.team = null;
+        cap.progress = cap.progress.map((p) => Math.max(0, p - 4 * dt));
+      }
     }
     const col = cap.contested ? 0xffd23f : cap.team === this.myTeam ? 0x4cdb6a : cap.team !== null ? 0xff4d3a : 0xffffff;
     this.capRingMat.color.setHex(col);
@@ -354,7 +362,7 @@ class Game {
     this.welcome.querySelector('.g-inspbtn').addEventListener('click', () => this.inspector.open(this.selectedKey));
     if (/[?&]inspect\b/.test(location.search)) setTimeout(() => this.inspector.open(this.selectedKey), 300);
     this.welcome.querySelector('.g-play').addEventListener('click', () => this.start());
-    this.mp = new PrivateBattles();
+    this.mp = new PrivateBattles(this);
     this.welcome.querySelector('.g-mphost').addEventListener('click', () => this.mp.openHost());
     this.welcome.querySelector('.g-mpjoin').addEventListener('click', () => this.mp.openJoin());
     const join = new URLSearchParams(location.search).get('join');   // an invitation link opens straight into Join
@@ -588,7 +596,8 @@ class Game {
     const el = document.querySelector('.g-settings');
     if (el) el.hidden = true;
     this.refreshLabels();
-    if (this.state === 'paused') this.pause(true);
+    if (this.netMenu) this.netPause();
+    else if (this.state === 'paused') this.pause(true);
   }
 
   // ---------------------------------------------------------------- preview (behind the welcome screen)
@@ -624,12 +633,41 @@ class Game {
   // ---------------------------------------------------------------- flow
   start() {
     if (this.mp?.room) this.mp.dropRoom();     // a single-player battle never keeps a private room open behind it
-    this.unlockTarget();
     if (SPECS[this.selectedKey].cls === 'spg' && !this.battleConfig.artillery) this.selectedKey = `${this.selNation}_medium`;   // never ignore the setting
+    // equal class mix on both sides (1 light, 2 medium, 2 heavy, 2 TD, + 1 artillery when enabled); random nations
+    const COMP = battleComposition(this.battleConfig);
+    const mine = COMP.indexOf(SPECS[this.selectedKey].cls);
+    const pickNation = () => NATION_KEYS[Math.floor(Math.random() * NATION_KEYS.length)];
+    const lineups = [COMP.filter((_, i) => i !== mine), COMP.slice()].map((l) => l.map((c) => `${c === 'spg' ? ARTY_NATIONS[Math.floor(Math.random() * ARTY_NATIONS.length)] : pickNation()}_${c}`));
+    const list = [{ key: this.selectedKey, team: 0, x: SPAWN_PLAYER.x, z: SPAWN_PLAYER.y, heading: Math.PI / 2, name: `You · ${SPECS[this.selectedKey].name}`, me: true }];
+    for (const team of [0, 1]) {
+      const sp = team === 0 ? SPAWN_PLAYER : SPAWN_ENEMY, dir = team === 0 ? 1 : -1;
+      lineups[team].forEach((k, i) => {
+        const [ox, oz] = SLOTS[team][i];
+        list.push({ key: k, team, x: sp.x + ox, z: sp.y + oz * dir, heading: team === 0 ? Math.PI / 2 : -Math.PI / 2, name: `${NAMES[team][i]} · ${SPECS[k].name}`, ai: true });
+      });
+    }
+    this.launch(list);
+  }
+
+  /**
+   * Start a battle from a vehicle list ({ key, team, x, z, heading, name, me?, ai? }, in spawn order; the entry with
+   * `me` is this screen's tank). `net` is set in a private battle: on the host the battle runs here as usual and
+   * `net` shares it; on a player's screen (`net.client`) the host's results are shown instead of simulated.
+   */
+  launch(list, net = null) {
+    this.net = net;
+    this.netClient = net?.client ? net : null;
+    this.unlockTarget();
     this.audio.init();
     this.audio.click();
     this.clearEntities();
-    this.player = this.addVehicle(this.selectedKey, SPAWN_PLAYER.x, SPAWN_PLAYER.y, Math.PI / 2, 0, `You · ${SPECS[this.selectedKey].name}`);
+    list.forEach((e, i) => { e.vid ??= i; });
+    const meE = list.find((e) => e.me);
+    this.myTeam = meE.team;                                   // before the tanks are built: your team wears the ally marking
+    this.player = this.addVehicle(meE.key, meE.x, meE.z, meE.heading, meE.team, meE.name);
+    this.player.vid = meE.vid;
+    this.player.owner = meE.owner ?? 0;
     this.ui.ammo.forEach((b) => {
       const am = this.player.spec.ammo[b.dataset.ammo];
       b.hidden = !am;                           // artillery carries one round type
@@ -642,24 +680,19 @@ class Game {
     this.shell.classList.toggle('is-arty', !!this.player.spec.arty);
     this.ui.dlog.innerHTML = '';
     this.player.ammo = 'AP';
-    // equal class mix on both sides (1 light, 2 medium, 2 heavy, 2 TD, + 1 artillery when enabled); random nations
-    const COMP = battleComposition(this.battleConfig);
-    const mine = COMP.indexOf(this.player.spec.cls);
-    const pickNation = () => NATION_KEYS[Math.floor(Math.random() * NATION_KEYS.length)];
-    const lineups = [COMP.filter((_, i) => i !== mine), COMP.slice()].map((l) => l.map((c) => `${c === 'spg' ? ARTY_NATIONS[Math.floor(Math.random() * ARTY_NATIONS.length)] : pickNation()}_${c}`));
-    const slots = [[[-60, 6], [-36, -8], [-18, 16], [18, 16], [36, -8], [60, 6], [22, 42]], [[-60, 6], [-36, -8], [-14, 14], [16, 14], [38, -8], [62, 6], [0, 24], [-22, 44]]];
-    // AI: one commander per team, the chosen difficulty for every AI tank (a test override can set one per team)
+    // AI: one commander per team, the chosen difficulty for every AI tank (a test override can set one per team).
+    // On a player's screen in a private battle there is no AI: the host runs it.
     this.aiRng = seededRng(this.aiSeed ?? (Date.now() & 0xffffff));
-    this.aiTeams = [0, 1].map((t) => new TeamAI(this, t, this.aiConfig(t)));
-    this.world.mapAI?.reset();
-    for (const team of [0, 1]) {
-      const sp = team === 0 ? SPAWN_PLAYER : SPAWN_ENEMY, dir = team === 0 ? 1 : -1;
-      lineups[team].forEach((k, i) => {
-        const [ox, oz] = slots[team][i];
-        const x = sp.x + ox, z = sp.y + oz * dir;
-        const v = this.addVehicle(k, x, z, team === 0 ? Math.PI / 2 : -Math.PI / 2, team, `${NAMES[team][i]} · ${SPECS[k].name}`);
-        this.ais.push(new AI(this, v));
-      });
+    this.aiTeams = this.netClient ? null : [0, 1].map((t) => new TeamAI(this, t, this.aiConfig(t)));
+    if (!this.netClient) this.world.mapAI?.reset();
+    this.byVid = [];
+    this.byVid[meE.vid] = this.player;
+    for (const e of list) {
+      if (e.me) continue;
+      const v = this.addVehicle(e.key, e.x, e.z, e.heading, e.team, e.name);
+      v.vid = e.vid; v.owner = e.owner ?? -1;
+      this.byVid[e.vid] = v;
+      if (e.ai && !this.netClient) this.ais.push(new AI(this, v));
     }
     this.buildTeamBar();
     this.setMinimapSize(0);
@@ -669,13 +702,13 @@ class Game {
     this.overT = 0;
     this.cap.progress = [0, 0]; this.cap.team = null;
     this.setAmmo('AP', true);
-    this.camYaw = Math.PI / 2; this.camPitch = -0.08; this.camDist = 13; this.setSniper(false);
+    this.camYaw = meE.heading; this.camPitch = -0.08; this.camDist = 13; this.setSniper(false);
     this.stats = { shots: 0, hits: 0, damage: 0, kills: 0, taken: 0, assist: 0, assistSpot: 0, assistTrack: 0 };
     this.statsShown = null;
     this.state = 'playing';
     this.audio.siren(false); this.audio.stopAll(); this.servoT = this.servoE = null; this.audio.hold(false); this.audio.startAmbience(this.mapKey);
     this.mechState = new WeakMap(); this.hpWarned = false;
-    if (this.world.breakables) this.world.breakables.onSmash = (it) => this.audio.splinter({ x: it.x, y: it.y + 0.5, z: it.z }, !!it.tall);
+    if (this.world.breakables) this.world.breakables.onSmash = (it) => { this.audio.splinter({ x: it.x, y: it.y + 0.5, z: it.z }, !!it.tall); this.net?.smashed?.(it); };
     this.controls.clear();
     this.shell.hidden = false;
     this.ui.menu.hidden = true;
@@ -684,7 +717,7 @@ class Game {
     document.documentElement.classList.add('g-playing');
     this.resize();
     this.lockPointer();
-    this.banner('BATTLE STARTS', `Destroy the enemy team or capture the flag · AI ${DIFFICULTY[this.difficulty].label}`);
+    this.banner('BATTLE STARTS', net ? 'Private battle · destroy the enemy team or capture the flag' : `Destroy the enemy team or capture the flag · AI ${DIFFICULTY[this.difficulty].label}`);
     // compile every shader now (all tanks, effects, the artillery mushroom cloud) instead of on first use mid-battle
     // (hidden enemies and the wreck material too: they would otherwise compile when first spotted / first destroyed)
     const unwarm = this.fx.prewarm(this.quality < 1, this.player.pos);
@@ -704,6 +737,7 @@ class Game {
     try { const r = this.canvas.requestPointerLock?.({ unadjustedMovement: true }); r?.catch?.(() => this.canvas.requestPointerLock?.()); } catch { /* ignore */ }
   }
   pause(rerender = false) {
+    if (this.net && this.state === 'playing') return this.netPause();
     if (this.state !== 'playing' && !(rerender && this.state === 'paused')) return;
     this.unlockTarget();
     this.state = 'paused';
@@ -717,7 +751,22 @@ class Game {
       <div class="g-vols">${CATEGORIES.map((c) => `<label><span>${{ master: 'Master', weapons: 'Weapons', engines: 'Engines', impacts: 'Impacts', ambience: 'Ambience', ui: 'Interface' }[c]}</span><input type="range" min="0" max="100" value="${Math.round(this.audio.vol[c] * 100)}" data-vol="${c}"></label>`).join('')}</div>
       <div class="g-menu-help">${this.helpHtml()}</div>`);
   }
+  /** Private battle: the menu opens but nothing stops (the battle runs on the host for everyone). */
+  netPause() {
+    this.netMenu = true;
+    this.unlockTarget();
+    this.controls.clear();
+    this.trigger = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+    const host = !this.netClient;
+    this.menu(`<h3 class="stencil">Battle menu</h3><p class="g-reason">The battle keeps going while this menu is open: your tank stops and waits.</p>
+      <div class="g-menu-btns"><button class="btn primary" data-act="resume">Back to battle</button><button class="btn" data-act="controls">Controls</button>${host ? '<button class="btn" data-act="endnet">End battle for everyone</button>' : '<button class="btn" data-act="leavenet">Leave the room</button>'}</div>
+      <label class="g-mute"><input type="checkbox" ${this.audio.muted ? '' : 'checked'}> Sound</label>
+      <div class="g-vols">${CATEGORIES.map((c) => `<label><span>${{ master: 'Master', weapons: 'Weapons', engines: 'Engines', impacts: 'Impacts', ambience: 'Ambience', ui: 'Interface' }[c]}</span><input type="range" min="0" max="100" value="${Math.round(this.audio.vol[c] * 100)}" data-vol="${c}"></label>`).join('')}</div>
+      <div class="g-menu-help">${this.helpHtml()}</div>`);
+  }
   resume() {
+    this.netMenu = false;
     this.controls.clear();
     this.ui.menu.hidden = true;
     this.state = 'playing';
@@ -733,15 +782,17 @@ class Game {
   }
   gameOver() {
     this.state = 'over';
+    this.net?.ended?.();                              // private battle: the room goes back to setting up the next one
     this.audio.siren(false); this.audio.stopAll(); this.servoT = this.servoE = null;
     if (document.pointerLockElement) document.exitPointerLock();
     const s = this.stats, o = this.outcome || { result: 'lose', reason: '' }, score = this.score();
-    const best = Math.max(store.get('game:best', 0), score);
-    store.set('game:best', best);
+    const net = !!this.net;                         // private battles don't change your best score or the reward progress
+    const best = net ? store.get('game:best', 0) : Math.max(store.get('game:best', 0), score);
+    if (!net) store.set('game:best', best);
     const ps = this.player.stats, acc = ps.shots ? Math.round((Math.min(ps.hits, ps.shots) / ps.shots) * 100) : 0;
     const title = { win: 'Victory', lose: 'Defeat', draw: 'Draw' }[o.result];
     let unlockNote = '';
-    if (o.result === 'win') {
+    if (o.result === 'win' && !net) {
       const before = this.rewardUnlocked(), wins = this.rewardWins();
       if (!wins[this.mapKey]) { wins[this.mapKey] = 1; store.set('game:wins', wins); }
       const left = Math.max(0, 3 - THEME_KEYS.filter((k) => wins[k]).length);
@@ -757,7 +808,7 @@ class Game {
         <div><span>Damage blocked</span><b>${Math.round(ps.blocked).toLocaleString('en-US')}</b></div><div><span>Assisted damage</span><b title="Spotting ${Math.round(s.assistSpot).toLocaleString('en-US')} · tracking ${Math.round(s.assistTrack).toLocaleString('en-US')}">${Math.round(s.assist).toLocaleString('en-US')}</b></div>
       </div>
       ${this.scoreboardHtml()}
-      <div class="g-menu-btns"><button class="btn primary" data-act="restart">Play again</button><button class="btn" data-act="quit">Exit game</button></div>`);
+      ${net ? '<div class="g-menu-btns"><button class="btn primary" data-act="lobby">Back to the room</button></div>' : '<div class="g-menu-btns"><button class="btn primary" data-act="restart">Play again</button><button class="btn" data-act="quit">Exit game</button></div>'}`);
     this.ui.menu.querySelector('.g-panel').classList.add('wide');
   }
   menu(html) {
@@ -772,6 +823,9 @@ class Game {
       if (a === 'restart') this.start();
       if (a === 'quit') this.exit();
       if (a === 'controls') this.openControls();
+      if (a === 'endnet' && confirm('End the battle for everyone? It counts as a draw.')) { this.resume(); this.finish(-1, 'host'); }
+      if (a === 'leavenet' && confirm('Leave the room? You can\'t come back into this battle.')) this.net?.leave();
+      if (a === 'lobby') this.net?.toLobby();
     }));
     m.querySelector('.g-mute input')?.addEventListener('change', (e) => this.audio.setMuted(!e.target.checked));
     m.querySelectorAll('[data-sstyle]').forEach((b) => b.addEventListener('click', (e) => {
@@ -781,6 +835,8 @@ class Game {
     m.querySelectorAll('[data-vol]').forEach((r) => r.addEventListener('input', (e) => { e.stopPropagation(); this.audio.setVolume(r.dataset.vol, r.value / 100); }));
   }
   exit() {
+    this.net?.detach?.();
+    this.net = this.netClient = null; this.netMenu = false; this.myTeam = 0;
     this.state = 'preview';
     this.audio.siren(false); this.audio.stopAll(); this.servoT = this.servoE = null;
     if (document.pointerLockElement) document.exitPointerLock();
@@ -812,6 +868,7 @@ class Game {
     if (a === 'SP' && this.player.spLeft <= 0) { if (!silent) this.msg(`NO ${this.player.spec.ammo.SP.label} LEFT`, 'nopen'); return; }
     if (silent) this.player.ammo = a;
     else if (this.player.selectAmmo(a)) {
+      this.netClient?.act('ammo', a);
       // cannon: partial reload; magazine weapons: the loaded magazine is emptied and refilled with the new type
       this.audio.click();
       if (this.player.magazine && this.player.magReloading && this.player.magLeft === 0 && this.player.reloadLeft > this.player.weapon.reload - 0.05) this.msg(`UNLOADING · ${this.player.spec.ammo[a].label} MAGAZINE`, 'saved');
@@ -972,7 +1029,7 @@ class Game {
     });
     on(this.shell, 'mousedown', (e) => {
       if (this.state === 'playing' && !this.touch && e.button === 2) { this.toggleLock(); return; }   // auto-aim
-      if (this.state !== 'playing' || this.touch || e.button !== 0) return;
+      if (this.state !== 'playing' || this.touch || e.button !== 0 || this.netMenu) return;
       if (!document.pointerLockElement) this.lockPointer();
       this.trigger = true;                       // held: automatic weapons keep firing (see updatePlayer)
       this.holdArmed = true;
@@ -1043,19 +1100,20 @@ class Game {
     if (this.state !== 'playing' || !p.alive) return;
     if (p.spec.hydro?.mode !== 'siege') { this.msg('SIEGE MODE: SWEDISH TANK DESTROYER ONLY', 'nopen'); return; }
     p.toggleSiege();
+    this.netClient?.act('siege');
     this.audio.hydro(p.pos, true, true);
     this.msg(p.hydro.want ? `DEPLOYING SIEGE MODE · ${p.spec.hydro.time} s` : `RETRACTING TO TRAVEL MODE · ${p.spec.hydro.time} s`, 'saved');
   }
   playerReload() {
     const p = this.player;
     if (this.state !== 'playing' || !p.alive || !p.magazine) return;
-    if (p.topUp()) { this.msg(`RELOADING MAGAZINE · ${p.reloadLeft.toFixed(1)} s`, 'saved'); this.audio.click(); }
+    if (p.topUp()) { this.netClient?.act('reload'); this.msg(`RELOADING MAGAZINE · ${p.reloadLeft.toFixed(1)} s`, 'saved'); this.audio.click(); }
     else if (!p.magReloading) this.msg('MAGAZINE FULL', 'nopen');
   }
   playerRepair() {
     const p = this.player;
     if (!p.alive) return;
-    if (p.useKit()) { this.msg('TRACKS REPAIRED', 'saved'); this.audio.reload(); }
+    if (p.useKit()) { this.netClient?.act('kit'); this.msg('TRACKS REPAIRED', 'saved'); this.audio.reload(); }
     else if (p.immobile) this.msg(`REPAIR KIT READY IN ${Math.ceil(p.kitReadyAt - this.time)} s`, 'nopen');
   }
   nextSpectate() {
@@ -1084,11 +1142,13 @@ class Game {
     if (this.state !== 'playing' || !this.player.alive) return;
     const p = this.player;
     if (p.hydro?.busy && p.spec.hydro.mode === 'siege') { if (this.time > (this.busyMsgT || 0)) { this.busyMsgT = this.time + 1.2; this.msg(p.hydro.want ? 'DEPLOYING SIEGE MODE · CAN\'T FIRE' : 'RETRACTING · CAN\'T FIRE', 'nopen'); } return; }
+    if (this.netClient) { this.netClient.firePress(); return; }   // the host fires (or not) and reports the shot
     if (this.fire(this.player)) this.stats.shots++;
   }
 
   // ---------------------------------------------------------------- combat
   fire(v) {
+    if (this.netClient) return false;              // a player's screen never fires: it asks the host (see net/battle.js)
     const shot = v.fire();
     if (!shot) return false;
     if (this.aiTeams) for (const t of this.aiTeams) t.onShot(v);   // heard / seen by the AI commanders
@@ -1098,9 +1158,16 @@ class Game {
     if (shot.arty) Object.assign(shell, { arty: shot.arty, exact: true, g: shot.arty.g, big: Math.min(2.2, shot.ammo.cal / 110) });
     this.shells.push(shell);
     shell.rapid = shot.rapid;
+    this.net?.shot?.(v, shell, shot);
+    this.shotFx(v, shell, shot.origin, shot.dir, shot.rapid);
+    return true;
+  }
+  /** The visible and audible side of a shot: tracer, muzzle flash and smoke, gun report, screen shake. */
+  shotFx(v, shell, origin, dir, rapid) {
     this.fx.tracer(shell);
+    const shot = { origin, dir };
     const d = shot.origin.distanceTo(this.camera.position);
-    if (shot.rapid) {                            // autocannon: small flash, sharp crack, light shake
+    if (rapid) {                                 // autocannon: small flash, sharp crack, light shake
       this.fx.muzzleSmall(shot.origin, shot.dir);
       if (v.barrelIdx % 3 === 0) this.fx.muzzleTrail(v, 0.5, true);   // a wisp from the barrels every few rounds
       if (this.state !== 'preview') this.audio.gunshot(v, shot.origin, v === this.player);
@@ -1150,7 +1217,8 @@ class Game {
       if (tp) { const d = tp.distanceTo(prev); if (!best || d < best.d) best = { d, kind: 'ground', point: tp }; }
       if (prev.y > this.world.water && s.pos.y <= this.world.water && (!best || best.kind === 'ground')) this.splash(s.pos);
       let keep = true;
-      if (best) keep = this.impact(s, best);
+      if (best && s.vis) keep = false;               // a player's screen: the tracer stops here, the host reports what happened
+      else if (best) keep = this.impact(s, best);
       else if (s.age > (s.arty ? 14 : 6) || Math.abs(s.pos.x) > MAP || Math.abs(s.pos.z) > MAP) keep = false;
       if (!keep) { this.fx.removeTracer(s); this.shells.splice(i, 1); } else this.fx.orientTracer(s);
     }
@@ -1159,18 +1227,46 @@ class Game {
     for (let i = 0; i < 18; i++) this.fx.smoke.emit({ x: p.x, y: this.world.water, z: p.z, vx: (Math.random() - 0.5) * 4, vy: 6 + Math.random() * 8, vz: (Math.random() - 0.5) * 4, life: 1.2, s0: 0.6, s1: 2.5, c0: [0.8, 0.88, 0.92], a0: 0.7, a1: 0, grav: 12 });
   }
 
+  /** A shell hitting the ground or scenery (not exploding): dirt, sparks on walls and rocks, a scar. */
+  groundFx(p, block) {
+    this.fx.dirt(p);
+    if (block) this.fx.sparks(p, 10, null, [0.9, 0.85, 0.7]);
+    this.audio.ground(this.world, p, block);
+    this.fx.decals.add(this.world, p.x, p.z, 1, 0, 1.4, 1.4, [0.1, 0.08, 0.06], 0.6, 60);
+  }
+  /**
+   * A shell hitting armour: r = 'x' a wreck, 's' through the tracks (spaced armour), 'a' stopped by the tracks,
+   * 'r' ricochet, 'p' penetration, 'n' no penetration.
+   */
+  armorFx(r, p, n, thick, owner, v) {
+    const snd = { thick, mine: owner === this.player, onMe: v === this.player };
+    if (r === 'x') { this.fx.sparks(p, 12, n); this.audio.armor('nopen', p, snd); }
+    else if (r === 's' || r === 'a') { this.fx.sparks(p, 10, n); if (r === 'a') this.audio.armor('nopen', p, snd); }
+    else if (r === 'r') { this.fx.sparks(p, 30, n, [1, 0.95, 0.7]); this.audio.armor('rico', p, snd); }
+    else if (r === 'p') { this.fx.sparks(p, 26, n); this.fx.glow.emit({ x: p.x, y: p.y, z: p.z, life: 0.25, s0: 3, s1: 1, c0: [1, 0.6, 0.2], a0: 1, a1: 0 }); this.audio.armor('pen', p, snd); }
+    else if (r === 'n') { this.fx.sparks(p, 18, n); this.audio.armor('nopen', p, snd); }
+  }
+  /** Hit report for the shooter and the target: the message, the damage log line (bursts for autocannon). */
+  presentReport(owner, v, txt, kind, dmg, rapid) {
+    const mine = owner === this.player;
+    if (rapid && (mine || v === this.player)) this.burstReport(mine ? 'out' : 'in', kind, mine ? v : owner, dmg);
+    else if (mine) { this.msg(txt, kind); this.dlog('out', kind, v, txt, dmg); }
+    else if (v === this.player) { this.msg(txt, kind === 'pen' ? 'hurt' : 'saved'); this.dlog('in', kind, owner, txt, dmg); }
+  }
+  /** A track knocked off by a hit on the sprocket or idler. */
+  presentTrack(owner, v, p) {
+    this.audio.armor('track', p, { thick: 20, mine: owner === this.player, onMe: v === this.player });
+    if (owner === this.player) { this.msg('TRACKED!', 'pen'); this.dlog('out', 'pen', v, 'TRACK DESTROYED', 0); }
+    else if (v === this.player) { this.msg(`TRACK DESTROYED — PRESS ${this.controls.primary('repair')} TO REPAIR`, 'hurt'); this.dlog('in', 'pen', owner, 'TRACK DESTROYED', 0); }
+  }
+
   impact(s, best) {
     const dist = (best.point || best.h.point).distanceTo(this.camera.position);
     const mine = s.owner === this.player;
     if (best.kind === 'ground' || best.kind === 'block') {
       const p = best.point;
       if (SHELLS[s.ammo.kind]?.explosive) this.explode(p, s, null);
-      else {
-        this.fx.dirt(p);
-        if (best.kind === 'block') this.fx.sparks(p, 10, null, [0.9, 0.85, 0.7]);
-        this.audio.ground(this.world, p, best.kind === 'block');
-        this.fx.decals.add(this.world, p.x, p.z, 1, 0, 1.4, 1.4, [0.1, 0.08, 0.06], 0.6, 60);
-      }
+      else { this.groundFx(p, best.kind === 'block'); this.net?.ev?.({ k: 'g', p: P3(p), b: best.kind === 'block' ? 1 : 0 }); }
       return false;
     }
     const h = best.h, proxy = h.object, v = proxy.userData.vehicle, zone = proxy.userData.zone, t = proxy.userData.armor;
@@ -1179,12 +1275,11 @@ class Game {
     const cos = Math.abs(dir.dot(n)), angle = (Math.acos(Math.min(1, cos)) * 180) / Math.PI;
     const eff = t / Math.max(cos, 0.08);
     const p = h.point;
-    const snd = { thick: t, mine, onMe: v === this.player };
-    if (!v.alive) { this.fx.sparks(p, 12, n); this.audio.armor('nopen', p, snd); return false; }
+    const afx = (r) => { this.armorFx(r, p, n, t, s.owner, v); this.net?.ev?.({ k: 'a', r, p: P3(p), n: P3(n, 100), t, o: s.owner.vid, v: v.vid }); };
+    if (!v.alive) { afx('x'); return false; }
     const report = (txt, kind, dmg = 0) => {
-      if (s.rapid && (mine || v === this.player)) this.burstReport(mine ? 'out' : 'in', kind, mine ? v : s.owner, dmg);
-      else if (mine) { this.msg(txt, kind); this.dlog('out', kind, v, txt, dmg); }
-      else if (v === this.player) { this.msg(txt, kind === 'pen' ? 'hurt' : 'saved'); this.dlog('in', kind, s.owner, txt, dmg); }
+      this.presentReport(s.owner, v, txt, kind, dmg, s.rapid);
+      this.net?.ev?.({ k: 'r', o: s.owner.vid, v: v.vid, txt, kind, dmg: Math.round(dmg), rap: s.rapid ? 1 : 0 });
       if (s.owner.team !== v.team && !s.hitCounted) { s.owner.stats.hits++; s.hitCounted = true; }
       if (kind !== 'pen' && s.owner.team !== v.team) v.stats.blocked += s.ammo.dmg;
     };
@@ -1196,11 +1291,7 @@ class Game {
         const side = lp.z > 0 ? 1 : 0, was = v.tracksBroken[side];
         v.breakTrack(side);
         if (!was) v.trackedBy = s.owner;
-        if (!was) {
-          this.audio.armor('track', p, snd);
-          if (mine) { this.msg('TRACKED!', 'pen'); this.dlog('out', 'pen', v, 'TRACK DESTROYED', 0); }
-          else if (v === this.player) { this.msg(`TRACK DESTROYED — PRESS ${this.controls.primary('repair')} TO REPAIR`, 'hurt'); this.dlog('in', 'pen', s.owner, 'TRACK DESTROYED', 0); }
-        }
+        if (!was) { this.presentTrack(s.owner, v, p); this.net?.ev?.({ k: 'trk', o: s.owner.vid, v: v.vid, p: P3(p) }); }
       }
     }
     const SH = SHELLS[s.ammo.kind] || SHELLS.ap, label = s.ammo.label || s.ammoType;
@@ -1212,8 +1303,8 @@ class Game {
       if (proxy.userData.spaced) {
         s.pen -= overmatch ? t : eff * (SH.spacedMul || 1);
         s.ignore.add(proxy);
-        this.fx.sparks(p, 10, n);
-        if (s.pen <= 0) { this.audio.armor('nopen', p, snd); report('ABSORBED BY TRACKS', 'nopen'); return false; }
+        if (s.pen <= 0) { afx('a'); report('ABSORBED BY TRACKS', 'nopen'); return false; }
+        afx('s');
         s.pos.copy(p).addScaledVector(dir, 0.05);
         return true;
       }
@@ -1225,22 +1316,19 @@ class Game {
         s.ricochets++;
         s.ignore.add(proxy);
         s.pos.copy(p).addScaledVector(s.vel.clone().normalize(), 0.15);
-        this.fx.sparks(p, 30, n, [1, 0.95, 0.7]);
-        this.audio.armor('rico', p, snd);
+        afx('r');
+        this.net?.ev?.({ k: 'rs', s: s.sid, o: s.owner.vid, p: P3(s.pos), vel: P3(s.vel) });
         report(`RICOCHET · ${ZONE_NAMES[zone]} ${Math.round(angle)}°`, 'rico');
         return true;
       }
       const roll = s.pen * (0.85 + Math.random() * 0.3);
       if (overmatch || roll >= eff) {
         const dmg = s.ammo.dmg * (0.85 + Math.random() * 0.3);
-        this.fx.sparks(p, 26, n);
-        this.fx.glow.emit({ x: p.x, y: p.y, z: p.z, life: 0.25, s0: 3, s1: 1, c0: [1, 0.6, 0.2], a0: 1, a1: 0 });
-        this.audio.armor('pen', p, snd);
+        afx('p');
         report(`${label === 'AP' ? '' : label + ' '}${overmatch && roll < eff ? 'OVERMATCH' : 'PENETRATION'} −${Math.round(dmg)} · ${ZONE_NAMES[zone]}`, 'pen', dmg);
         this.applyDamage(v, dmg, s.owner, p);
       } else {
-        this.fx.sparks(p, 18, n);
-        this.audio.armor('nopen', p, snd);
+        afx('n');
         report(`NO PENETRATION · ${ZONE_NAMES[zone]} ${Math.round(eff)} mm`, 'nopen');
         if (mine) this.stats.hits++;
       }
@@ -1263,13 +1351,34 @@ class Game {
    * (half the shell's damage at most, so a direct hit always hurts more) and armour soaks a little. Hills
    * and buildings between the blast and a tank shield it completely.
    */
+  /** What an explosion looks and sounds like (artillery: the mushroom cloud). */
+  explodeFx(p, R, arty) {
+    const dist = p.distanceTo(this.camera.position);
+    if (arty) {
+      const k = Math.min(2.2, R / 6);
+      this.fx.mushroom(p, R, this.quality < 1);           // cosmetic: the cartoon paper mushroom cloud
+      this.fx.sparks(p, Math.round(14 * k), null, [1, 0.7, 0.35]);
+      this.fx.decals.add(this.world, p.x, p.z, 1, 0, 3.2 * k * 1.6, 3.2 * k * 1.6, [0.06, 0.05, 0.045], 0.8, 120);
+      this.audio.explosion(p, k);
+      this.shake = Math.max(this.shake, Math.max(0, 1 - dist / (70 * k)) * Math.min(1.5, k));
+      return;
+    }
+    const k = Math.min(1, R / 6);                               // autocannon HE: a pop, not a shell burst
+    this.fx.explosion(p, 0.85 * Math.max(0.3, k));
+    this.fx.decals.add(this.world, p.x, p.z, 1, 0, 4.5 * k, 4.5 * k, [0.07, 0.06, 0.05], 0.75, 90);
+    if (k < 0.5) this.audio.ground(this.world, p); else this.audio.explosion(p, 0.6 + 0.5 * k);
+    this.shake = Math.max(this.shake, Math.max(0, 0.9 - dist / 90) * k);
+  }
+  /** Splash damage report (HE or artillery). */
+  presentSplash(owner, v, dmg, arty) {
+    if (owner === this.player) { this.msg(`SPLASH −${Math.round(dmg)}`, 'pen'); this.dlog('out', 'pen', v, `${arty ? 'ARTILLERY' : 'HE'} SPLASH −${Math.round(dmg)}`, dmg); }
+    else if (v === this.player) { this.msg(`${arty ? 'ARTILLERY BLAST' : 'BLAST DAMAGE'} −${Math.round(dmg)}`, 'hurt'); this.dlog('in', 'pen', owner, `${arty ? 'ARTILLERY SPLASH' : 'HE BLAST'} −${Math.round(dmg)}`, dmg); }
+  }
+
   artyExplode(p, s, direct) {
-    const dist = p.distanceTo(this.camera.position), R = s.ammo.splash, k = Math.min(2.2, R / 6);
-    this.fx.mushroom(p, R, this.quality < 1);           // cosmetic: the cartoon paper mushroom cloud
-    this.fx.sparks(p, Math.round(14 * k), null, [1, 0.7, 0.35]);
-    this.fx.decals.add(this.world, p.x, p.z, 1, 0, 3.2 * k * 1.6, 3.2 * k * 1.6, [0.06, 0.05, 0.045], 0.8, 120);
-    this.audio.explosion(p, k);
-    this.shake = Math.max(this.shake, Math.max(0, 1 - dist / (70 * k)) * Math.min(1.5, k));
+    const R = s.ammo.splash;
+    this.explodeFx(p, R, true);
+    this.net?.ev?.({ k: 'e', p: P3(p), R, a: 1 });
     const from = p.clone().add(new THREE.Vector3(0, 0.7, 0)), ray = this.ray;
     for (const v of this.vehicles) {
       if (!v.alive || v === direct || v === s.owner) continue;
@@ -1283,20 +1392,17 @@ class Game {
       const armorRef = (v.spec.armor.roof + v.spec.armor.side) / 2;
       const dmg = s.ammo.dmg * 0.5 * (1 - d / R) - armorRef * 0.4;
       if (dmg <= 0) continue;
-      if (s.owner === this.player) { this.msg(`SPLASH −${Math.round(dmg)}`, 'pen'); this.dlog('out', 'pen', v, `ARTILLERY SPLASH −${Math.round(dmg)}`, dmg); }
-      else if (v === this.player) { this.msg(`ARTILLERY BLAST −${Math.round(dmg)}`, 'hurt'); this.dlog('in', 'pen', s.owner, `ARTILLERY SPLASH −${Math.round(dmg)}`, dmg); }
+      this.presentSplash(s.owner, v, dmg, true);
+      this.net?.ev?.({ k: 'sp', o: s.owner.vid, v: v.vid, dmg: Math.round(dmg), a: 1 });
       this.applyDamage(v, dmg, s.owner, p);
     }
   }
 
   explode(p, s, direct) {
     if (s.arty) return this.artyExplode(p, s, direct);
-    const dist = p.distanceTo(this.camera.position);
-    const R = s.ammo.splash || 6, k = Math.min(1, R / 6);      // autocannon HE: a pop, not a shell burst
-    this.fx.explosion(p, 0.85 * Math.max(0.3, k));
-    this.fx.decals.add(this.world, p.x, p.z, 1, 0, 4.5 * k, 4.5 * k, [0.07, 0.06, 0.05], 0.75, 90);
-    if (k < 0.5) this.audio.ground(this.world, p); else this.audio.explosion(p, 0.6 + 0.5 * k);
-    this.shake = Math.max(this.shake, Math.max(0, 0.9 - dist / 90) * k);
+    const R = s.ammo.splash || 6;
+    this.explodeFx(p, R, false);
+    this.net?.ev?.({ k: 'e', p: P3(p), R, a: 0 });
     for (const v of this.vehicles) {
       if (!v.alive || v === direct || v === s.owner) continue;
       const d = Math.max(0, p.distanceTo(v.center) - v.radius * 0.6);
@@ -1304,8 +1410,8 @@ class Game {
       const armorRef = (v.spec.armor.roof + v.spec.armor.side) / 2;
       const dmg = s.ammo.dmg * 0.5 * (1 - d / R) - armorRef * 0.5;
       if (dmg <= 0) continue;
-      if (s.owner === this.player) { this.msg(`SPLASH −${Math.round(dmg)}`, 'pen'); this.dlog('out', 'pen', v, `HE SPLASH −${Math.round(dmg)}`, dmg); }
-      else if (v === this.player) { this.msg(`BLAST DAMAGE −${Math.round(dmg)}`, 'hurt'); this.dlog('in', 'pen', s.owner, `HE BLAST −${Math.round(dmg)}`, dmg); }
+      this.presentSplash(s.owner, v, dmg, false);
+      this.net?.ev?.({ k: 'sp', o: s.owner.vid, v: v.vid, dmg: Math.round(dmg), a: 0 });
       this.applyDamage(v, dmg, s.owner, p);
     }
   }
@@ -1349,7 +1455,7 @@ class Game {
     // low health: a warning when you drop under a quarter
     if (p.alive && p.hp < p.spec.hp * 0.25 && !this.hpWarned) { this.hpWarned = true; A.ui('lowhp'); }
   }
-  onTreeKnocked(t, v) { if (this.state === 'playing') this.audio.splinter({ x: t.x, y: t.y + 1, z: t.z }, true); }
+  onTreeKnocked(t, v) { if (this.state === 'playing') this.audio.splinter({ x: t.x, y: t.y + 1, z: t.z }, true); this.net?.tree?.(t); }
 
   /** Hard landing after a jump: dust, a thump, a jolt for the player. */
   onLand(v, impact) {
@@ -1371,7 +1477,13 @@ class Game {
 
   /** Ram between enemies: both tanks take damage (see Vehicle.collide for the physics). */
   onRam(a, b, dmgToA, dmgToB, p, vc) {
-    const dist = p.distanceTo(this.camera.position), kmh = Math.round(vc * 3.6);
+    if (this.netClient) return;                    // rams are judged by the host
+    this.net?.ev?.({ k: 'ram', a: a.vid, b: b.vid, da: Math.round(dmgToA), db: Math.round(dmgToB), p: P3(p), vc: +vc.toFixed(2) });
+    this.presentRam(a, b, dmgToA, dmgToB, p, vc);
+    for (const [v, other, dmg] of [[b, a, dmgToB], [a, b, dmgToA]]) { const d = Math.round(dmg); if (d >= 1) this.applyDamage(v, d, other, p); }
+  }
+  presentRam(a, b, dmgToA, dmgToB, p, vc) {
+    const kmh = Math.round(vc * 3.6);
     this.fx.sparks(p, 20 + Math.round(vc * 3), null, [1, 0.85, 0.55]);
     this.audio.crash(p, a === this.player || b === this.player);
     if (a === this.player || b === this.player) this.shake = Math.max(this.shake, Math.min(1, 0.25 + vc * 0.05));
@@ -1380,13 +1492,14 @@ class Game {
       if (d < 1) continue;
       if (mine) { this.msg(`RAM −${d} · ${kmh} km/h`, 'pen'); this.dlog('out', 'pen', v, `RAM −${d} (${kmh} km/h)`, d); }
       else if (v === this.player) { this.msg(`RAMMED −${d}`, 'hurt'); this.dlog('in', 'pen', other, `RAM −${d} (${kmh} km/h)`, d); }
-      this.applyDamage(v, d, other, p);
     }
   }
 
   applyDamage(v, dmg, attacker, point) {
+    if (this.netClient) return;                    // damage is decided by the host only
     dmg = Math.min(dmg, v.hp); // only count damage that actually lands
     const killed = v.damage(dmg);
+    if (this.net && dmg > 0) this.net.ev({ k: 'd', v: v.vid, o: attacker?.vid ?? -1, dmg: Math.round(dmg * 10) / 10 });
     if (this.aiTeams && attacker) for (const t of this.aiTeams) t.onDamage(v, attacker, dmg, killed);
     if (attacker && attacker.team !== v.team) { attacker.stats.damage += dmg; if (killed) attacker.stats.kills++; }
     // assisted damage: an ally's damage to an enemy you have immobilised (track still off) or are spotting
@@ -1400,20 +1513,30 @@ class Game {
     if (this.state === 'playing' && Math.hypot(v.pos.x - CAP.x, v.pos.z - CAP.y) < CAP_R && this.cap.progress[v.team] > 0) {
       this.cap.progress[v.team] = Math.max(0, this.cap.progress[v.team] - Math.min(35, dmg / 12));
     }
+    this.presentHit(v, dmg, attacker);
+    if (killed) this.onDestroyed(v, attacker);
+  }
+  /** Your side of a hit: friendly-fire warning, your damage and hit counts, the red flash and damage direction when it's you. */
+  presentHit(v, dmg, attacker) {
     if (attacker === this.player && v.team === this.myTeam && v !== this.player) this.msg('FRIENDLY FIRE', 'hurt');
     if (attacker === this.player && this.state !== 'preview' && v.team !== this.myTeam) { this.stats.damage += dmg; this.stats.hits++; }
-    if (v === this.player) {
+    if (v === this.player && attacker) {
       this.stats.taken += dmg;
       this.ui.flash.classList.remove('hit'); void this.ui.flash.offsetWidth; this.ui.flash.classList.add('hit');
       const a = Math.atan2(-(attacker.pos.z - v.pos.z), attacker.pos.x - v.pos.x);
       this.ui.dmgdir.style.setProperty('--a', `${(-(a - this.camYaw) * 180) / Math.PI}deg`);
       this.ui.dmgdir.classList.remove('show'); void this.ui.dmgdir.offsetWidth; this.ui.dmgdir.classList.add('show');
       this.shake = Math.max(this.shake, 0.7);
-    }
-    if (killed) this.onDestroyed(v, attacker);
+    } else if (v === this.player) this.stats.taken += dmg;
   }
 
   onDestroyed(v, attacker) {
+    this.net?.ev?.({ k: 'kill', v: v.vid, o: attacker?.vid ?? -1 });
+    this.presentDestroyed(v, attacker);
+    if (this.state === 'playing') this.checkOutcome();
+  }
+  /** A tank blows up: fireball, turret thrown, wreck; kill messages. */
+  presentDestroyed(v, attacker) {
     const c = v.center;
     this.fx.explosion(c, 1.6);
     this.audio.vehicleDestroyed(c);
@@ -1435,17 +1558,24 @@ class Game {
       this.dlog('in', 'kill', attacker, 'DESTROYED YOU', 0);
       this.setSniper(false);
     }
-    if (this.state === 'playing') this.checkOutcome();
   }
 
   checkOutcome() {
     if (this.outcome) return;
     const A = this.myTeam, E = 1 - A, alive = [0, 1].map((t) => this.vehicles.filter((v) => v.team === t && v.alive).length);
-    if (!alive[E]) this.endBattle('win', 'All enemy vehicles destroyed');
-    else if (!alive[A]) this.endBattle('lose', 'Your team was destroyed');
-    else if (this.cap.progress[A] >= 100) this.endBattle('win', 'Capture point secured');
-    else if (this.cap.progress[E] >= 100) this.endBattle('lose', 'The enemy captured the flag');
-    else if (this.battleLeft <= 0) this.endBattle('draw', 'Time ran out');
+    if (!alive[E]) this.finish(A, 'kill');
+    else if (!alive[A]) this.finish(E, 'kill');
+    else if (this.cap.progress[A] >= 100) this.finish(A, 'cap');
+    else if (this.cap.progress[E] >= 100) this.finish(E, 'cap');
+    else if (this.battleLeft <= 0) this.finish(-1, 'time');
+  }
+  /** The battle is decided: `winner` team (-1 a draw), `why` 'kill' | 'cap' | 'time' | 'host' (ended by the host). */
+  finish(winner, why) {
+    if (this.outcome) return;
+    this.net?.ev?.({ k: 'end', w: winner, why });
+    const mine = winner === this.myTeam, res = winner < 0 ? 'draw' : mine ? 'win' : 'lose';
+    const reason = { kill: mine ? 'All enemy vehicles destroyed' : 'Your team was destroyed', cap: mine ? 'Capture point secured' : 'The enemy captured the flag', time: 'Time ran out', host: 'The host ended the battle' }[why] || '';
+    this.endBattle(res, reason);
   }
 
   /**
@@ -1513,7 +1643,8 @@ class Game {
   }
   updateSpotting() {
     const t = this.time, A = this.myTeam, E = 1 - A, wasSpotted = this.player.spottedBy[E] > t;
-    for (const target of this.vehicles) {
+    if (this.netClient) this.netClient.spotting(t);     // a player's screen: the host decides who is seen
+    else for (const target of this.vehicles) {
       if (!target.alive) { target.spottedBy = [Infinity, Infinity]; continue; }
       const camo = this.camoOf(target);
       for (const obs of this.vehicles) {
@@ -1554,6 +1685,7 @@ class Game {
   updatePlayer(dt) {
     const p = this.player, c = this.controls;
     if (!p.alive) return;
+    if (this.netMenu) { p.input.throttle = 0; p.input.steer = 0; return; }   // private battle menu open: the battle goes on, your tank waits
     let th = (c.isDown('forward') ? 1 : 0) - (c.isDown('back') ? 1 : 0);
     let st = (c.isDown('right') ? 1 : 0) - (c.isDown('left') ? 1 : 0);
     if (this.stick && this.stick.id !== null) { th = -this.stick.y; st = this.stick.x; if (Math.abs(th) < 0.2) th = 0; }
@@ -1564,9 +1696,10 @@ class Game {
     if (this.lock) this.updateLock(dt);
     // artillery: aiming outside the gun's traverse swings the hull toward the aim point
     if (p.spec.arty && p.spec.traverse && p.arcNeed && st === 0) p.input.steer = p.arcNeed > 0 ? -1 : 1;
-    if (this.trigger && p.weapon.type === 'autocannon' && p.reloadLeft === 0) this.playerFire();
+    // (private battle: the host does this from the trigger state in your input)
+    if (!this.netClient && this.trigger && p.weapon.type === 'autocannon' && p.reloadLeft === 0) this.playerFire();
     // sequential autoloader: holding the trigger fires the next shell as soon as it is rammed (a new press after a full reload)
-    if (this.trigger && p.weapon.hold && this.holdArmed && p.reloadLeft === 0 && p.magLeft > 0 && !p.magReloading) this.playerFire();
+    if (!this.netClient && this.trigger && p.weapon.hold && this.holdArmed && p.reloadLeft === 0 && p.magLeft > 0 && !p.magReloading) this.playerFire();
     if (p.weapon.hold && p.magLeft <= 0) this.holdArmed = false;
     // mode change: tell the player why the tank won't move
     if (p.hydro?.busy && p.spec.hydro.mode === 'siege' && (c.isDown('forward') || c.isDown('back') || c.isDown('left') || c.isDown('right')) && this.time > (this.busyMsgT || 0)) {
@@ -2222,18 +2355,25 @@ class Game {
       });
     } else {
       if (this.state === 'playing') this.updatePlayer(dt);
-      this.nav?.newFrame(); this.aiPlanBudget = 2;
-      if (this.aiTeams) for (const t of this.aiTeams) t.update(dt);
-      this.world.mapAI?.update(dt);
-      for (const ai of this.ais) ai.update(dt);
-      if (this.aiDebug?.on && (this.frameN || 0) % 4 === 0) this.aiDebug.update();
+      if (!this.netClient) {
+        this.nav?.newFrame(); this.aiPlanBudget = 2;
+        if (this.aiTeams) for (const t of this.aiTeams) t.update(dt);
+        this.world.mapAI?.update(dt);
+        for (const ai of this.ais) ai.update(dt);
+        if (this.aiDebug?.on && (this.frameN || 0) % 4 === 0) this.aiDebug.update();
+      }
+      this.net?.preTick(dt);                 // host: remote players' inputs; player: send input, follow the host's clock
       if (this.state === 'playing') {
         this.battleLeft -= dt;
-        this.checkOutcome();
+        if (!this.netClient) this.checkOutcome();
       }
       if (this.overT > 0) { this.overT -= dt; if (this.overT <= 0) this.gameOver(); }
     }
-    for (const v of this.vehicles) { v.update(dt); this.vehicleFx(v, dt); }
+    for (const v of this.vehicles) {
+      if (this.netClient && v !== this.player && v.alive) this.netClient.pose(v, dt);   // other tanks: the host's positions, smoothed (wrecks settle locally)
+      else v.update(dt);
+      this.vehicleFx(v, dt);
+    }
     this.updateShells(dt);
     this.updateCapture(dt);
     if (this.state !== 'preview' && (this.spotT = (this.spotT || 0) - dt) <= 0) { this.spotT = 0.25; this.updateSpotting(); }
@@ -2253,6 +2393,7 @@ class Game {
     this.world.sky.position.copy(this.camera.position);
     this.fx.setFog(this.scene.fog, this.renderer.getDrawingBufferSize(new THREE.Vector2()).y / (2 * Math.tan((this.camera.fov * Math.PI) / 360)));
 
+    this.net?.postTick(dt);                  // host: snapshots and events out
     if (this.state !== 'preview') {
       const p = this.player;
       if (this.state === 'playing') this.updateAudio(dt);

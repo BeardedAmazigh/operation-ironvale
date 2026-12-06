@@ -32,16 +32,23 @@ class Emitter {
 
 // ---------------------------------------------------------------- host
 export class RoomHost extends Emitter {
-  constructor({ name, onChange, onMessage }) {
+  /**
+   * @param validTank (key) => bool: may a player bring this tank under the current settings
+   * @param settings battle settings the host starts with { map, arty, fill, diff, reward }
+   */
+  constructor({ name, onChange, onMessage, validTank, settings, tank }) {
     super(onChange);
-    this.onMessage = onMessage;           // room-level messages from players (lobby / battle), after validation of the sender
+    this.onMessage = onMessage;           // battle messages from players, after validation of the sender
+    this.validTank = validTank || (() => true);
+    this.settings = { ...settings };
+    this.phase = 'lobby';                 // lobby → loading → battle (→ lobby again after the battle)
     this.state = 'idle';
     this.error = null;
     this.code = null;
     this.locked = false;
     this.nextId = 1;
     this.banned = new Set();
-    this.players = [{ id: 0, name: cleanName(name) || 'Host', host: true, status: 'ok', ping: 0 }];
+    this.players = [{ id: 0, name: cleanName(name) || 'Host', host: true, status: 'ok', ping: 0, team: 0, tank: tank || null, ready: true }];
     this.signal = 'ok';
   }
   get me() { return this.players[0]; }
@@ -129,10 +136,11 @@ export class RoomHost extends Emitter {
       if (pl) {                                    // the same browser tab coming back: give it its slot again
         if (pl.link && pl.link !== link) { pl.link.player = null; pl.link.close(); }
       } else {
+        if (this.phase !== 'lobby') return this.refuse(link, 'started');
         if (this.locked) return this.refuse(link, 'locked');
         if (this.players.length >= NET.maxPlayers) return this.refuse(link, 'full');
         if (this.nextId > 250) return this.refuse(link, 'full');
-        pl = { id: this.nextId++, name: this.uniqueName(cleanName(o.name) || 'Player'), host: false, token, ping: 0 };
+        pl = { id: this.nextId++, name: this.uniqueName(cleanName(o.name) || 'Player'), host: false, token, ping: 0, team: this.openTeam(), tank: null, ready: false };
         this.players.push(pl);
       }
       pl.link = link; pl.status = 'ok'; pl.lostAt = 0;
@@ -140,9 +148,19 @@ export class RoomHost extends Emitter {
       link.send({ t: 'welcome', you: pl.id, code: this.code, room: this.roomState() });
       this.broadcastRoster();
       this.changed('players');
+      this.onMessage?.(pl, { t: 'joined' });     // the battle may need to bring a returning player back in
       return;
     }
     switch (o.t) {
+      case 'tank':
+        if (this.phase !== 'lobby' || typeof o.key !== 'string' || !this.validTank(o.key)) break;
+        if (p.tank !== o.key) { p.tank = o.key; p.ready = false; this.broadcastRoster(); this.changed('players'); }
+        break;
+      case 'ready':
+        if (this.phase !== 'lobby' || typeof o.on !== 'boolean') break;
+        if (o.on && !p.tank) break;
+        if (p.ready !== o.on) { p.ready = o.on; this.broadcastRoster(); this.changed('players'); }
+        break;
       case 'pong':
         if (typeof o.ts === 'number' && Number.isFinite(o.ts)) { const rtt = performance.now() - o.ts; if (rtt >= 0 && rtt < 60000) p.ping = Math.round(p.ping ? p.ping * 0.6 + rtt * 0.4 : rtt); }
         break;
@@ -184,8 +202,56 @@ export class RoomHost extends Emitter {
   }
 
   roomState() {
-    return { locked: this.locked, players: this.players.map((p) => ({ id: p.id, name: p.name, host: p.host, status: p.status, ping: p.ping })) };
+    return {
+      locked: this.locked, phase: this.phase, settings: this.settings,
+      players: this.players.map((p) => ({ id: p.id, name: p.name, host: p.host, status: p.status, ping: p.ping, team: p.team, tank: p.tank, ready: p.ready })),
+    };
   }
+
+  // ---------------------------------------------------------------- lobby (host decisions)
+  /** Team a newcomer joins: the one with fewer players (A on a tie); the bench (null) when both are full. */
+  openTeam() {
+    const n = [0, 1].map((t) => this.players.filter((p) => p.team === t).length);
+    if (n[0] >= NET.maxPerTeam && n[1] >= NET.maxPerTeam) return null;
+    return n[1] < n[0] && n[1] < NET.maxPerTeam ? 1 : n[0] < NET.maxPerTeam ? 0 : 1;
+  }
+  setTeam(id, team) {
+    const p = this.players.find((q) => q.id === id);
+    if (!p || this.phase !== 'lobby' || (team !== 0 && team !== 1 && team !== null) || p.team === team) return false;
+    if (team !== null && this.players.filter((q) => q.team === team).length >= NET.maxPerTeam) return false;
+    p.team = team;
+    this.broadcastRoster(); this.changed('players');
+    return true;
+  }
+  /** Spread everyone over the two teams (bench included), keeping the host on its side. */
+  autoTeams() {
+    if (this.phase !== 'lobby') return;
+    const others = this.players.filter((p) => !p.host);
+    const hostT = this.me.team ?? 0;
+    this.me.team = hostT;
+    let n = [0, 0]; n[hostT] = 1;
+    for (const p of others) { const t = n[0] <= n[1] ? 0 : 1; p.team = n[t] < NET.maxPerTeam ? t : 1 - t; n[p.team]++; }
+    this.broadcastRoster(); this.changed('players');
+  }
+  setSetting(k, v) {
+    if (this.phase !== 'lobby' || !(k in this.settings) || this.settings[k] === v) return;
+    this.settings[k] = v;
+    // a setting can make a chosen tank unavailable (artillery off, reward tank off): those players pick again
+    for (const p of this.players) if (p.tank && !this.validTank(p.tank)) { p.tank = null; p.ready = false; }
+    this.broadcastRoster(); this.changed('players');
+  }
+  setMyTank(key) {
+    if (this.phase !== 'lobby' || !this.validTank(key)) return;
+    this.me.tank = key;
+    this.broadcastRoster(); this.changed('players');
+  }
+  setPhase(ph) {
+    this.phase = ph;
+    if (ph === 'lobby') for (const p of this.players) if (!p.host) p.ready = false;
+    this.broadcastRoster(); this.changed('players');
+  }
+  /** Players who are in the room right now (connected or briefly reconnecting). */
+  sendTo(id, o) { const p = this.players.find((q) => q.id === id); return p?.link?.open ? p.link.send(o) : false; }
   broadcastRoster() { this.broadcast({ t: 'roster', room: this.roomState() }); }
   broadcast(o) { for (const p of this.players) if (p.link?.open) p.link.send(o); }
 
