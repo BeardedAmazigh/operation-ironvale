@@ -394,6 +394,7 @@ class Game {
         <div class="g-dlstats" title="This battle: damage you dealt · damage your armour blocked · damage allies dealt to enemies you spotted or tracked"><span>DAMAGE <b class="s-dmg">0</b></span><span>BLOCKED <b class="s-blk">0</b></span><span>ASSISTED <b class="s-ast">0</b></span></div>
         <div class="g-lamp" title="You have been spotted">SPOTTED!</div>
         <div class="g-drown" hidden></div>
+        <button type="button" class="g-grab" hidden><b>Click to take control</b><small>The game captures the mouse so it can't slip onto another screen. Esc gives it back.</small></button>
         <div class="g-camo"></div>
         <div class="g-board" hidden></div>
         <canvas class="g-minimap" width="180" height="180"></canvas>
@@ -432,7 +433,7 @@ class Game {
     const $ = (s) => shell.querySelector(s);
     this.ui = {
       countA: $('.g-count.ally'), countE: $('.g-count.foe'), timer: $('.g-timer'), capA: $('.g-capbar .a'), capE: $('.g-capbar .e'), capTxt: $('.g-captxt'),
-      rosterA: $('.g-roster.ally'), rosterE: $('.g-roster.foe'), spec: $('.g-spec'), dlog: $('.g-dlog'), dlStats: $('.g-dlstats'), board: $('.g-board'), lamp: $('.g-lamp'), drown: $('.g-drown'), camo: $('.g-camo'), tankview: $('.g-tankview canvas'), kit: $('.g-kit'), repair: $('.g-repair'), repairKey: $('.g-repair kbd'), repairTxt: $('.g-repair small'), repairCd: $('.g-repcd'), mini: $('.g-minimap'), xhair: $('.g-xhair'), disp: $('.g-disp'), reload: $('.g-reload'),
+      rosterA: $('.g-roster.ally'), rosterE: $('.g-roster.foe'), spec: $('.g-spec'), dlog: $('.g-dlog'), dlStats: $('.g-dlstats'), board: $('.g-board'), lamp: $('.g-lamp'), drown: $('.g-drown'), grab: $('.g-grab'), camo: $('.g-camo'), tankview: $('.g-tankview canvas'), kit: $('.g-kit'), repair: $('.g-repair'), repairKey: $('.g-repair kbd'), repairTxt: $('.g-repair small'), repairCd: $('.g-repcd'), mini: $('.g-minimap'), xhair: $('.g-xhair'), disp: $('.g-disp'), reload: $('.g-reload'),
       xinfo: $('.g-xinfo'), lockon: $('.g-lockon'), lockd: $('.g-lockd span'), xtime: $('.g-xtime'), xmag: $('.g-xmag'), msgs: $('.g-msgs'), bars: $('.g-bars'), dmgdir: $('.g-dmgdir'), flash: $('.g-flash'), scope: $('.g-scope'), zoom: $('.g-zoom'),
       hp: $('.g-hp i'), hpTxt: $('.g-hp b'), speed: $('.g-speed b'), ammo: [...shell.querySelectorAll('.g-ammo button')], rl: $('.g-rl span'), mag: $('.g-mag'), pips: $('.g-pips'), acbar: $('.g-acbar i'), magTxt: $('.g-mag small'),
       tsides: [0, 1].map((t) => { const e = $(`.g-tside.${t ? 'foe' : 'ally'}`); return { fill: e.querySelector('.g-thp .f'), ghost: e.querySelector('.g-thp .g'), txt: e.querySelector('.g-thp b'), icons: e.querySelector('.g-ticons') }; }),
@@ -739,9 +740,34 @@ class Game {
     this.world.bushGhosts?.forEach((m) => { m.visible = false; });
     this.world.seeThroughBushes(null);            // any bush left see-through by the last battle: solid again
   }
+  /**
+   * Capture the mouse for the battle (pointer lock: it can't leave the window, e.g. onto a second monitor), going
+   * fullscreen first when that option is on. Browsers only allow both right after a click or key press, so when it
+   * fails (a private battle that started from the network, or just after Esc) the "Click to take control" overlay shows.
+   */
   lockPointer() {
     if (this.touch) return;
-    try { const r = this.canvas.requestPointerLock?.({ unadjustedMovement: true }); r?.catch?.(() => this.canvas.requestPointerLock?.()); } catch { /* ignore */ }
+    const fail = () => this.syncGrab();
+    const lock = () => {
+      if (document.pointerLockElement) return;
+      try {
+        const r = this.canvas.requestPointerLock?.({ unadjustedMovement: true });
+        r?.catch?.(() => { try { this.canvas.requestPointerLock?.()?.catch?.(fail); } catch { fail(); } });
+      } catch { fail(); }
+    };
+    const D = document.documentElement;
+    let fs = null;
+    if (this.fullscreenPref && !document.fullscreenElement && D.requestFullscreen) {
+      try { fs = D.requestFullscreen({ navigationUI: 'hide' }); } catch { fs = null; }
+    }
+    // the lock is asked for once the switch to fullscreen is done (asking during it is refused); the click still counts
+    if (fs?.then) fs.then(lock, lock); else lock();
+  }
+  get fullscreenPref() { return store.get('game:fullscreen', true) !== false; }
+  /** Show the "Click to take control" overlay while a battle is on and the game doesn't hold the mouse. */
+  syncGrab() {
+    const show = this.state === 'playing' && !this.touch && !this.netMenu && !document.pointerLockElement;
+    if (this.ui.grab.hidden === show) this.ui.grab.hidden = !show;
   }
   pause(rerender = false) {
     if (this.net && this.state === 'playing') return this.netPause();
@@ -754,6 +780,7 @@ class Game {
     this.menu(`<h3 class="stencil">Paused</h3>
       <div class="g-menu-btns"><button class="btn primary" data-act="resume">Resume</button><button class="btn" data-act="controls">Controls</button><button class="btn" data-act="restart">Restart</button><button class="btn" data-act="quit">Exit game</button></div>
       <label class="g-mute"><input type="checkbox" ${this.audio.muted ? '' : 'checked'}> Sound</label>
+      <label class="g-mute g-fs"><input type="checkbox" ${this.fullscreenPref ? 'checked' : ''}> Fullscreen in battle</label>
       <div class="g-sstyle" role="radiogroup" aria-label="Sound style"><span>Sound style</span>${['cartoon', 'realistic'].map((k) => `<button type="button" class="${this.audio.style === k ? 'on' : ''}" data-sstyle="${k}" role="radio" aria-checked="${this.audio.style === k}">${k === 'cartoon' ? 'Cartoon' : 'Realistic'}</button>`).join('')}</div>
       <div class="g-vols">${CATEGORIES.map((c) => `<label><span>${{ master: 'Master', weapons: 'Weapons', engines: 'Engines', impacts: 'Impacts', ambience: 'Ambience', ui: 'Interface' }[c]}</span><input type="range" min="0" max="100" value="${Math.round(this.audio.vol[c] * 100)}" data-vol="${c}"></label>`).join('')}</div>
       <div class="g-menu-help">${this.helpHtml()}</div>`);
@@ -769,6 +796,7 @@ class Game {
     this.menu(`<h3 class="stencil">Battle menu</h3><p class="g-reason">The battle keeps going while this menu is open: your tank stops and waits.</p>
       <div class="g-menu-btns"><button class="btn primary" data-act="resume">Back to battle</button><button class="btn" data-act="controls">Controls</button>${host ? '<button class="btn" data-act="endnet">End battle for everyone</button>' : '<button class="btn" data-act="leavenet">Leave the room</button>'}</div>
       <label class="g-mute"><input type="checkbox" ${this.audio.muted ? '' : 'checked'}> Sound</label>
+      <label class="g-mute g-fs"><input type="checkbox" ${this.fullscreenPref ? 'checked' : ''}> Fullscreen in battle</label>
       <div class="g-vols">${CATEGORIES.map((c) => `<label><span>${{ master: 'Master', weapons: 'Weapons', engines: 'Engines', impacts: 'Impacts', ambience: 'Ambience', ui: 'Interface' }[c]}</span><input type="range" min="0" max="100" value="${Math.round(this.audio.vol[c] * 100)}" data-vol="${c}"></label>`).join('')}</div>
       <div class="g-menu-help">${this.helpHtml()}</div>`);
   }
@@ -834,7 +862,12 @@ class Game {
       if (a === 'leavenet' && confirm('Leave the room? You can\'t come back into this battle.')) this.net?.leave();
       if (a === 'lobby') this.net?.toLobby();
     }));
-    m.querySelector('.g-mute input')?.addEventListener('change', (e) => this.audio.setMuted(!e.target.checked));
+    m.querySelector('.g-mute:not(.g-fs) input')?.addEventListener('change', (e) => this.audio.setMuted(!e.target.checked));
+    m.querySelector('.g-fs input')?.addEventListener('change', (e) => {
+      store.set('game:fullscreen', e.target.checked);
+      if (e.target.checked) document.documentElement.requestFullscreen?.()?.catch?.(() => {});
+      else if (document.fullscreenElement) document.exitFullscreen?.()?.catch?.(() => {});
+    });
     m.querySelectorAll('[data-sstyle]').forEach((b) => b.addEventListener('click', (e) => {
       e.stopPropagation(); this.audio.setStyle(b.dataset.sstyle);
       m.querySelectorAll('[data-sstyle]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); });
@@ -849,6 +882,8 @@ class Game {
     if (document.pointerLockElement) document.exitPointerLock();
     this.shell.hidden = true;
     this.ui.menu.hidden = true;
+    this.ui.grab.hidden = true;
+    if (document.fullscreenElement) document.exitFullscreen?.()?.catch?.(() => {});
     document.documentElement.classList.remove('g-playing');
     this.stage.prepend(this.canvas);
     this.setSniper(false);
@@ -1031,7 +1066,10 @@ class Game {
     on(window, 'blur', () => this.controls.clear());
     on(document, 'pointerlockchange', () => {
       if (!document.pointerLockElement && this.state === 'playing' && !this.touch) this.pause();
+      this.syncGrab();
     });
+    on(document, 'pointerlockerror', () => this.syncGrab());
+    on(this.ui.grab, 'mousedown', (e) => { e.stopPropagation(); if (e.button === 0) this.lockPointer(); });
     on(document, 'mousemove', (e) => {
       if (this.state !== 'playing' || this.touch) return;
       if (!document.pointerLockElement && !e.buttons) return;
@@ -1040,7 +1078,7 @@ class Game {
     on(this.shell, 'mousedown', (e) => {
       if (this.state === 'playing' && !this.touch && e.button === 2) { this.toggleLock(); return; }   // auto-aim
       if (this.state !== 'playing' || this.touch || e.button !== 0 || this.netMenu) return;
-      if (!document.pointerLockElement) this.lockPointer();
+      if (!document.pointerLockElement) { this.lockPointer(); return; }   // the first click takes the mouse back, it doesn't fire
       this.trigger = true;                       // held: automatic weapons keep firing (see updatePlayer)
       this.holdArmed = true;
       this.playerFire();
@@ -2372,6 +2410,7 @@ class Game {
     const t0 = performance.now();
     this.tick(dt);
     this.tickMs = performance.now() - t0;
+    this.syncGrab();
     this.render();
   }
 

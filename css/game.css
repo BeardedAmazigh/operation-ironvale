@@ -966,3 +966,13 @@ html.g-inspecting, html.g-inspecting body { overflow: hidden; }
   .g-mpteam .g-mplist li .g-mpst { display: none; }
   .g-mpctl { grid-column: 1 / -1; }
 }
+
+/* "Click to take control": shown in battle whenever the game doesn't hold the mouse (see Game.syncGrab) */
+.g-grab { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  border: 0; margin: 0; padding: 16px; cursor: pointer; pointer-events: auto; color: #fff; text-align: center;
+  background: radial-gradient(ellipse at center, rgba(10, 14, 22, 0.55), rgba(10, 14, 22, 0.25)); font: inherit; }
+.g-grab b { font-size: clamp(20px, 3vw, 30px); letter-spacing: 0.06em; text-transform: uppercase; padding: 12px 26px; border-radius: 4px;
+  background: rgba(20, 26, 36, 0.85); border: 2px solid rgba(255, 255, 255, 0.85); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); }
+.g-grab small { max-width: 440px; font-size: 14px; opacity: 0.9; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
+.g-grab:hover b { background: rgba(40, 52, 70, 0.92); }
+.g-grab[hidden] { display: none; }
