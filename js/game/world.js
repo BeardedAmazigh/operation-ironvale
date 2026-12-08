@@ -8,7 +8,7 @@ import { Breakables } from './breakables.js';
 import { canyonLayout, buildCanyon, canyonWaypoint, canyonDrivable, STRATA } from './canyon.js';
 import { sakuraLayout, sakuraGround } from './sakura.js';
 import { buildSakura } from './sakura_build.js';
-import { islandLayout } from './island.js';
+import { islandLayout, buildIsland, ISLAND_CAP } from './island.js';
 
 export const MAP = 900;          // metres, square
 const N = 300;                   // terrain grid cells per side (3 m)
@@ -50,6 +50,9 @@ export class World {
   constructor(scene, { seed = 7, quality = 1, theme = 'valley' } = {}) {
     this.theme = THEMES[theme] || THEMES.valley;
     const T = this.theme;
+    // the flag stands at the centre on every map but Paradise Island (its centre is the volcano); CAP is shared by
+    // reference with the game and the AI, so it is set before anything reads it for this map
+    CAP.set(...(T.island ? ISLAND_CAP : [0, -4]));
     // everything this map creates lives under one group so maps can be swapped
     this.root = new THREE.Group();
     scene.add(this.root);
@@ -70,7 +73,11 @@ export class World {
       this.city = cityLayout(rng, { cap: CAP, spawns: [SPAWN_PLAYER, SPAWN_ENEMY] });
       this.roadDist = (x, z) => this.city.streetDist(x, z);
     }
-    if (T.island) this.island = islandLayout(this, { cap: CAP });
+    if (T.island) { // volcano, mountains with ramps, villages and its own roads: shapes the whole height field
+      this.island = islandLayout(this);
+      this.road = this.island.roads[0];
+      this.roadDist = (x, z) => this.island.roadDist(x, z);
+    }
     if (T.canyon) this.canyon = canyonLayout(this, { spawns: [SPAWN_PLAYER, SPAWN_ENEMY], cap: CAP });
     if (T.sakura) { // temple hill, river, terraces, heights: shapes the whole height field and its own road network
       this.sakura = sakuraLayout(this, { spawns: [SPAWN_PLAYER, SPAWN_ENEMY], cap: CAP });
@@ -129,7 +136,7 @@ export class World {
         const m = mesa[iz * S + ix];
         t = m > 0.5 ? 4 : this.roadDist(x, z) < 5 && m < 0.05 ? 1 : 0;
       }
-      if (this.island) t = this.island.ground(t, y, n.y);
+      if (this.island) t = this.island.ground(t, y, n.y, x, z);
       if (this.sakura) { this.sakura.lastRiver = riv[iz * S + ix]; t = sakuraGround(this.sakura, t, zone[iz * S + ix], x, z, this.roadDist(x, z), n.y); }
       type[iz * S + ix] = t;
     }
@@ -313,7 +320,8 @@ export class World {
     if (this.city) buildCity(this, rng);
     if (this.canyon) buildCanyon(this, rng);
     if (this.sakura) buildSakura(this, rng);
-    const along = this.city || this.canyon || this.sakura ? [] : [[0.12, 1], [0.15, -1], [0.18, 1], [0.21, -1], [0.38, 1], [0.41, -1], [0.44, 1], [0.6, -1], [0.63, 1], [0.66, -1], [0.82, 1], [0.85, -1], [0.88, 1]];
+    if (this.island) buildIsland(this, rng, addHouse);
+    const along = this.city || this.canyon || this.sakura || this.island ? [] : [[0.12, 1], [0.15, -1], [0.18, 1], [0.21, -1], [0.38, 1], [0.41, -1], [0.44, 1], [0.6, -1], [0.63, 1], [0.66, -1], [0.82, 1], [0.85, -1], [0.88, 1]];
     for (const [f, side] of along) {
       const i = Math.floor(f * (this.road.length - 2)) + 1;
       const [ax, az] = this.road[i - 1], [bx, bz] = this.road[i];
@@ -322,7 +330,7 @@ export class World {
       if (this.groundAt(x, z) === 2 || Math.hypot(x - CAP.x, z - CAP.y) < CAP_R + 10) continue;
       this.houses.push(addHouse(this, x, z, Math.atan2(-(bz - az), bx - ax) + (rng() - 0.5) * 0.2, rng() < 0.3, this.theme.house));
     }
-    for (let k = 0, tries = 0; k < (this.city || this.sakura ? 0 : 4) && tries < 300; tries++) {
+    for (let k = 0, tries = 0; k < (this.city || this.sakura || this.island ? 0 : 4) && tries < 300; tries++) {
       const x = (rng() - 0.5) * (MAP - 120), z = (rng() - 0.5) * (MAP - 140);
       if (!okSpot(x, z, 45) || this.normalAt(x, z).y < 0.93) continue;
       k++;
@@ -340,7 +348,8 @@ export class World {
     for (let tries = 0; this.trees.length < nTrees && tries < 30000; tries++) {
       const x = (rng() - 0.5) * MAP, z = (rng() - 0.5) * MAP;
       const urban = this.city?.inCity(x, z);
-      if (!okSpot(x, z, 30) || (!urban && this.fbm(x * 0.012 + 3, z * 0.012 + 7, 2) < (this.theme.key === 'desert' ? 0.12 : 0.02))) continue;
+      if (this.island && rng() > this.island.woods(x, z)) continue;   // island: thick jungle here, open plain there
+      if (!okSpot(x, z, 30) || (!urban && !this.island && this.fbm(x * 0.012 + 3, z * 0.012 + 7, 2) < (this.theme.key === 'desert' ? 0.12 : 0.02))) continue;
       // conifers/palms and broadleaf/cacti grow in separate patches; within a patch the species is mixed
       const pick = this.fbm(x * 0.02 - 11, z * 0.02 + 5, 2) > 0 ? 0 : 1, grp = byGroup[pick].length ? pick : 1 - pick;
       const sp = byGroup[grp][Math.floor(rng() * byGroup[grp].length)];
@@ -530,6 +539,7 @@ export class World {
     this.scene.add(this.snow);
   }
   update(dt, cam) {
+    this.island?.fx?.update(dt);
     if (this.snow && cam) {
       const p = this.snow.geometry.attributes.position, a = p.array, t = performance.now() / 1000;
       this.snow.position.set(Math.floor(cam.x / 160) * 160, 0, Math.floor(cam.z / 160) * 160);

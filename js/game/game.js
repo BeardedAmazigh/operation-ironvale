@@ -95,6 +95,8 @@ const BATTLE_TIME = 600;
 const PROXIMITY_SPOT = 50;
 /** A tank completely under water (Paradise Island's sea) is lost after this many seconds. */
 const DROWN_TIME = 20;
+/** …and a tank in the volcano's lava lake after this many. */
+const LAVA_TIME = 3;
 /** Spawn offsets round each base (team 1 mirrored): the AI lineups of a normal battle. */
 const SLOTS = [[[-60, 6], [-36, -8], [-18, 16], [18, 16], [36, -8], [60, 6], [22, 42]], [[-60, 6], [-36, -8], [-14, 14], [16, 14], [38, -8], [62, 6], [0, 24], [-22, 44]]];
 export { SLOTS, NAMES, BATTLE_TIME };
@@ -863,7 +865,7 @@ class Game {
         <tr><td>Mouse</td><td>Aim turret and gun</td></tr><tr><td>Right click</td><td>Auto-aim: lock the gun on the enemy under the reticle (aims at the tank's centre, no weak spots); right click again to release</td></tr><tr><td>Left click</td><td>Fire</td></tr><tr><td>${this.controls.primary('ap')} / ${this.controls.primary('he')}</td><td>Armour piercing / high explosive</td></tr>
         <tr><td>${this.controls.primary('sniper')} · wheel</td><td>Sniper view · zoom</td></tr><tr><td>${this.controls.primary('sniper')} (artillery)</td><td>Artillery view: the mouse moves the aim point over the map, the wheel sets the height; the line is the real shell path (red: blocked or out of range)</td></tr><tr><td>${this.controls.primary('reload')}</td><td>Reload the magazine early (autoloaders, autocannon)</td></tr><tr><td>${this.controls.primary('repair')}</td><td>Repair kit (fixes a broken track, 30 s cooldown)</td></tr><tr><td>${this.controls.primary('siege')}</td><td>Siege mode on/off (Swedish tank destroyer: much better accuracy and gun angles, crawling speed; 2 s to switch, no moving or firing meanwhile)</td></tr><tr><td>${this.controls.primary('mapSmaller')} · ${this.controls.primary('mapBigger')}</td><td>Minimap smaller / bigger (remembered)</td></tr><tr><td>Click (when destroyed)</td><td>Watch the next ally</td></tr><tr><td>${this.controls.primary('board')} (hold)</td><td>Scoreboard</td></tr><tr><td>${this.controls.primary('mute')}</td><td>Mute</td></tr><tr><td>Esc · ${this.controls.primary('pause')}</td><td>Pause</td></tr></table>
         <p>Tank destroyers have a fixed casemate: the gun only swings ±12°, so turn the hull to aim. They hit hardest, aim best and hide best, but reload slowly and have weak sides. A hit on a tank's front or rear wheel knocks its track off and immobilises it until repaired (automatically after 15 s, or instantly with the repair kit).</p>
-        <p>Spotting: you see enemies inside your view range minus their camouflage, if nothing blocks the line of sight; allies share what they spot. Scouts see furthest and hide best, heavies the least. Standing in a bush (+28%) or beside a tree you knocked down (+18%) boosts camo; moving lowers it for heavier tanks; firing cuts it sharply for 4 s. Deep water: a tank that goes completely under (Paradise Island's sea) floods and is lost after ${DROWN_TIME} s. Any enemy within ${PROXIMITY_SPOT} m is spotted automatically, even behind a wall or a hill. The SPOTTED! lamp means the enemy can see you.</p>
+        <p>Spotting: you see enemies inside your view range minus their camouflage, if nothing blocks the line of sight; allies share what they spot. Scouts see furthest and hide best, heavies the least. Standing in a bush (+28%) or beside a tree you knocked down (+18%) boosts camo; moving lowers it for heavier tanks; firing cuts it sharply for 4 s. Deep water: a tank that goes completely under (Paradise Island's sea) floods and is lost after ${DROWN_TIME} s; the volcano's lava lake destroys a tank in ${LAVA_TIME} s. Any enemy within ${PROXIMITY_SPOT} m is spotted automatically, even behind a wall or a hill. The SPOTTED! lamp means the enemy can see you.</p>
         <p>AI difficulty (Easy, Normal or Hard) is set on the battle screen: harder AI reacts faster and plays smarter (cover, flanking, focus fire, weak spots), never with better stats or knowledge of tanks its team hasn't spotted.</p>
         <p>Win by destroying all 7 enemies or by holding the flag circle until the capture bar fills (1.5 minutes; enemies inside freeze it; damaging a capturer knocks it back). AP penetrates armour; angled plates are effectively thicker and steep hits ricochet. Lower plates, sides and rear are weaker. HE barely penetrates but its blast damages tanks behind cover. The reticle turns green where your shell should penetrate.</p>`;
   }
@@ -1548,24 +1550,29 @@ class Game {
    * decides in a private battle; every screen keeps its own count for the warning).
    */
   updateDrowning(dt) {
-    const W = this.world.water, p = this.player;
+    const W = this.world.water, I = this.world.island, p = this.player;
     for (const v of this.vehicles) {
       const under = v.alive && W > v.pos.y + v.spec.dims.H + v.spec.dims.th;
       v.underwater = under ? (v.underwater || 0) + dt : 0;
-      if (under && v.underwater >= DROWN_TIME && !this.netClient && this.state !== 'preview') { v.drowned = true; this.applyDamage(v, v.hp, null, null); }
+      const lava = v.alive && !!I?.inLava(v.pos.x, v.pos.z, v.pos.y);
+      v.inLava = lava ? (v.inLava || 0) + dt : 0;
+      if (this.netClient || this.state === 'preview') continue;
+      if (under && v.underwater >= DROWN_TIME) { v.drowned = true; this.applyDamage(v, v.hp, null, null); }
+      else if (lava && v.inLava >= LAVA_TIME) { v.burned = true; this.applyDamage(v, v.hp, null, null); }
     }
     const el = this.ui.drown;
     if (!el) return;
-    const left = p?.alive && p.underwater > 0 && this.state !== 'preview' ? Math.max(0, DROWN_TIME - p.underwater) : -1;
+    const live = p?.alive && this.state !== 'preview', lavaLeft = live && p.inLava > 0 ? Math.max(0, LAVA_TIME - p.inLava) : -1;
+    const left = lavaLeft >= 0 ? lavaLeft : live && p.underwater > 0 ? Math.max(0, DROWN_TIME - p.underwater) : -1;
     if (left < 0) { if (!el.hidden) el.hidden = true; return; }
-    const txt = `UNDERWATER · FLOODED IN ${Math.ceil(left)} s · GET OUT`;
+    const txt = lavaLeft >= 0 ? `LAVA · DESTROYED IN ${Math.ceil(left)} s` : `UNDERWATER · FLOODED IN ${Math.ceil(left)} s · GET OUT`;
     if (el.textContent !== txt) el.textContent = txt;
     el.hidden = false;
-    el.classList.toggle('urgent', left < 6);
+    el.classList.toggle('urgent', left < 6 || lavaLeft >= 0);
   }
   /** A tank blows up: fireball, turret thrown, wreck; kill messages. */
   presentDestroyed(v, attacker) {
-    const c = v.center, drowned = !attacker && v.underwater >= DROWN_TIME - 1.5;
+    const c = v.center, drowned = !attacker && v.underwater >= DROWN_TIME - 1.5, burned = !attacker && v.inLava >= LAVA_TIME - 1;
     this.fx.explosion(c, 1.6);
     this.audio.vehicleDestroyed(c);
     if (attacker === this.player && v.team !== this.player.team) this.audio.ui('kill');
@@ -1579,11 +1586,11 @@ class Game {
       this.msg(`${v.name.toUpperCase()} DESTROYED`, 'kill');
       this.dlog('out', 'kill', v, 'DESTROYED', 0);
     } else if (this.state === 'playing' && v !== this.player) {
-      this.msg(`${v.team === this.myTeam ? 'ALLY' : 'ENEMY'} ${v.name.split(' · ')[0].toUpperCase()} ${drowned ? 'SANK' : 'DESTROYED'}`, v.team === this.myTeam ? 'hurt' : 'saved');
+      this.msg(`${v.team === this.myTeam ? 'ALLY' : 'ENEMY'} ${v.name.split(' · ')[0].toUpperCase()} ${drowned ? 'SANK' : burned ? 'BURNED IN THE LAVA' : 'DESTROYED'}`, v.team === this.myTeam ? 'hurt' : 'saved');
     }
     if (v === this.player && this.state === 'playing') {
-      this.msg(drowned ? 'YOUR TANK FLOODED AND SANK — WATCHING ALLIES' : 'YOUR VEHICLE WAS DESTROYED — WATCHING ALLIES', 'hurt');
-      this.dlog('in', 'kill', attacker, drowned ? 'FLOODED' : 'DESTROYED YOU', 0);
+      this.msg(drowned ? 'YOUR TANK FLOODED AND SANK — WATCHING ALLIES' : burned ? 'YOUR TANK BURNED IN THE LAVA — WATCHING ALLIES' : 'YOUR VEHICLE WAS DESTROYED — WATCHING ALLIES', 'hurt');
+      this.dlog('in', 'kill', attacker, drowned ? 'FLOODED' : burned ? 'LAVA' : 'DESTROYED YOU', 0);
       this.setSniper(false);
     }
   }
