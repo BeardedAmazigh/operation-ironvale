@@ -109,8 +109,8 @@ THEMES.sakura = {
 THEMES.island = {
   atmo: { turbidity: 3.5, rayleigh: 1.6, mie: 0.005, mieG: 0.8, gain: 0.95, envGain: 0.6, exposure: 1.0 },
   // paper per ground type: 0 jungle, 1 wet sand at the water's edge, 2 sea, 3 volcanic rock, 4 white beach sand, 5 sandy track
-  paper: { ground: ['#4f8a3a', '#d6c08c', '#2fb3c4', '#7d746c', '#f2e2b0', '#d9c08e'], water: '#27b2c8', roadLine: false, wall: ['#e8d3a8', '#d9b98a', '#c9a678', '#eadcc0'], roof: '#b89a62', rock: '#837a70' },
-  key: 'island', name: 'Paradise Island', blurb: 'An active volcano, jungle peaks, beach villages, deep sea', island: true,
+  paper: { ground: ['#3a6640', '#b0a184', '#1f5f74', '#57504c', '#c9bd9c', '#a89878'], water: '#1b5469', roadLine: false, wall: ['#e8d3a8', '#d9b98a', '#c9a678', '#eadcc0'], roof: '#b89a62', rock: '#837a70' },
+  key: 'island', name: 'Paradise Island', blurb: 'Night over an active volcano, jungle peaks, beach villages, deep sea', island: true,
   terrain: { amp: 9, bumps: 2, dunes: 0, river: 0, waterAbove: -30 },
   ground: { grass: ['#2f6a26', '#448a32'], dry: ['#e6d29c', '#f0dfad'], mud: '#c7ad78', bed: '#b39a6c', rock: ['#5c554e', '#7a7068'], road: '#c9ad7a' },
   sky: { top: '#3d8fe0', mid: '#bfe6f5', bot: '#9fd2e0' }, fog: 0xbfe2f0, fogNear: 480, fogFar: 2100,

@@ -114,10 +114,10 @@ export const NIGHT = {
   desert: { top: '#141a38', horizon: '#4a4a6e', fog: '#3e4064', fogNear: 280, fogFar: 1400, moon: '#e6e0f2', moonI: 2.4, hemiSky: '#a2a6d4', hemiGround: '#7a6a52', hemiI: 1.25, env: 0.55, exposure: 1.05, cloud: '#7a7894' },
   snow: { top: '#101a36', horizon: '#3b5078', fog: '#34466a', fogNear: 220, fogFar: 1150, moon: '#d2def8', moonI: 2.0, hemiSky: '#9ab0dc', hemiGround: '#8a96a8', hemiI: 1.2, env: 0.5, exposure: 1.0, cloud: '#7a87a6' },
   canyon: { top: '#16163a', horizon: '#5a3f62', fog: '#4a3552', fogNear: 280, fogFar: 1400, moon: '#f2e0d6', moonI: 2.4, hemiSky: '#a99ad0', hemiGround: '#7a4a3c', hemiI: 1.25, env: 0.55, exposure: 1.05, cloud: '#86728e' },
-  // Sakura Highlands is the one daytime map: blue sky, warm sun, white clouds (day: true switches the sky backdrop)
+  // Sakura Highlands is the daytime map: blue sky, warm sun, white clouds (day: true switches the sky backdrop)
   sakura: { day: true, top: '#2f86e6', horizon: '#bfe0f7', fog: '#b4d2ec', fogNear: 480, fogFar: 2100, moon: '#fff0d6', moonI: 2.7, hemiSky: '#cfe2ff', hemiGround: '#6a7a48', hemiI: 1.05, env: 0.6, exposure: 0.86, cloud: '#ffffff' },
-  // Paradise Island: a second daytime map, bright tropical sky over a turquoise sea
-  island: { day: true, top: '#1f7fe8', horizon: '#c6eefa', fog: '#b8e2f2', fogNear: 520, fogFar: 2200, moon: '#fff4dc', moonI: 2.8, hemiSky: '#d2ecff', hemiGround: '#5f8048', hemiI: 1.05, env: 0.6, exposure: 0.88, cloud: '#ffffff' },
+  // Paradise Island: a warm tropical night under a bright moon; the volcano's lava glows across the island
+  island: { top: '#0b1a3c', horizon: '#2d5478', fog: '#264a6a', fogNear: 300, fogFar: 1450, moon: '#dce8ff', moonI: 2.2, hemiSky: '#86a6d6', hemiGround: '#3e5a48', hemiI: 1.2, env: 0.5, exposure: 1.02, cloud: '#6c7c9c' },
   city: { top: '#0f1630', horizon: '#3a4266', fog: '#30395a', fogNear: 240, fogFar: 1200, moon: '#d8dcf2', moonI: 2.2, hemiSky: '#8f9ccc', hemiGround: '#5e5a52', hemiI: 1.2, env: 0.55, exposure: 1.05, cloud: '#727a96' },
 };
 
