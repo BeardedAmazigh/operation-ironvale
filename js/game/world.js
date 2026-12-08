@@ -8,6 +8,7 @@ import { Breakables } from './breakables.js';
 import { canyonLayout, buildCanyon, canyonWaypoint, canyonDrivable, STRATA } from './canyon.js';
 import { sakuraLayout, sakuraGround } from './sakura.js';
 import { buildSakura } from './sakura_build.js';
+import { islandLayout } from './island.js';
 
 export const MAP = 900;          // metres, square
 const N = 300;                   // terrain grid cells per side (3 m)
@@ -69,6 +70,7 @@ export class World {
       this.city = cityLayout(rng, { cap: CAP, spawns: [SPAWN_PLAYER, SPAWN_ENEMY] });
       this.roadDist = (x, z) => this.city.streetDist(x, z);
     }
+    if (T.island) this.island = islandLayout(this, { cap: CAP });
     if (T.canyon) this.canyon = canyonLayout(this, { spawns: [SPAWN_PLAYER, SPAWN_ENEMY], cap: CAP });
     if (T.sakura) { // temple hill, river, terraces, heights: shapes the whole height field and its own road network
       this.sakura = sakuraLayout(this, { spawns: [SPAWN_PLAYER, SPAWN_ENEMY], cap: CAP });
@@ -99,13 +101,14 @@ export class World {
       if (this.city) y += this.city.moundAt(x, z);              // rubble hills of collapsed buildings
       if (this.canyon) { y = this.canyon.height(x, z, y); mesa[iz * S + ix] = this.canyon.lastMask; }
       if (this.sakura) { y = this.sakura.height(x, z, y); zone[iz * S + ix] = this.sakura.lastZone; riv[iz * S + ix] = this.sakura.lastRiver; }
+      if (this.island) y = this.island.height(x, z, y);
       const edge = Math.max(Math.abs(x), Math.abs(z));
-      y += smooth(MAP / 2 - 55, MAP / 2 - 4, edge) * 34;
+      if (!this.island) y += smooth(MAP / 2 - 55, MAP / 2 - 4, edge) * 34;   // the island ends in open sea instead
       h[iz * S + ix] = y;
       if (dr < 5 && edge < MAP / 2 - 60) riverMin = Math.min(riverMin, y);
     }
-    this.water = this.sakura ? this.sakura.WATER : riverMin + T.terrain.waterAbove;
-    for (let i = 0; i < h.length; i++) h[i] = Math.max(h[i], this.water - 1.5); // shallow, fordable water everywhere
+    this.water = this.sakura ? this.sakura.WATER : this.island ? this.island.WATER : riverMin + T.terrain.waterAbove;
+    if (!this.island) for (let i = 0; i < h.length; i++) h[i] = Math.max(h[i], this.water - 1.5); // shallow, fordable water everywhere (the island's sea is deep)
     this.h = h;
     this.S = S;
 
@@ -126,6 +129,7 @@ export class World {
         const m = mesa[iz * S + ix];
         t = m > 0.5 ? 4 : this.roadDist(x, z) < 5 && m < 0.05 ? 1 : 0;
       }
+      if (this.island) t = this.island.ground(t, y, n.y);
       if (this.sakura) { this.sakura.lastRiver = riv[iz * S + ix]; t = sakuraGround(this.sakura, t, zone[iz * S + ix], x, z, this.roadDist(x, z), n.y); }
       type[iz * S + ix] = t;
     }
@@ -560,7 +564,7 @@ export class World {
     const g = c.getContext('2d'), img = g.createImageData(size, size);
     const rgb = (h) => { const n = parseInt(h.slice(1), 16); return [((n >> 16) & 255) * 0.85, ((n >> 8) & 255) * 0.85, (n & 255) * 0.85]; };
     const TG = this.theme.ground;
-    const cols = { 0: rgb(TG.grass[0]), 4: rgb(TG.dry[0]), 1: rgb(TG.mud), 2: this.theme.water === 'ice' ? [190, 215, 230] : [44, 70, 80], 3: rgb(TG.rock[0]), 5: rgb(TG.road) };
+    const cols = { 0: rgb(TG.grass[0]), 4: rgb(TG.dry[0]), 1: rgb(TG.mud), 2: this.theme.water === 'ice' ? [190, 215, 230] : this.island ? [40, 150, 175] : [44, 70, 80], 3: rgb(TG.rock[0]), 5: rgb(TG.road) };
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
       const wx = -MAP / 2 + (x / size) * MAP, wz = -MAP / 2 + (y / size) * MAP;
       const base = cols[this.groundAt(wx, wz)], sh = 0.75 + this.normalAt(wx, wz).x * 0.6 + (this.heightAt(wx, wz) - this.water) * 0.006;

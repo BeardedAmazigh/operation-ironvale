@@ -1,5 +1,5 @@
 /**
- * AI navigation for the open maps (Valley, Desert, Snow, Sakura): a 10 m grid built once per map from the same
+ * AI navigation for the open maps (Valley, Desert, Snow, Sakura, Island): a 10 m grid built once per map from the same
  * blocking rules the AI's obstacle checks use (water, map edge, houses and big rocks, very steep ground),
  * searched with A*. Old Town and Crimson Canyon keep their own street / ramp graphs (world.waypoint).
  *
@@ -39,7 +39,7 @@ export class NavGrid {
       if (wet >= 2) { this.block[i] = 1; continue; }
       if (wet) this.cost[i] += 2;                                    // fords are slow: avoid when there's a way round
       const ny = w.normalAt(x, z).y;
-      if (ny < (w.sakura ? 0.84 : 0.72)) { this.block[i] = 1; continue; }   // sakura: its hill and ridge flanks are too steep to climb
+      if (ny < (w.sakura || w.island ? 0.84 : 0.72)) { this.block[i] = 1; continue; }   // sakura: its hill and ridge flanks are too steep to climb
       if (ny < 0.85) this.cost[i] += 1.5;
     }
     // solid obstacles: houses (rings of wall colliders) and rocks too tall to crawl over

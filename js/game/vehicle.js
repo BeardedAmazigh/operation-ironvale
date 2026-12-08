@@ -733,7 +733,7 @@ export class Vehicle {
     const rate = (speeding ? s.accel * gt[1] : 8 * gt[1]) * dt;
     this.speed += Math.max(-rate, Math.min(rate, want - this.speed));
     // canyon cliffs (over ~45 deg): the tracks can't climb them, the tank stalls and slides back
-    if ((w.canyon || w.sakura) && !air && Math.abs(slopeSin) > 0.7 && this.speed * slopeSin > 0) { this.speed *= Math.exp(-dt * 9); this.speed -= Math.sign(slopeSin) * 1.5 * dt; }
+    if ((w.canyon || w.sakura || w.island) && !air && Math.abs(slopeSin) > 0.7 && this.speed * slopeSin > 0) { this.speed *= Math.exp(-dt * 9); this.speed -= Math.sign(slopeSin) * 1.5 * dt; }
     const gAlong = -G * slopeSin * 0.55;                        // gravity along the slope
     if (!air && (Math.abs(gAlong) > 0.6 || Math.abs(this.speed) > 0.2)) this.speed += gAlong * dt;
     if (this.flip) this.speed *= Math.exp(-dt * 3);             // on its side or roof: scrapes to a stop

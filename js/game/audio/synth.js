@@ -337,7 +337,7 @@ export async function ui(kind) {
 
 /** Room / terrain reverb impulse per map: decay time, early echoes off walls or cliffs, damping. */
 export function impulse(ctx, kind) {
-  const P = { valley: [1.3, [], 5000], desert: [1.1, [], 6000], snow: [0.8, [], 2600], city: [1.6, [0.11, 0.23, 0.37], 4500], canyon: [2.8, [0.32, 0.71, 1.15], 4000], sakura: [1.9, [0.45, 0.9], 4800] }[kind] || [1.2, [], 5000];
+  const P = { valley: [1.3, [], 5000], desert: [1.1, [], 6000], snow: [0.8, [], 2600], city: [1.6, [0.11, 0.23, 0.37], 4500], canyon: [2.8, [0.32, 0.71, 1.15], 4000], sakura: [1.9, [0.45, 0.9], 4800], island: [1.5, [], 5200] }[kind] || [1.2, [], 5000];
   const [T, echoes, damp] = P, sr = ctx.sampleRate, n = Math.floor(sr * (T + 0.2)), buf = ctx.createBuffer(2, n, sr);
   for (let c = 0; c < 2; c++) {
     const d = buf.getChannelData(c); let lp = 0;

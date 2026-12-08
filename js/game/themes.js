@@ -106,4 +106,22 @@ THEMES.sakura = {
   dust: [0.55, 0.48, 0.38], trackMark: [0.2, 0.15, 0.1], clouds: { count: 30, opacity: 0.3, color: 0xfff4f6 }, snowfall: false,
   blossom: ['#f4b8c8', '#efa3b8', '#f8cdd8', '#e98fa8'], petals: true,
 };
-export const THEME_KEYS = ['valley', 'desert', 'snow', 'city', 'canyon', 'sakura'];
+THEMES.island = {
+  atmo: { turbidity: 3.5, rayleigh: 1.6, mie: 0.005, mieG: 0.8, gain: 0.95, envGain: 0.6, exposure: 1.0 },
+  // paper per ground type: 0 jungle, 1 wet sand at the water's edge, 2 sea, 3 volcanic rock, 4 white beach sand, 5 sandy track
+  paper: { ground: ['#4f8a3a', '#d6c08c', '#2fb3c4', '#7d746c', '#f2e2b0', '#d9c08e'], water: '#27b2c8', roadLine: false, wall: ['#e8d3a8', '#d9b98a', '#c9a678', '#eadcc0'], roof: '#b89a62', rock: '#837a70' },
+  key: 'island', name: 'Paradise Island', blurb: 'Palm beaches, jungle mountains, deep blue sea', island: true,
+  terrain: { amp: 9, bumps: 2, dunes: 0, river: 0, waterAbove: -30 },
+  ground: { grass: ['#2f6a26', '#448a32'], dry: ['#e6d29c', '#f0dfad'], mud: '#c7ad78', bed: '#b39a6c', rock: ['#5c554e', '#7a7068'], road: '#c9ad7a' },
+  sky: { top: '#3d8fe0', mid: '#bfe6f5', bot: '#9fd2e0' }, fog: 0xbfe2f0, fogNear: 480, fogFar: 2100,
+  sun: { color: 0xfff2d6, intensity: 2.8, dir: [-0.45, 0.78, -0.42] }, hemi: { sky: 0xd6ecff, ground: 0x5a7a44, intensity: 0.8 },
+  water: 'water', trees: ['palm', 'palm', 'leaf', 'palm', 'leaf'], treeCount: 700, house: 'shack',
+  rock: { tone: [0.95, 0.95, 0.95], top: '#3f7a2e', topAmount: 0.55, base: 0.42 },
+  grass: { hue: 0.27, sat: 0.55, light: 0.5, count: 14000 }, bush: [0.18, 0.42, 0.14], leaf: [0.16, 0.44, 0.14], pine: [0.14, 0.36, 0.14],
+  paint: { ally: ['#4a5636', '#5b4a32', '#20241a'], enemy: ['#6b675c', '#4b4840', '#857c66'] },
+  walls: { plaster: 0xe8d3a8, roofSnow: false }, sand: 0xe6d29c,
+  tex: { layers: ['leafy_grass', 'gravelly_sand', 'gravelly_sand', 'aerial_rocks_02', 'sand_01', 'gravelly_sand'], scale: [4, 3, 3, 7, 5, 3],
+    tint: [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1]], rock: 'rock_boulder_dry', plaster: 'clay_plaster', plasterTint: 0xfff0dc, brightness: 1.1, rockBright: 1.5 },
+  dust: [0.85, 0.78, 0.6], trackMark: [0.55, 0.46, 0.3], clouds: { count: 26, opacity: 0.32, color: 0xffffff }, snowfall: false,
+};
+export const THEME_KEYS = ['valley', 'desert', 'snow', 'city', 'canyon', 'sakura', 'island'];

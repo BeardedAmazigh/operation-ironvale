@@ -93,6 +93,8 @@ export function battleComposition(config) {
 const BATTLE_TIME = 600;
 /** Proximity spotting: an enemy this close (m) is always spotted, even with no line of sight (behind a wall, a rock, a crest). */
 const PROXIMITY_SPOT = 50;
+/** A tank completely under water (Paradise Island's sea) is lost after this many seconds. */
+const DROWN_TIME = 20;
 /** Spawn offsets round each base (team 1 mirrored): the AI lineups of a normal battle. */
 const SLOTS = [[[-60, 6], [-36, -8], [-18, 16], [18, 16], [36, -8], [60, 6], [22, 42]], [[-60, 6], [-36, -8], [-14, 14], [16, 14], [38, -8], [62, 6], [0, 24], [-22, 44]]];
 export { SLOTS, NAMES, BATTLE_TIME };
@@ -200,7 +202,7 @@ class Game {
   makeWorld(key) {
     const T = THEMES[key], sc = this.scene;
     // a private battle builds the full map on every device (worldQuality = 1), so all screens share the same trees, rocks and bushes
-    const w = new World(sc, { seed: { valley: 11, desert: 23, snow: 37, city: 53, canyon: 67, sakura: 79 }[key], quality: this.worldQuality ?? this.quality, theme: key });
+    const w = new World(sc, { seed: { valley: 11, desert: 23, snow: 37, city: 53, canyon: 67, sakura: 79, island: 89 }[key], quality: this.worldQuality ?? this.quality, theme: key });
     w.builtQuality = this.worldQuality ?? this.quality;
     // night: moonlight, soft sky fill and blue fog (see NIGHT in lighting.js)
     const NI = NIGHT[key] || NIGHT.valley;
@@ -389,6 +391,7 @@ class Game {
         <div class="g-dlog" aria-live="polite"></div>
         <div class="g-dlstats" title="This battle: damage you dealt · damage your armour blocked · damage allies dealt to enemies you spotted or tracked"><span>DAMAGE <b class="s-dmg">0</b></span><span>BLOCKED <b class="s-blk">0</b></span><span>ASSISTED <b class="s-ast">0</b></span></div>
         <div class="g-lamp" title="You have been spotted">SPOTTED!</div>
+        <div class="g-drown" hidden></div>
         <div class="g-camo"></div>
         <div class="g-board" hidden></div>
         <canvas class="g-minimap" width="180" height="180"></canvas>
@@ -427,7 +430,7 @@ class Game {
     const $ = (s) => shell.querySelector(s);
     this.ui = {
       countA: $('.g-count.ally'), countE: $('.g-count.foe'), timer: $('.g-timer'), capA: $('.g-capbar .a'), capE: $('.g-capbar .e'), capTxt: $('.g-captxt'),
-      rosterA: $('.g-roster.ally'), rosterE: $('.g-roster.foe'), spec: $('.g-spec'), dlog: $('.g-dlog'), dlStats: $('.g-dlstats'), board: $('.g-board'), lamp: $('.g-lamp'), camo: $('.g-camo'), tankview: $('.g-tankview canvas'), kit: $('.g-kit'), repair: $('.g-repair'), repairKey: $('.g-repair kbd'), repairTxt: $('.g-repair small'), repairCd: $('.g-repcd'), mini: $('.g-minimap'), xhair: $('.g-xhair'), disp: $('.g-disp'), reload: $('.g-reload'),
+      rosterA: $('.g-roster.ally'), rosterE: $('.g-roster.foe'), spec: $('.g-spec'), dlog: $('.g-dlog'), dlStats: $('.g-dlstats'), board: $('.g-board'), lamp: $('.g-lamp'), drown: $('.g-drown'), camo: $('.g-camo'), tankview: $('.g-tankview canvas'), kit: $('.g-kit'), repair: $('.g-repair'), repairKey: $('.g-repair kbd'), repairTxt: $('.g-repair small'), repairCd: $('.g-repcd'), mini: $('.g-minimap'), xhair: $('.g-xhair'), disp: $('.g-disp'), reload: $('.g-reload'),
       xinfo: $('.g-xinfo'), lockon: $('.g-lockon'), lockd: $('.g-lockd span'), xtime: $('.g-xtime'), xmag: $('.g-xmag'), msgs: $('.g-msgs'), bars: $('.g-bars'), dmgdir: $('.g-dmgdir'), flash: $('.g-flash'), scope: $('.g-scope'), zoom: $('.g-zoom'),
       hp: $('.g-hp i'), hpTxt: $('.g-hp b'), speed: $('.g-speed b'), ammo: [...shell.querySelectorAll('.g-ammo button')], rl: $('.g-rl span'), mag: $('.g-mag'), pips: $('.g-pips'), acbar: $('.g-acbar i'), magTxt: $('.g-mag small'),
       tsides: [0, 1].map((t) => { const e = $(`.g-tside.${t ? 'foe' : 'ally'}`); return { fill: e.querySelector('.g-thp .f'), ghost: e.querySelector('.g-thp .g'), txt: e.querySelector('.g-thp b'), icons: e.querySelector('.g-ticons') }; }),
@@ -860,7 +863,7 @@ class Game {
         <tr><td>Mouse</td><td>Aim turret and gun</td></tr><tr><td>Right click</td><td>Auto-aim: lock the gun on the enemy under the reticle (aims at the tank's centre, no weak spots); right click again to release</td></tr><tr><td>Left click</td><td>Fire</td></tr><tr><td>${this.controls.primary('ap')} / ${this.controls.primary('he')}</td><td>Armour piercing / high explosive</td></tr>
         <tr><td>${this.controls.primary('sniper')} · wheel</td><td>Sniper view · zoom</td></tr><tr><td>${this.controls.primary('sniper')} (artillery)</td><td>Artillery view: the mouse moves the aim point over the map, the wheel sets the height; the line is the real shell path (red: blocked or out of range)</td></tr><tr><td>${this.controls.primary('reload')}</td><td>Reload the magazine early (autoloaders, autocannon)</td></tr><tr><td>${this.controls.primary('repair')}</td><td>Repair kit (fixes a broken track, 30 s cooldown)</td></tr><tr><td>${this.controls.primary('siege')}</td><td>Siege mode on/off (Swedish tank destroyer: much better accuracy and gun angles, crawling speed; 2 s to switch, no moving or firing meanwhile)</td></tr><tr><td>${this.controls.primary('mapSmaller')} · ${this.controls.primary('mapBigger')}</td><td>Minimap smaller / bigger (remembered)</td></tr><tr><td>Click (when destroyed)</td><td>Watch the next ally</td></tr><tr><td>${this.controls.primary('board')} (hold)</td><td>Scoreboard</td></tr><tr><td>${this.controls.primary('mute')}</td><td>Mute</td></tr><tr><td>Esc · ${this.controls.primary('pause')}</td><td>Pause</td></tr></table>
         <p>Tank destroyers have a fixed casemate: the gun only swings ±12°, so turn the hull to aim. They hit hardest, aim best and hide best, but reload slowly and have weak sides. A hit on a tank's front or rear wheel knocks its track off and immobilises it until repaired (automatically after 15 s, or instantly with the repair kit).</p>
-        <p>Spotting: you see enemies inside your view range minus their camouflage, if nothing blocks the line of sight; allies share what they spot. Scouts see furthest and hide best, heavies the least. Standing in a bush (+28%) or beside a tree you knocked down (+18%) boosts camo; moving lowers it for heavier tanks; firing cuts it sharply for 4 s. Any enemy within ${PROXIMITY_SPOT} m is spotted automatically, even behind a wall or a hill. The SPOTTED! lamp means the enemy can see you.</p>
+        <p>Spotting: you see enemies inside your view range minus their camouflage, if nothing blocks the line of sight; allies share what they spot. Scouts see furthest and hide best, heavies the least. Standing in a bush (+28%) or beside a tree you knocked down (+18%) boosts camo; moving lowers it for heavier tanks; firing cuts it sharply for 4 s. Deep water: a tank that goes completely under (Paradise Island's sea) floods and is lost after ${DROWN_TIME} s. Any enemy within ${PROXIMITY_SPOT} m is spotted automatically, even behind a wall or a hill. The SPOTTED! lamp means the enemy can see you.</p>
         <p>AI difficulty (Easy, Normal or Hard) is set on the battle screen: harder AI reacts faster and plays smarter (cover, flanking, focus fire, weak spots), never with better stats or knowledge of tanks its team hasn't spotted.</p>
         <p>Win by destroying all 7 enemies or by holding the flag circle until the capture bar fills (1.5 minutes; enemies inside freeze it; damaging a capturer knocks it back). AP penetrates armour; angled plates are effectively thicker and steep hits ricochet. Lower plates, sides and rear are weaker. HE barely penetrates but its blast damages tanks behind cover. The reticle turns green where your shell should penetrate.</p>`;
   }
@@ -1540,9 +1543,29 @@ class Game {
     this.presentDestroyed(v, attacker);
     if (this.state === 'playing') this.checkOutcome();
   }
+  /**
+   * Deep water: a tank whose turret roof is under the surface floods; after DROWN_TIME seconds it is lost (the host
+   * decides in a private battle; every screen keeps its own count for the warning).
+   */
+  updateDrowning(dt) {
+    const W = this.world.water, p = this.player;
+    for (const v of this.vehicles) {
+      const under = v.alive && W > v.pos.y + v.spec.dims.H + v.spec.dims.th;
+      v.underwater = under ? (v.underwater || 0) + dt : 0;
+      if (under && v.underwater >= DROWN_TIME && !this.netClient && this.state !== 'preview') { v.drowned = true; this.applyDamage(v, v.hp, null, null); }
+    }
+    const el = this.ui.drown;
+    if (!el) return;
+    const left = p?.alive && p.underwater > 0 && this.state !== 'preview' ? Math.max(0, DROWN_TIME - p.underwater) : -1;
+    if (left < 0) { if (!el.hidden) el.hidden = true; return; }
+    const txt = `UNDERWATER · FLOODED IN ${Math.ceil(left)} s · GET OUT`;
+    if (el.textContent !== txt) el.textContent = txt;
+    el.hidden = false;
+    el.classList.toggle('urgent', left < 6);
+  }
   /** A tank blows up: fireball, turret thrown, wreck; kill messages. */
   presentDestroyed(v, attacker) {
-    const c = v.center;
+    const c = v.center, drowned = !attacker && v.underwater >= DROWN_TIME - 1.5;
     this.fx.explosion(c, 1.6);
     this.audio.vehicleDestroyed(c);
     if (attacker === this.player && v.team !== this.player.team) this.audio.ui('kill');
@@ -1556,11 +1579,11 @@ class Game {
       this.msg(`${v.name.toUpperCase()} DESTROYED`, 'kill');
       this.dlog('out', 'kill', v, 'DESTROYED', 0);
     } else if (this.state === 'playing' && v !== this.player) {
-      this.msg(`${v.team === this.myTeam ? 'ALLY' : 'ENEMY'} ${v.name.split(' · ')[0].toUpperCase()} DESTROYED`, v.team === this.myTeam ? 'hurt' : 'saved');
+      this.msg(`${v.team === this.myTeam ? 'ALLY' : 'ENEMY'} ${v.name.split(' · ')[0].toUpperCase()} ${drowned ? 'SANK' : 'DESTROYED'}`, v.team === this.myTeam ? 'hurt' : 'saved');
     }
     if (v === this.player && this.state === 'playing') {
-      this.msg('YOUR VEHICLE WAS DESTROYED — WATCHING ALLIES', 'hurt');
-      this.dlog('in', 'kill', attacker, 'DESTROYED YOU', 0);
+      this.msg(drowned ? 'YOUR TANK FLOODED AND SANK — WATCHING ALLIES' : 'YOUR VEHICLE WAS DESTROYED — WATCHING ALLIES', 'hurt');
+      this.dlog('in', 'kill', attacker, drowned ? 'FLOODED' : 'DESTROYED YOU', 0);
       this.setSniper(false);
     }
   }
@@ -2385,6 +2408,7 @@ class Game {
       else v.update(dt);
       this.vehicleFx(v, dt);
     }
+    this.updateDrowning(dt);
     this.updateShells(dt);
     this.updateCapture(dt);
     if (this.state !== 'preview' && (this.spotT = (this.spotT || 0) - dt) <= 0) { this.spotT = 0.25; this.updateSpotting(); }
