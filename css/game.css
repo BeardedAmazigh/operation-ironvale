@@ -289,6 +289,15 @@ html.g-playing, html.g-playing body { overflow: hidden; }
 .g-roster.ally div { border-left: 2px solid #4cdb6a; }
 .g-roster.foe div { border-right: 2px solid #ff4d3a; }
 .g-roster div.me { color: var(--pri); }
+/* private battles: tanks driven by people (gold name, ◆ badge) */
+.g-hum { color: #ffd23f; font-style: normal; margin-right: 4px; text-shadow: 0 0 6px rgba(255, 210, 63, 0.55); }
+.g-roster div.human span { color: #ffd23f; }
+.g-roster div.human span::before { content: '◆ '; }
+.g-sb tr.human td:first-child { color: #ffd23f; }
+.g-ebar.human .g-tname { --tc: #ffd23f; font-size: 12.5px; }
+.g-ebar.human .g-tname b::before { content: '◆ '; }
+.g-ebar.human .g-tname svg { fill: var(--tb); }
+.g-ebar.human .g-tname b { padding: 1px 5px; border: 1px solid var(--tb); border-radius: 2px; background: rgba(0, 0, 0, 0.5); }
 .g-roster div.dead { opacity: 0.35; text-decoration: line-through; }
 .g-spec { position: absolute; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translateX(-50%); font: 700 13px var(--head); letter-spacing: 2px; color: var(--pri); white-space: nowrap; }
 .g-shell.dead .g-xhair, .g-shell.dead .g-ammo, .g-shell.dead .g-rl { visibility: hidden; }

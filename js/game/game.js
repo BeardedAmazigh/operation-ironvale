@@ -91,6 +91,8 @@ export function battleComposition(config) {
   return config.artillery ? [...base, 'spg'] : base;   // with artillery: 8 per team
 }
 const BATTLE_TIME = 600;
+/** Proximity spotting: an enemy this close (m) is always spotted, even with no line of sight (behind a wall, a rock, a crest). */
+const PROXIMITY_SPOT = 50;
 /** Spawn offsets round each base (team 1 mirrored): the AI lineups of a normal battle. */
 const SLOTS = [[[-60, 6], [-36, -8], [-18, 16], [18, 16], [36, -8], [60, 6], [22, 42]], [[-60, 6], [-36, -8], [-14, 14], [16, 14], [38, -8], [62, 6], [0, 24], [-22, 44]]];
 export { SLOTS, NAMES, BATTLE_TIME };
@@ -858,7 +860,7 @@ class Game {
         <tr><td>Mouse</td><td>Aim turret and gun</td></tr><tr><td>Right click</td><td>Auto-aim: lock the gun on the enemy under the reticle (aims at the tank's centre, no weak spots); right click again to release</td></tr><tr><td>Left click</td><td>Fire</td></tr><tr><td>${this.controls.primary('ap')} / ${this.controls.primary('he')}</td><td>Armour piercing / high explosive</td></tr>
         <tr><td>${this.controls.primary('sniper')} · wheel</td><td>Sniper view · zoom</td></tr><tr><td>${this.controls.primary('sniper')} (artillery)</td><td>Artillery view: the mouse moves the aim point over the map, the wheel sets the height; the line is the real shell path (red: blocked or out of range)</td></tr><tr><td>${this.controls.primary('reload')}</td><td>Reload the magazine early (autoloaders, autocannon)</td></tr><tr><td>${this.controls.primary('repair')}</td><td>Repair kit (fixes a broken track, 30 s cooldown)</td></tr><tr><td>${this.controls.primary('siege')}</td><td>Siege mode on/off (Swedish tank destroyer: much better accuracy and gun angles, crawling speed; 2 s to switch, no moving or firing meanwhile)</td></tr><tr><td>${this.controls.primary('mapSmaller')} · ${this.controls.primary('mapBigger')}</td><td>Minimap smaller / bigger (remembered)</td></tr><tr><td>Click (when destroyed)</td><td>Watch the next ally</td></tr><tr><td>${this.controls.primary('board')} (hold)</td><td>Scoreboard</td></tr><tr><td>${this.controls.primary('mute')}</td><td>Mute</td></tr><tr><td>Esc · ${this.controls.primary('pause')}</td><td>Pause</td></tr></table>
         <p>Tank destroyers have a fixed casemate: the gun only swings ±12°, so turn the hull to aim. They hit hardest, aim best and hide best, but reload slowly and have weak sides. A hit on a tank's front or rear wheel knocks its track off and immobilises it until repaired (automatically after 15 s, or instantly with the repair kit).</p>
-        <p>Spotting: you see enemies inside your view range minus their camouflage, if nothing blocks the line of sight; allies share what they spot. Scouts see furthest and hide best, heavies the least. Standing in a bush (+28%) or beside a tree you knocked down (+18%) boosts camo; moving lowers it for heavier tanks; firing cuts it sharply for 4 s. The SPOTTED! lamp means the enemy can see you.</p>
+        <p>Spotting: you see enemies inside your view range minus their camouflage, if nothing blocks the line of sight; allies share what they spot. Scouts see furthest and hide best, heavies the least. Standing in a bush (+28%) or beside a tree you knocked down (+18%) boosts camo; moving lowers it for heavier tanks; firing cuts it sharply for 4 s. Any enemy within ${PROXIMITY_SPOT} m is spotted automatically, even behind a wall or a hill. The SPOTTED! lamp means the enemy can see you.</p>
         <p>AI difficulty (Easy, Normal or Hard) is set on the battle screen: harder AI reacts faster and plays smarter (cover, flanking, focus fire, weak spots), never with better stats or knowledge of tanks its team hasn't spotted.</p>
         <p>Win by destroying all 7 enemies or by holding the flag circle until the capture bar fills (1.5 minutes; enemies inside freeze it; damaging a capturer knocks it back). AP penetrates armour; angled plates are effectively thicker and steep hits ricochet. Lower plates, sides and rear are weaker. HE barely penetrates but its blast damages tanks behind cover. The reticle turns green where your shell should penetrate.</p>`;
   }
@@ -954,6 +956,8 @@ class Game {
     const f = (n) => n.toLocaleString('en-US');
     el.querySelector('.s-dmg').textContent = f(v[0]); el.querySelector('.s-blk').textContent = f(v[1]); el.querySelector('.s-ast').textContent = f(v[2]);
   }
+  /** A tank driven by a person in a private battle (the host or a player), not by the AI. */
+  isHuman(v) { return !!this.net && v.owner >= 0; }
   vehicleScore(v) { return Math.round(v.stats.damage + v.stats.kills * 400 + v.stats.blocked * 0.3); }
   scoreboardHtml() {
     const all = this.vehicles.filter((v) => v.stats);
@@ -963,17 +967,18 @@ class Game {
       const tot = rows.reduce((a, v) => ({ dmg: a.dmg + v.stats.damage, kills: a.kills + v.stats.kills }), { dmg: 0, kills: 0 });
       return `<table class="g-sb ${team === this.myTeam ? 'ally' : 'foe'}"><caption>${team === this.myTeam ? 'Your team' : 'Enemy team'} <span>${Math.round(tot.dmg).toLocaleString('en-US')} dmg · ${tot.kills} kills</span></caption>
         <thead><tr><th>Commander</th><th>Tank</th><th>Damage</th><th>Blocked</th><th>Kills</th><th>Hits</th><th>Score</th></tr></thead><tbody>
-        ${rows.map((v) => `<tr class="${v.alive ? '' : 'dead'} ${v === this.player ? 'me' : ''}">
-          <td>${v === mvp ? '<span class="g-mvp">MVP</span> ' : ''}${v.name.split(' · ')[0]}</td><td>${v.spec.name}</td>
+        ${rows.map((v) => `<tr class="${v.alive ? '' : 'dead'} ${v === this.player ? 'me' : ''} ${this.isHuman(v) ? 'human' : ''}">
+          <td>${v === mvp ? '<span class="g-mvp">MVP</span> ' : ''}${this.isHuman(v) ? '<span class="g-hum" title="Player">◆</span>' : ''}${v.name.split(' · ')[0]}</td><td>${v.spec.name}</td>
           <td>${Math.round(v.stats.damage).toLocaleString('en-US')}</td><td>${Math.round(v.stats.blocked).toLocaleString('en-US')}</td>
           <td>${v.stats.kills}</td><td>${v.stats.hits}/${v.stats.shots}</td><td><b>${this.vehicleScore(v).toLocaleString('en-US')}</b></td></tr>`).join('')}
         </tbody></table>`;
     };
-    return `<div class="g-sbwrap">${table(this.myTeam)}${table(1 - this.myTeam)}</div><p class="g-sbdiff">AI difficulty: <b>${DIFFICULTY[this.difficulty].label}</b></p>`;
+    return `<div class="g-sbwrap">${table(this.myTeam)}${table(1 - this.myTeam)}</div><p class="g-sbdiff">${this.net ? '<span class="g-hum">◆</span> Player · ' : ''}AI difficulty: <b>${DIFFICULTY[this.netDiff || this.difficulty].label}</b></p>`;
   }
   showBoard(on) {
     const b = this.ui.board;
     if (on) { b.innerHTML = `<div class="g-panel">${this.scoreboardHtml()}</div>`; b.hidden = false; } else b.hidden = true;
+    this.ui.bars.style.visibility = on ? 'hidden' : '';     // tank labels would draw over the list
   }
 
   msg(text, kind) {
@@ -1650,13 +1655,14 @@ class Game {
       for (const obs of this.vehicles) {
         if (obs === this.player && obs.alive && obs.team !== target.team) {      // your own spotting (assist credit)
           const view = obs.spec.view, spotDist = Math.max(50, view - (view - 50) * camo);
-          if (obs.pos.distanceTo(target.pos) <= spotDist && this.sightLine(obs, target)) { target.spottedByPlayer = t + 2; target.spottedBy[obs.team] = t + 2; }
+          const d = obs.pos.distanceTo(target.pos);
+          if (d <= PROXIMITY_SPOT || (d <= spotDist && this.sightLine(obs, target))) { target.spottedByPlayer = t + 2; target.spottedBy[obs.team] = t + 2; }
           continue;
         }
         if (!obs.alive || obs.team === target.team || target.spottedBy[obs.team] > t + 1.5) continue;
         const d = obs.pos.distanceTo(target.pos), view = obs.spec.view;
         const spotDist = Math.max(50, view - (view - 50) * camo);
-        if (d <= spotDist && this.sightLine(obs, target)) target.spottedBy[obs.team] = t + 2;
+        if (d <= PROXIMITY_SPOT || (d <= spotDist && this.sightLine(obs, target))) target.spottedBy[obs.team] = t + 2;
       }
     }
     const now = this.player.alive && this.player.spottedBy[E] > t;
@@ -2147,7 +2153,7 @@ class Game {
     if ((this.frameN || 0) % 5 === 0) { this.updateTeamBar(); this.updateDlStats(); }
     if ((this.frameN || 0) % 3 === 0) this.world.seeThroughBushes(this.player?.alive ? this.player.pos : null, this.player?.radius * 0.4);
     if ((this.frameN || 0) % 10 === 0) {
-      const row = (v) => `<div class="${v.alive ? '' : 'dead'}${v === this.player ? ' me' : ''}${v.team !== this.myTeam && v.alive && !(v.spottedBy[this.myTeam] > this.time) ? ' unseen' : ''}"><span>${v.name.split(' · ')[0]}</span><small>${v.spec.name.split(' ')[0]}</small><i style="width:${(v.hp / v.spec.hp) * 100}%"></i></div>`;
+      const row = (v) => `<div class="${v.alive ? '' : 'dead'}${v === this.player ? ' me' : ''}${this.isHuman(v) ? ' human' : ''}${v.team !== this.myTeam && v.alive && !(v.spottedBy[this.myTeam] > this.time) ? ' unseen' : ''}"><span>${v.name.split(' · ')[0]}</span><small>${v.spec.name.split(' ')[0]}</small><i style="width:${(v.hp / v.spec.hp) * 100}%"></i></div>`;
       this.ui.rosterA.innerHTML = this.vehicles.filter((v) => v.team === this.myTeam).map(row).join('');
       this.ui.rosterE.innerHTML = this.vehicles.filter((v) => v.team !== this.myTeam).map(row).join('');
     }
@@ -2175,7 +2181,11 @@ class Game {
         this.ui.bars.appendChild(el); this.barPool.push(el);
       }
       const P = el.parts, ic = clsIcon(v), hpK = `${Math.round(v.hp)}/${v.spec.hp}`, dK = Math.round(d / 5) * 5;
-      if (el.v !== v) { el.v = v; el.classList.toggle('ally', v.team === this.myTeam); P.use.setAttribute('href', `#tic-${ic}`); P.name.textContent = v.spec.name; el.title = v.name; }
+      if (el.v !== v) {
+        el.v = v; const hu = this.isHuman(v);
+        el.classList.toggle('ally', v.team === this.myTeam); el.classList.toggle('human', hu);
+        P.use.setAttribute('href', `#tic-${ic}`); P.name.textContent = hu ? v.name.split(' · ')[0] : v.spec.name; el.title = v.name;
+      }
       if (el.hpK !== hpK) { el.hpK = hpK; P.hp.textContent = `${Math.round(v.hp)} / ${v.spec.hp}`; P.bar.style.width = `${(v.hp / v.spec.hp) * 100}%`; el.classList.toggle('low', v.hp < v.spec.hp * 0.3); }
       if (el.dK !== dK) { el.dK = dK; P.dist.textContent = `${dK} m`; }
       el.style.display = '';
@@ -2206,6 +2216,7 @@ class Game {
       }
       g.fillStyle = v.team === this.myTeam ? '#4cdb6a' : '#ff4d3a';
       g.beginPath(); g.arc(x, y, 4, 0, 6.283); g.fill();
+      if (this.isHuman(v)) { g.strokeStyle = '#ffd23f'; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, 6, 0, 6.283); g.stroke(); g.lineWidth = 1; }
     }
     const p = this.player, [px, py] = toM(p.pos.x, p.pos.z);
     if (p.alive) { g.strokeStyle = 'rgba(255,255,255,0.35)'; g.setLineDash([3, 3]); g.beginPath(); g.arc(px, py, (p.spec.view / MAP) * S, 0, 6.283); g.stroke(); g.setLineDash([]); }
