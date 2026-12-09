@@ -725,12 +725,13 @@ export class Vehicle {
     const belly = w.bumpAt(this.pos.x, this.pos.z, this.climb) - 0.45; // rock caught between the tracks scrapes the hull
     if (belly > 0 && belly + 0.45 > bump) bump = belly + 0.45;
     const slopeSin = (hf - hb) / (d.L * 0.9), sideSin = (hl - hr) / (d.W * 0.9);
-    const mobK = siegeK ? 1 + (H.siegeSpeed - 1) * siegeK : 1;   // siege mode: crawling speed only
+    const wMob = this.game?.weatherMobility ?? 1;                // a blizzard: everyone drives slower
+    const mobK = (siegeK ? 1 + (H.siegeSpeed - 1) * siegeK : 1) * wMob;   // siege mode: crawling speed only
     let want = th > 0 ? th * s.maxF * mobK * gt[0] : th * s.maxR * mobK * gt[0];
     if (air) want = this.speed;                                 // tracks spin in the air: speed is just carried
     want *= 1 - 0.3 * Math.abs(steer);                         // turning bleeds speed
     const speeding = Math.abs(want) > Math.abs(this.speed) && Math.sign(want || 1) === Math.sign(this.speed || want || 1);
-    const rate = (speeding ? s.accel * gt[1] : 8 * gt[1]) * dt;
+    const rate = (speeding ? s.accel * gt[1] * wMob : 8 * gt[1]) * dt;
     this.speed += Math.max(-rate, Math.min(rate, want - this.speed));
     // canyon cliffs (over ~45 deg): the tracks can't climb them, the tank stalls and slides back
     // (Paradise Island is harder still: tracks give up at ~30 deg, so its mountains are only climbed on their ramps)
