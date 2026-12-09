@@ -5,8 +5,9 @@ import { paperMaterial, paperize, chamferBox, decalMaterial, trackTexture } from
 import { RunningGear } from './trackgear.js';
 import * as HABICHT from './models/habicht.js';
 import * as GREIF from './models/greif.js';
+import * as BOLLWERK from './models/bollwerk.js';
 /** Tanks with their own hand-built model (spec.dims.model): hull/turret/gun fittings, materials, turret outline. */
-const MODELS = { habicht: HABICHT, greif: GREIF };
+const MODELS = { habicht: HABICHT, greif: GREIF, bollwerk: BOLLWERK };
 
 import { SPECS } from './nations.js';
 export { SPECS };
@@ -29,6 +30,7 @@ const TURRETS = {
   // own models: sloped walls from this ring outline up to the module's TOP outline (js/game/models/)
   habicht: HABICHT.BOTTOM,
   greif: GREIF.BOTTOM,
+  bollwerk: BOLLWERK.BOTTOM,
 };
 const BEVEL = { round: [0.14, 0.12, 4], cast: [0.15, 0.13, 4], dome: [0.24, 0.2, 5] };
 
@@ -248,23 +250,23 @@ function buildModel(spec, team) {
     // bent front mudguard and rear flap
     const fg = add(chamferBox(0.5, 0.05, fw, 0.02), paint, rg, [tx1 + R * 0.75, trackTop - 0.02, fz]); fg.rotation.z = -0.4;
     add(chamferBox(0.06, 0.32, fw, 0.02), paint, rg, [tx0 - R * 0.55, trackTop - 0.1, fz]);
-    // toolbox and a pioneer tool on the fender
-    add(chamferBox(L * 0.16, 0.26, fw * 0.62, 0.03), N.shade, rg, [-L * 0.27, trackTop + 0.21, s * (d.W / 2 - fw * 0.36 + 0.06)]);
-    add(chamferBox(L * 0.2, 0.05, 0.1, 0.012), M.steel, rg, [L * 0.04, trackTop + 0.11, s * (d.W / 2 + 0.0)]);
-    add(chamferBox(0.16, 0.05, 0.16, 0.012), M.dark, rg, [L * 0.04 + L * 0.1 + 0.06, trackTop + 0.11, s * (d.W / 2 + 0.0)]);
+    // toolbox and a pioneer tool on the fender (not on models whose hull or skirts cover the fenders)
+    if (!MD?.NO_FENDER_KIT) add(chamferBox(L * 0.16, 0.26, fw * 0.62, 0.03), N.shade, rg, [-L * 0.27, trackTop + 0.21, s * (d.W / 2 - fw * 0.36 + 0.06)]);
+    if (!MD?.NO_FENDER_KIT) add(chamferBox(L * 0.2, 0.05, 0.1, 0.012), M.steel, rg, [L * 0.04, trackTop + 0.11, s * (d.W / 2 + 0.0)]);
+    if (!MD?.NO_FENDER_KIT) add(chamferBox(0.16, 0.05, 0.16, 0.012), M.dark, rg, [L * 0.04 + L * 0.1 + 0.06, trackTop + 0.11, s * (d.W / 2 + 0.0)]);
     if (spec.nation === 'ussr') for (const xx of [-L * 0.4, -L * 0.3 - 0.1]) { // external fuel drums
       add(cylX(0.2, 0.2, 0.55, 10), N.shade, rg, [xx + 0.95, trackTop + 0.28, s * (d.W / 2 - 0.26)], smooth);
       for (const e of [-0.2, 0.2]) add(cylX(0.215, 0.215, 0.04, 10), paint, rg, [xx + 0.95 + e, trackTop + 0.28, s * (d.W / 2 - 0.26)], smooth);
     }
     // headlight: housing, warm lens and a guard
     const hx = tx1 + R * 0.15, hy = trackTop + 0.24, hzz = s * (d.W / 2 - tw * 0.55);
-    if (spec.reward) add(chamferBox(0.08, 0.06, 0.4, 0.01), M.eye, rg, [hx + 0.12, hy - 0.06, hzz], smooth);
+    if (MD?.NO_FENDER_KIT) { /* the model places its own lights */ } else if (spec.reward) add(chamferBox(0.08, 0.06, 0.4, 0.01), M.eye, rg, [hx + 0.12, hy - 0.06, hzz], smooth);
     else {
       add(cylX(0.16, 0.13, 0.26, 10), M.dark, rg, [hx, hy, hzz], smooth);
       add(cylX(0.135, 0.135, 0.03, 10), M.glass, rg, [hx + 0.14, hy, hzz], smooth);
       add(chamferBox(0.04, 0.3, 0.04, 0.01), M.steel, rg, [hx + 0.16, hy - 0.02, hzz + s * 0.14]);
     }
-    add(chamferBox(0.06, 0.2, 0.06, 0.01), M.steel, rg, [hx - 0.02, hy - 0.2, hzz]);
+    if (!MD?.NO_FENDER_KIT) add(chamferBox(0.06, 0.2, 0.06, 0.01), M.steel, rg, [hx - 0.02, hy - 0.2, hzz]);
     // German side skirts
     if (d.skirts) {
       const segs = Math.max(4, Math.round(fl / 1.1)), sl = fl / segs;

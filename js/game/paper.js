@@ -86,7 +86,12 @@ export function paperMaterial(color, { map = null, emissive = 0x000000, emissive
       .replace('#include <common>', `#include <common>
         uniform float pGrain; uniform float pInk; uniform float pFold; uniform float pScale;` + (camo ? 'uniform vec3 pCamoA; uniform vec3 pCamoB; uniform float pCamoS;' : '') + SHADER_HEAD)
       .replace('#include <map_fragment>', `#include <map_fragment>
-        ${camo ? `{
+        ${camo && camo[3] === 'stripes' ? `{
+          // diagonal band camo: wide slanted stripes with slightly wavy edges
+          float sb = (vOP.x * 0.62 + vOP.y * 1.0 - vOP.z * 0.18) * pCamoS + pNoise(vOP * 0.8) * 0.55;
+          float fb = fract(sb * 0.5);
+          if (fb > 0.66) diffuseColor.rgb = pCamoB; else if (fb > 0.56) diffuseColor.rgb = pCamoA;
+        }` : camo ? `{
           // splinter camo: 3D Voronoi cells cut the paint into angular patches with straight edges
           vec3 cp = vOP * pCamoS, ci = floor(cp), cf = fract(cp); float best = 9.0, id = 0.0;
           for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
@@ -112,7 +117,7 @@ export function paperMaterial(color, { map = null, emissive = 0x000000, emissive
           }
         }`);
   };
-  m.customProgramCacheKey = () => (camo ? 'paper-camo' : 'paper');
+  m.customProgramCacheKey = () => (camo ? `paper-camo-${camo[3] || 'splinter'}` : 'paper');
   return m;
 }
 

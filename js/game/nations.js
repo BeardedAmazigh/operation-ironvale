@@ -200,6 +200,10 @@ export const NATIONS = {
         Object.assign(s.dims, { model: 'habicht', turret: 'habicht', skirts: false, H: 1.45, wheelR: 0.4, wheels: 5, tl: 2.8, tw: 2.2, th: 0.76, tx: -0.05 });
       },
       // Greif: its own model (js/game/models/greif.js): long hull on seven road wheels, wedge turret, thermal-sleeve gun
+      // Bollwerk: its own model (js/game/models/bollwerk.js): Maus-sized super-heavy, armoured skirts, box turret
+      heavy(s) {
+        Object.assign(s.dims, { model: 'bollwerk', turret: 'bollwerk', skirts: false, L: 9.2, W: 4.0, H: 2.15, trackW: 0.78, wheelR: 0.36, wheels: 10, tl: 4.3, tw: 3.1, th: 1.3, tx: -0.55 });
+      },
       medium(s) {
         Object.assign(s.dims, { model: 'greif', turret: 'greif', skirts: false, L: 6.9, wheelR: 0.36, wheels: 7, tl: 3.2, tw: 2.5, th: 0.82, tx: -0.25 });
       },
