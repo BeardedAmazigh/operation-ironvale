@@ -69,15 +69,18 @@ function halfSection(d) {
 }
 
 /** Rounded cast nose: the glacis rolls down into the lower plate, and the whole front curves back toward the sides. */
-export function shellGeometry(d) {
-  const noseY = 0.78;
-  return loftShell(d, { half: halfSection(d), noseY, runG: 1.55, lfpRun: 0.55, curve: 1.6, round: 0.55,
-    rearTopRun: 0.3, rearTopDrop: 0.08, rearBotRun: 0.4, rearBotRise: 0.3 });
+export function shellGeometry(d, o = {}) {
+  return loftShell(d, { half: halfSection(d), noseY: 0.78, runG: 1.55, lfpRun: 0.55, curve: 1.6, round: 0.55,
+    rearTopRun: 0.3, rearTopDrop: 0.08, rearBotRun: 0.4, rearBotRise: 0.3, ...o });
 }
 
-export function hull(C) {
+/**
+ * The hull and its fittings. o (Goliath): shell = loft options over the Liberty's, boxes = fender boxes [x, length,
+ * height], jerrycans / tube false leave those out.
+ */
+export function hull(C, o = {}) {
   const { add, smooth, proxy, M, HM: Hm, d, L, H, innerHalf, body, rg } = C;
-  const S = shellGeometry(d), { noseY, runG, yTop, px } = S;
+  const S = shellGeometry(d, o.shell), { noseY, runG, yTop, px } = S;
   add(S.geo, Hm.paint, body);
   for (const [zone, g] of shellPlates(S.geo, noseY)) proxy(g, zone, body);
   const W2 = d.W / 2, ft = 2 * (d.wheelR + 0.1) + 0.03, fw = d.trackW + 0.12, fz = W2 - d.trackW / 2 + 0.03;
@@ -122,14 +125,14 @@ export function hull(C) {
   const fy = ft + 0.09, sz = W2 - 0.2;
   for (const sg of [-1, 1]) {
     const z = sg * sz;
-    for (const [bx, bl, bh] of [[d.tx + d.tl * 0.5 - 0.15, 0.85, 0.36], [d.tx - d.tl * 0.45, 0.95, 0.36], [-L / 2 + 0.55, 0.5, 0.3]]) {
+    for (const [bx, bl, bh] of o.boxes || [[d.tx + d.tl * 0.5 - 0.15, 0.85, 0.36], [d.tx - d.tl * 0.45, 0.95, 0.36], [-L / 2 + 0.55, 0.5, 0.3]]) {
       add(chamferBox(bl, bh, 0.34, 0.03), Hm.paint, body, [bx, fy + bh / 2, z]);
       add(chamferBox(bl + 0.02, 0.04, 0.36, 0.01), Hm.shade, body, [bx, fy + bh - 0.05, z]);
       for (const e of [-0.3, 0.3]) add(chamferBox(0.04, bh + 0.02, 0.36, 0.01), Hm.strap, body, [bx + e * bl, fy + bh / 2, z]);
     }
     const jx = d.tx - d.tl * 0.05;
-    for (let k = 0; k < 2; k++) { add(chamferBox(0.16, 0.34, 0.26, 0.025), Hm.shade, body, [jx + k * 0.19, fy + 0.17, z]); add(chamferBox(0.04, 0.05, 0.05, 0.01), M.dark, body, [jx + k * 0.19, fy + 0.36, z]); }
-    add(cylX(0.06, 0.06, 0.9, 8), Hm.paint, body, [d.tx + d.tl * 0.17, fy + 0.08, z], smooth);
+    if (o.jerrycans !== false) for (let k = 0; k < 2; k++) { add(chamferBox(0.16, 0.34, 0.26, 0.025), Hm.shade, body, [jx + k * 0.19, fy + 0.17, z]); add(chamferBox(0.04, 0.05, 0.05, 0.01), M.dark, body, [jx + k * 0.19, fy + 0.36, z]); }
+    if (o.tube !== false) add(cylX(0.06, 0.06, 0.9, 8), Hm.paint, body, [d.tx + d.tl * 0.17, fy + 0.08, z], smooth);
   }
   // engine deck: a big louvred grille across the deck, a smaller one ahead, filler caps
   const gx = -L / 2 + 0.95;
