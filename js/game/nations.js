@@ -217,6 +217,13 @@ export const NATIONS = {
     camo: { pattern: 'bands', valley: ['#5b5c3a', '#2b2b23', '#6f5b3d'], desert: ['#c4a87b', '#6f5b3d', '#2b2b23'], snow: ['#e0e4e5', '#5b5c3a', '#2b2b23'] },
     perClass: {
       // Liberty: its own model (js/game/models/liberty.js): rounded cast hull and turret, wide fenders, six road wheels
+      // Longbow: its own model (js/game/models/longbow.js): the Goliath's hull family, a big angular turret set well back
+      td(s) {
+        Object.assign(s.dims, { model: 'longbow', turret: 'longbow', skirts: false, H: 1.45, wheels: 6, wheelR: 0.37, tl: 3.0, tw: 2.45, th: 0.88, tx: -0.75 });
+        // the long glacis at about 20° from horizontal, a shorter, steeper lower plate, the turret's sloped front:
+        // plates rescaled for the same effective thickness as the old shapes
+        Object.assign(s.armor, { ufp: Math.round(s.armor.ufp * 0.654), lfp: 98 /* the 80 mm floor x 1.23 */, tfront: Math.round(s.armor.tfront * 0.816), side: Math.round(s.armor.side * 0.93) });
+      },
       // Goliath: its own model (js/game/models/goliath.js): long low hull on six big road wheels, big rounded turret set back
       heavy(s) {
         Object.assign(s.dims, { model: 'goliath', turret: 'goliath', skirts: false, H: 1.5, wheels: 6, wheelR: 0.4, tl: 3.25, tw: 2.5, th: 0.95, tx: -0.8 });

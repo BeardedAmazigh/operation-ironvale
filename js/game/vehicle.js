@@ -15,8 +15,9 @@ import * as ZARNITSA from './models/zarnitsa.js';
 import * as STRIZH from './models/strizh.js';
 import * as LIBERTY from './models/liberty.js';
 import * as GOLIATH from './models/goliath.js';
+import * as LONGBOW from './models/longbow.js';
 /** Tanks with their own hand-built model (spec.dims.model): hull/turret/gun fittings, materials, turret outline. */
-const MODELS = { habicht: HABICHT, greif: GREIF, bollwerk: BOLLWERK, speer: SPEER, donner: DONNER, volkov: VOLKOV, kolos: KOLOS, molot: MOLOT, zarnitsa: ZARNITSA, strizh: STRIZH, liberty: LIBERTY, goliath: GOLIATH };
+const MODELS = { habicht: HABICHT, greif: GREIF, bollwerk: BOLLWERK, speer: SPEER, donner: DONNER, volkov: VOLKOV, kolos: KOLOS, molot: MOLOT, zarnitsa: ZARNITSA, strizh: STRIZH, liberty: LIBERTY, goliath: GOLIATH, longbow: LONGBOW };
 
 import { SPECS } from './nations.js';
 export { SPECS };
