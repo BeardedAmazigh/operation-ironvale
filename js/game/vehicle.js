@@ -649,6 +649,8 @@ export function previewModel(key, team = 0) { return buildModel(SPECS[key], team
 const G = 9.81;
 // hull suspension (per unit mass): ~1.4 Hz natural frequency and ~45% of critical damping, like torsion bars with
 // dampers on the front and rear wheels. Preloaded to carry the hull's weight at rest; it can push but never pull.
+// engine power to weight (hp per tonne, like real tanks of each class); about 65% of it reaches the tracks
+const POWER = { light: 24, medium: 19, heavy: 14, td: 17, spg: 16 }, DRIVE_EFF = 0.65;
 const SUS_K = 80, SUS_C = 8, SUS_DROOP = 0.2, SUS_BUMP = 0.2;   // droop: hull rise before the wheels leave the ground; bump: travel to the stops
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const GROUND = { 0: [1, 1], 4: [1, 1], 1: [0.62, 0.7], 2: [0.45, 0.55], 3: [0.85, 0.9], 5: [1.08, 1.05] }; // [speed factor, traction]
@@ -755,7 +757,12 @@ export class Vehicle {
     want *= 1 - 0.3 * Math.abs(steer);                         // turning bleeds speed
     const speeding = Math.abs(want) > Math.abs(this.speed) && Math.sign(want || 1) === Math.sign(this.speed || want || 1);
     const grip = air ? 0 : Math.min(1, this.load ?? 1);         // a hull gone light over a crest has less grip
-    const rate = (speeding ? s.accel * gt[1] * wMob : 8 * gt[1]) * dt * (air ? 1 : 0.25 + 0.75 * grip);
+    // pulling force (per kg): the engine's power (P = F·v) at speed, in low gear the tracks' grip (~0.7 g: a real
+    // tank climbs ~30°, slowly). The class's acceleration (s.accel) caps the net gain, on top of holding the slope
+    const pw = ((s.power || POWER[s.cls] || 18) * 745.7 * DRIVE_EFF) / 1000 * mobK;     // W per kg at the tracks
+    const uphill = Math.max(0, G * slopeSin * Math.sign(want || this.speed || 1));
+    const pullA = Math.min(0.7 * G * gt[1], pw / Math.max(1, Math.abs(this.speed)), s.accel * gt[1] * wMob + uphill);
+    const rate = (speeding ? pullA : 8 * gt[1]) * dt * (air ? 1 : 0.25 + 0.75 * grip);
     // wheelspin: pulling away hard on loose or slippery ground the tracks run faster than the tank moves
     const pull = speeding && !air ? Math.min(6, Math.abs(want - this.speed)) * Math.sign(want) : 0;
     // in the air the unloaded tracks run free: they spin up to what the throttle asks (and scrub it off on landing)
@@ -766,7 +773,7 @@ export class Vehicle {
     // (Paradise Island is harder still: tracks give up at ~30 deg, so its mountains are only climbed on their ramps)
     const stall = w.island ? 0.5 : 0.7;
     if ((w.canyon || w.sakura || w.island) && !air && Math.abs(slopeSin) > stall && this.speed * slopeSin > 0) { this.speed *= Math.exp(-dt * 9); this.speed -= Math.sign(slopeSin) * 1.5 * dt; }
-    const gAlong = -G * slopeSin * (w.island ? 0.8 : 0.55);     // gravity along the slope (island: climbs are a real grind)
+    const gAlong = -G * slopeSin;                               // gravity along the slope, in full: climbs cost the engine real power
     if (!air && (Math.abs(gAlong) > 0.6 || Math.abs(this.speed) > 0.2)) this.speed += gAlong * dt;
     if (this.flip) this.speed *= Math.exp(-dt * 3);             // on its side or roof: scrapes to a stop
     // crawling over rocks: the hull's weight grinds on them; lighter tanks get bounced around more
@@ -816,10 +823,18 @@ export class Vehicle {
     const rT = Math.atan2(hl - hr, d.W * 0.9) + Math.max(-0.03, Math.min(0.03, this.yawRate * this.speed * 0.004));
     if (this.flip) this.updateFlip(dt, ground, pT, rT);
     else {
-      const gap = this.pos.y - ground;                            // + hull above its rest height over this ground
+      // the ground the suspension stands on: a rock or a step rises no faster than the track can wrap over it and
+      // lift the hull (about the driving speed up a 50° face), so the springs don't fire the hull off a boulder;
+      // where the ground falls away there's no such limit (the hull falls under gravity)
+      const gPrev = this.gRef, lift = (Math.abs(this.speed) * 1.2 + 0.6) * dt;
+      this.gRef = gPrev === undefined || ground < gPrev || ground - gPrev > 3 ? ground : Math.min(ground, gPrev + lift);   // (> 3 m: placed or righted)
+      const gap = this.pos.y - this.gRef;                         // + hull above its rest height over this ground
+      // how fast that ground moves up under the hull: the damper works against it
+      const gr = dt > 0 && gPrev !== undefined ? (this.gRef - gPrev) / dt : 0;
+      this.groundV = (this.groundV || 0) + (Math.max(-20, Math.min(20, gr)) - (this.groundV || 0)) * Math.min(1, dt * 20);
       if (gap < SUS_DROOP) {                                      // wheels on the ground: the suspension carries the hull
-        if (this.air) this.land(this.riseF - this.vy, pT, rT);
-        const acc = Math.max(0, G - SUS_K * gap + SUS_C * (this.riseF - this.vy));   // spring + damper, push only
+        if (this.air) this.land(this.groundV - this.vy, pT, rT);
+        const acc = Math.max(0, G - SUS_K * gap + SUS_C * (this.groundV - this.vy));   // spring + damper, push only
         this.load = acc / G;
         this.vy += (acc - G) * dt;
       } else {                                                    // wheels off the ground: free flight
@@ -833,10 +848,10 @@ export class Vehicle {
         }
       }
       this.pos.y += this.vy * dt;
-      if (this.pos.y < ground - SUS_BUMP) {                      // bottomed out on the bump stops: a hard, dead stop
-        const impact = this.riseF - this.vy;
-        this.pos.y = ground - SUS_BUMP;
-        if (impact > 0) { this.vy = this.riseF; if (impact > 3) this.game.onLand?.(this, impact); }
+      if (this.pos.y < this.gRef - SUS_BUMP) {                   // bottomed out on the bump stops: a hard, dead stop
+        const impact = this.groundV - this.vy;
+        this.pos.y = this.gRef - SUS_BUMP;
+        if (impact > 0) { this.vy = this.groundV; if (impact > 3) this.game.onLand?.(this, impact); }
       }
       if (this.air) this.airT += dt;
       if (!this.air) {                                            // suspension: hull follows the ground's slope
@@ -952,7 +967,7 @@ export class Vehicle {
     const f = { t: 0, roll: 0, pitch: 0, lift: 0 };
     if (rollFlip) { f.roll = Math.sign(this.roll || 1) * (roof ? Math.PI : Math.PI / 2); f.lift = roof ? d.H + d.th : d.W / 2; }
     else { f.pitch = Math.sign(this.pitch || 1) * Math.PI; f.lift = d.H + d.th; }
-    this.flip = f; this.air = false; this.vy = 0;
+    this.flip = f; this.air = false; this.vy = 0; this.gRef = undefined;
     this.game.onFlip?.(this);
   }
   updateFlip(dt, ground, pT, rT) {
