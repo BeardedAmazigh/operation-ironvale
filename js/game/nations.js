@@ -171,6 +171,13 @@ export const NATIONS = {
     shape: { turret: 'dome', pike: true, ufp: 20, td: { turret: 'casemate', tx: -1.0 }, dims: { H: 0.9, th: 0.82, tw: 1.06 } },
     camo: { pattern: 'soviet', valley: ['#4a5a30', '#3b4826', '#57673a'], desert: ['#b9a273', '#8f7a52', '#c9b386'], snow: ['#e4e8e9', '#4a5a30', '#cfd5d6'] },
     perClass: {
+      // Strizh: its own model (js/game/models/strizh.js): long low hull on seven road wheels, low wide faceted turret set back
+      light(s) {
+        Object.assign(s.dims, { model: 'strizh', turret: 'strizh', pike: false, skirts: false, wheels: 7, wheelR: 0.28, trackW: 0.52, tl: 2.5, tw: 1.95, th: 0.5, tx: -0.41, gunH: 0.55 });
+        // the long shallow glacis, the tall steep lower plate, the wedge turret front and the vertical side plates:
+        // plates rescaled for the same effective thickness as the old shapes
+        Object.assign(s.armor, { ufp: Math.round(s.armor.ufp * 0.81), lfp: Math.round(s.armor.lfp * 1.68), tfront: Math.round(s.armor.tfront * 0.78), side: Math.round(s.armor.side * 0.86) });
+      },
       // Volkov: its own model (js/game/models/volkov.js): low hull with thin skirts over six road wheels, wide faceted dome
       medium(s) {
         Object.assign(s.dims, { model: 'volkov', turret: 'volkov', pike: false, skirts: false, H: 1.4, wheels: 6, tl: 3.0, tw: 2.7, th: 0.74 });
