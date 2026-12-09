@@ -18,15 +18,17 @@ export function shellGeometry(d, o) {
   const L = d.L, H = d.H, x1 = L / 2, x0 = -L / 2, { half, noseY, runG, lfpRun, rearTopRun, rearTopDrop, rearBotRun, rearBotRise } = o, belly = o.belly ?? 0.42;
   const yTop = (x) => (x > x1 - runG ? H - ((x - (x1 - runG)) / runG) * (H - noseY) : x < x0 + rearTopRun ? H - ((x0 + rearTopRun - x) / rearTopRun) * rearTopDrop : H);
   const yBot = (x) => (x > x1 - lfpRun ? belly + ((x - (x1 - lfpRun)) / lfpRun) * (noseY - belly) : x < x0 + rearBotRun ? belly + ((x0 + rearBotRun - x) / rearBotRun) * rearBotRise : belly);
-  const ring = [...half, ...half.slice().reverse().map(([z, y]) => [-z, y])];
+  const mirror = half.slice().reverse().map(([z, y]) => [-z, y]);
+  // a pike nose needs a vertex on the centre line (top and bottom) for the ridge between its two plates
+  const ring = o.pike ? [[0, half[0][1]], ...half, [0, half[half.length - 1][1]], ...mirror] : [...half, ...mirror];
   const xs = [x0, x0 + rearTopRun / 3, x0 + rearBotRun, x0 + rearTopRun, x0 + (rearTopRun * 2) / 3];
   for (let i = 0; i <= 10; i++) xs.push(x1 - runG + (i / 10) * runG);
   xs.push(x1 - lfpRun);
   xs.sort((a, b) => a - b);
   for (let i = xs.length - 1; i > 0; i--) if (xs[i] - xs[i - 1] < 1e-3) xs.splice(i, 1);
-  // pike nose (o.pike = fold-back per metre of |z|): the front folds back into a V seen from above, blending in from
-  // just behind the glacis to the full fold at the nose
-  const pikeA = x1 - runG - 0.3, pikeShift = (x, z) => (o.pike ? o.pike * Math.abs(z) * Math.min(1, Math.max(0, (x - pikeA) / (x1 - pikeA))) : 0);
+  // pike nose (o.pike = fold-back per metre of |z|): the front folds back into a V seen from above, 
+  // two flat plates either side of a centre ridge: every point of the glacis and lower plate moves back by pike·|z|
+  const pikeA = x1 - runG - 1e-6, pikeShift = (x, z) => (o.pike && x >= pikeA ? o.pike * Math.abs(z) : 0);
   const px = (x, z) => x - pikeShift(x, z);
   const secs = xs.map((x) => ring.map(([z, y]) => new THREE.Vector3(px(x, z), Math.min(Math.max(y, yBot(x)), yTop(x)), z)));
   const pos = [];
@@ -70,7 +72,8 @@ export function shellPlates(geo, noseY) {
     n.crossVectors(new THREE.Vector3().subVectors(b, a), new THREE.Vector3().subVectors(c, a)).normalize();
     const cy = (a.y + b.y + c.y) / 3;
     // facing forward wins over facing down: the lower front plate leans forward and down, it is not belly
-    const zone = n.x > 0.45 ? (cy > noseY ? 'ufp' : 'lfp') : n.x < -0.45 ? 'rear' : n.y < -0.6 ? 'belly' : n.y > 0.75 ? 'roof' : 'side';
+    // any face tilted forward is a front plate, however shallow the glacis (20° from horizontal on the Soviet tanks)
+    const zone = n.x > 0.15 ? (cy > noseY ? 'ufp' : 'lfp') : n.x < -0.45 ? 'rear' : n.y < -0.6 ? 'belly' : n.y > 0.75 ? 'roof' : 'side';
     (byZone[zone] ||= []).push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
   }
   return Object.entries(byZone).map(([zone, arr]) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); return [zone, g]; });

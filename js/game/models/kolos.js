@@ -68,6 +68,9 @@ export function hull(C) {
   add(S.geo, Hm.paint, body);
   for (const [zone, g] of shellPlates(S.geo, noseY)) proxy(g, zone, body);
   const W2 = d.W / 2, gA = Math.atan2(H - noseY, runG), ft = 2 * (d.wheelR + 0.1) + 0.03, fw = d.trackW + 0.12, ly0 = ft + 0.2;
+  // weld seams along the pike ridge, where the two upper plates (and the two lower plates) meet
+  { const sg = add(chamferBox(Math.hypot(runG, H - noseY) + 0.02, 0.05, 0.07, 0.015), Hm.shade, body, [L / 2 - runG / 2, (H + noseY) / 2 + 0.01, 0]); sg.rotation.z = -gA; }
+  { const la = Math.atan2(noseY - 0.42, 0.55), sg = add(chamferBox(Math.hypot(0.55, noseY - 0.42), 0.05, 0.07, 0.015), Hm.shade, body, [L / 2 - 0.275, (noseY + 0.42) / 2, 0]); sg.rotation.z = la; }
   // angled front mudguards over the idlers (segmented), short rear flaps
   for (const sg of [-1, 1]) {
     const z = sg * (W2 - d.trackW / 2 + 0.05);
