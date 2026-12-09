@@ -227,6 +227,7 @@ export function buildIsland(world, rng, addHouse) {
 class VolcanoFx {
   constructor(scene, at, lava, glow, rng) {
     this.at = at; this.lava = lava; this.glow = glow; this.t = 0;
+    this.activity = 0;     // 0 calm .. 1 erupting (see Eruption): a thicker, darker, faster plume and a hotter glow
     const c = document.createElement('canvas'); c.width = c.height = 64;
     const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 2, 32, 32, 31);
     gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.55, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
@@ -249,7 +250,8 @@ class VolcanoFx {
   spark(i, rng = Math.random) {
     const p = this.embers.geometry.attributes.position.array, v = this.ember.v, a = rng() * 6.28, r = rng() * 10;
     p.set([this.at.x + Math.cos(a) * r, this.at.y + 1, this.at.z + Math.sin(a) * r], i * 3);
-    v.set([(rng() - 0.5) * 7, 10 + rng() * 22, (rng() - 0.5) * 7], i * 3);
+    const A = 1 + (this.activity || 0) * 1.6;
+    v.set([(rng() - 0.5) * 7 * A, (10 + rng() * 22) * A, (rng() - 0.5) * 7 * A], i * 3);
     this.ember.life[i] = 1.5 + rng() * 3;
   }
   update(dt) {
@@ -259,13 +261,14 @@ class VolcanoFx {
     const burst = Math.max(0, Math.sin(this.t * 0.21)) ** 12;
     for (const m of this.puffs) {
       const u = m.userData;
-      u.life += dt * (1 + burst * 1.5);
+      const act = this.activity;
+      u.life += dt * (1 + burst * 1.5 + act * 2.2);
       if (u.life > T) { u.life -= T; u.seed = Math.random() * 100; }
       const k = u.life / T, h = k * 230, sp = 6 + k * 70;
       m.position.set(this.at.x + wind[0] * u.life * 2.2 + Math.sin(u.seed) * k * 26, this.at.y + 4 + h, this.at.z + wind[2] * u.life * 2.2 + Math.cos(u.seed) * k * 26);
-      m.scale.setScalar(sp);
-      m.material.opacity = Math.min(1, k * 8) * (1 - k) * 0.78;
-      m.material.color.setScalar(0.24 + k * 0.42);                    // dark ash low, paler higher up
+      m.scale.setScalar(sp * (1 + act * 0.9));
+      m.material.opacity = Math.min(1, Math.min(1, k * 8) * (1 - k) * 0.78 * (1 + act * 0.4));
+      m.material.color.setScalar((0.24 + k * 0.42) * (1 - 0.55 * act));                    // dark ash low, paler higher up
     }
     const p = this.embers.geometry.attributes.position, a = p.array, v = this.ember.v;
     for (let i = 0; i < this.ember.life.length; i++) {
@@ -276,7 +279,7 @@ class VolcanoFx {
     }
     p.needsUpdate = true;
     const f = 0.85 + 0.15 * Math.sin(this.t * 7.3) * Math.sin(this.t * 3.1) + burst * 0.5;
-    this.glow.intensity = 900 * f;
+    this.glow.intensity = 900 * f * (1 + this.activity * 4);
     this.lava.material.color.setRGB(1, 0.32 + 0.1 * f, 0.06);
   }
 }

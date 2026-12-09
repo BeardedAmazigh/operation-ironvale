@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Eruption } from './eruption.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -91,6 +92,7 @@ export function battleComposition(config) {
   return config.artillery ? [...base, 'spg'] : base;   // with artillery: 8 per team
 }
 const BATTLE_TIME = 600;
+const ERUPT_CHANCE = 0.65;   // Paradise Island: the chance a battle gets a volcanic eruption
 /** Proximity spotting: an enemy this close (m) is always spotted, even with no line of sight (behind a wall, a rock, a crest). */
 const PROXIMITY_SPOT = 50;
 /** A tank completely under water (Paradise Island's sea) is lost after this many seconds. */
@@ -228,6 +230,7 @@ class Game {
     if (key === this.mapKey && this.world && !force) return;
     this.mapKey = key;
     if (remember) store.set('game:map', key);
+    this.endEruption();
     this.clearEntities();
     this.world.dispose();
     if (this.capGroup) { this.scene.remove(this.capGroup); this.capGroup.traverse((o) => o.geometry?.dispose()); }
@@ -705,6 +708,9 @@ class Game {
     this.buildTeamBar();
     this.setMinimapSize(0);
     this.battleLeft = BATTLE_TIME;
+    this.endEruption();
+    // Paradise Island: the volcano may erupt once, at a random moment between 2 and 7 minutes in (the host decides)
+    this.eruptAt = this.world.island && !this.netClient && Math.random() < ERUPT_CHANCE ? BATTLE_TIME - (120 + Math.random() * 300) : -1;
     this.spectate = null;
     this.outcome = null;
     this.overT = 0;
@@ -875,6 +881,7 @@ class Game {
     m.querySelectorAll('[data-vol]').forEach((r) => r.addEventListener('input', (e) => { e.stopPropagation(); this.audio.setVolume(r.dataset.vol, r.value / 100); }));
   }
   exit() {
+    this.endEruption();
     this.net?.detach?.();
     this.net = this.netClient = null; this.netMenu = false; this.myTeam = 0;
     this.state = 'preview';
@@ -900,7 +907,7 @@ class Game {
         <tr><td>Mouse</td><td>Aim turret and gun</td></tr><tr><td>Right click</td><td>Auto-aim: lock the gun on the enemy under the reticle (aims at the tank's centre, no weak spots); right click again to release</td></tr><tr><td>Left click</td><td>Fire</td></tr><tr><td>${this.controls.primary('ap')} / ${this.controls.primary('he')}</td><td>Armour piercing / high explosive</td></tr>
         <tr><td>${this.controls.primary('sniper')} · wheel</td><td>Sniper view · zoom</td></tr><tr><td>${this.controls.primary('sniper')} (artillery)</td><td>Artillery view: the mouse moves the aim point over the map, the wheel sets the height; the line is the real shell path (red: blocked or out of range)</td></tr><tr><td>${this.controls.primary('reload')}</td><td>Reload the magazine early (autoloaders, autocannon)</td></tr><tr><td>${this.controls.primary('repair')}</td><td>Repair kit (fixes a broken track, 30 s cooldown)</td></tr><tr><td>${this.controls.primary('siege')}</td><td>Siege mode on/off (Swedish tank destroyer: much better accuracy and gun angles, crawling speed; 2 s to switch, no moving or firing meanwhile)</td></tr><tr><td>${this.controls.primary('mapSmaller')} · ${this.controls.primary('mapBigger')}</td><td>Minimap smaller / bigger (remembered)</td></tr><tr><td>Click (when destroyed)</td><td>Watch the next ally</td></tr><tr><td>${this.controls.primary('board')} (hold)</td><td>Scoreboard</td></tr><tr><td>${this.controls.primary('mute')}</td><td>Mute</td></tr><tr><td>Esc · ${this.controls.primary('pause')}</td><td>Pause</td></tr></table>
         <p>Tank destroyers have a fixed casemate: the gun only swings ±12°, so turn the hull to aim. They hit hardest, aim best and hide best, but reload slowly and have weak sides. A hit on a tank's front or rear wheel knocks its track off and immobilises it until repaired (automatically after 15 s, or instantly with the repair kit).</p>
-        <p>Spotting: you see enemies inside your view range minus their camouflage, if nothing blocks the line of sight; allies share what they spot. Scouts see furthest and hide best, heavies the least. Standing in a bush (+28%) or beside a tree you knocked down (+18%) boosts camo; moving lowers it for heavier tanks; firing cuts it sharply for 4 s. Deep water: a tank that goes completely under (Paradise Island's sea) floods and is lost after ${DROWN_TIME} s; the volcano's lava lake destroys a tank in ${LAVA_TIME} s. Any enemy within ${PROXIMITY_SPOT} m is spotted automatically, even behind a wall or a hill. The SPOTTED! lamp means the enemy can see you.</p>
+        <p>Spotting: you see enemies inside your view range minus their camouflage, if nothing blocks the line of sight; allies share what they spot. Scouts see furthest and hide best, heavies the least. Standing in a bush (+28%) or beside a tree you knocked down (+18%) boosts camo; moving lowers it for heavier tanks; firing cuts it sharply for 4 s. Deep water: a tank that goes completely under (Paradise Island's sea) floods and is lost after ${DROWN_TIME} s; the volcano's lava lake destroys a tank in ${LAVA_TIME} s. The volcano may erupt during a battle: lava bombs rain down for half a minute, and an orange ring marks where each one lands. Any enemy within ${PROXIMITY_SPOT} m is spotted automatically, even behind a wall or a hill. The SPOTTED! lamp means the enemy can see you.</p>
         <p>AI difficulty (Easy, Normal or Hard) is set on the battle screen: harder AI reacts faster and plays smarter (cover, flanking, focus fire, weak spots), never with better stats or knowledge of tanks its team hasn't spotted.</p>
         <p>Win by destroying all 7 enemies or by holding the flag circle until the capture bar fills (1.5 minutes; enemies inside freeze it; damaging a capturer knocks it back). AP penetrates armour; angled plates are effectively thicker and steep hits ricochet. Lower plates, sides and rear are weaker. HE barely penetrates but its blast damages tanks behind cover. The reticle turns green where your shell should penetrate.</p>`;
   }
@@ -1584,6 +1591,18 @@ class Game {
     if (this.state === 'playing') this.checkOutcome();
   }
   /**
+   * Paradise Island: the volcano erupts (see eruption.js). The host (or a solo game) picks the seed and tells the
+   * other players, so every screen sees the same lava bombs; debug: __game.erupt().
+   */
+  erupt(seed = (Math.random() * 2 ** 31) | 0) {
+    this.eruptAt = -1;
+    if (!this.world.island || this.eruption) return;
+    if (!this.netClient) this.net?.ev?.({ k: 'erupt', s: seed });
+    this.eruption = new Eruption(this, seed);
+    this.banner('THE VOLCANO RUMBLES', 'An eruption is coming · get clear of the mountain');
+  }
+  endEruption() { this.eruption?.dispose(); this.eruption = null; this.eruptAt = -1; }
+  /**
    * Deep water: a tank whose turret roof is under the surface floods; after DROWN_TIME seconds it is lost (the host
    * decides in a private battle; every screen keeps its own count for the warning).
    */
@@ -1610,7 +1629,7 @@ class Game {
   }
   /** A tank blows up: fireball, turret thrown, wreck; kill messages. */
   presentDestroyed(v, attacker) {
-    const c = v.center, drowned = !attacker && v.underwater >= DROWN_TIME - 1.5, burned = !attacker && v.inLava >= LAVA_TIME - 1;
+    const c = v.center, drowned = !attacker && v.underwater >= DROWN_TIME - 1.5, burned = !attacker && v.inLava >= LAVA_TIME - 1, bombed = !attacker && v.lavaBombAt > this.time - 1.5;
     this.fx.explosion(c, 1.6);
     this.audio.vehicleDestroyed(c);
     if (attacker === this.player && v.team !== this.player.team) this.audio.ui('kill');
@@ -1624,11 +1643,11 @@ class Game {
       this.msg(`${v.name.toUpperCase()} DESTROYED`, 'kill');
       this.dlog('out', 'kill', v, 'DESTROYED', 0);
     } else if (this.state === 'playing' && v !== this.player) {
-      this.msg(`${v.team === this.myTeam ? 'ALLY' : 'ENEMY'} ${v.name.split(' · ')[0].toUpperCase()} ${drowned ? 'SANK' : burned ? 'BURNED IN THE LAVA' : 'DESTROYED'}`, v.team === this.myTeam ? 'hurt' : 'saved');
+      this.msg(`${v.team === this.myTeam ? 'ALLY' : 'ENEMY'} ${v.name.split(' · ')[0].toUpperCase()} ${drowned ? 'SANK' : burned ? 'BURNED IN THE LAVA' : bombed ? 'HIT BY A LAVA BOMB' : 'DESTROYED'}`, v.team === this.myTeam ? 'hurt' : 'saved');
     }
     if (v === this.player && this.state === 'playing') {
-      this.msg(drowned ? 'YOUR TANK FLOODED AND SANK — WATCHING ALLIES' : burned ? 'YOUR TANK BURNED IN THE LAVA — WATCHING ALLIES' : 'YOUR VEHICLE WAS DESTROYED — WATCHING ALLIES', 'hurt');
-      this.dlog('in', 'kill', attacker, drowned ? 'FLOODED' : burned ? 'LAVA' : 'DESTROYED YOU', 0);
+      this.msg(drowned ? 'YOUR TANK FLOODED AND SANK — WATCHING ALLIES' : bombed ? 'A LAVA BOMB DESTROYED YOUR TANK — WATCHING ALLIES' : burned ? 'YOUR TANK BURNED IN THE LAVA — WATCHING ALLIES' : 'YOUR VEHICLE WAS DESTROYED — WATCHING ALLIES', 'hurt');
+      this.dlog('in', 'kill', attacker, drowned ? 'FLOODED' : burned || bombed ? 'LAVA' : 'DESTROYED YOU', 0);
       this.setSniper(false);
     }
   }
@@ -2446,6 +2465,7 @@ class Game {
       if (this.state === 'playing') {
         this.battleLeft -= dt;
         if (!this.netClient) this.checkOutcome();
+        if (!this.netClient && this.eruptAt > 0 && this.battleLeft <= this.eruptAt) this.erupt();
       }
       if (this.overT > 0) { this.overT -= dt; if (this.overT <= 0) this.gameOver(); }
     }
@@ -2455,6 +2475,7 @@ class Game {
       this.vehicleFx(v, dt);
     }
     this.updateDrowning(dt);
+    if (this.eruption) { this.eruption.update(dt); if (this.eruption.done) this.eruption = null; }
     this.updateShells(dt);
     this.updateCapture(dt);
     if (this.state !== 'preview' && (this.spotT = (this.spotT || 0) - dt) <= 0) { this.spotT = 0.25; this.updateSpotting(); }
