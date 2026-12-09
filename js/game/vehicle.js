@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MAP } from './world.js';
 import { paperMaterial, paperize, chamferBox, decalMaterial, trackTexture } from './paper.js';
 import { RunningGear } from './trackgear.js';
+import { BOTTOM as HAB_BOTTOM, TOP as HAB_TOP, habichtMaterials, habichtHull, habichtTurret, habichtGun } from './models/habicht.js';
 
 import { SPECS } from './nations.js';
 export { SPECS };
@@ -22,6 +23,7 @@ const TURRETS = {
   // Swedish: low faceted turret with a long bustle (the light tank's 10-shell magazine lives in it)
   swe: [[-0.74, -0.34], [-0.36, -0.47], [0.16, -0.5], [0.46, -0.34], [0.58, -0.12], [0.58, 0.12], [0.46, 0.34], [0.16, 0.5], [-0.36, 0.47], [-0.74, 0.34]],
   slab: [[-0.55, -0.5], [0.44, -0.5], [0.52, -0.43], [0.52, 0.43], [0.44, 0.5], [-0.55, 0.5]],
+  habicht: HAB_BOTTOM,   // own model: sloped walls up to HAB_TOP (js/game/models/habicht.js)
 };
 const BEVEL = { round: [0.14, 0.12, 4], cast: [0.15, 0.13, 4], dome: [0.24, 0.2, 5] };
 
@@ -59,8 +61,9 @@ export function materials() {
 /** Per-nation paper: body colour, a darker shade for hatches and hubs, track colour. */
 const NATION = {};
 function nationMaterials(spec) {
-  const P = spec.paper || { body: '#8a8f7a', track: '#4a4642' }, key = spec.nation;
+  const P = spec.paper || { body: '#8a8f7a', track: '#4a4642' }, key = spec.dims?.model || spec.nation;
   if (NATION[key]) return NATION[key];
+  if (spec.dims?.model === 'habicht') { const H = habichtMaterials(); return (NATION[key] = { paint: H.paint, shade: H.shade, trackPlain: H.trackPlain, track: '#4a4541' }); }
   const body = new THREE.Color(P.body);
   return (NATION[key] = {
     paint: paperMaterial(body),
@@ -127,6 +130,7 @@ function addDragon(add, M, parent, at, scale) {
 function buildModel(spec, team) {
   const M = materials(), N = nationMaterials(spec), d = spec.dims, A = spec.armor, paint = N.paint;
   const markMat = team === 0 ? M.markAlly : M.mark;
+  const custom = d.model === 'habicht', HM = custom ? habichtMaterials() : null;
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
   // hydropneumatic tanks: tracks, wheels and fenders in their own group, so the hull can kneel and tilt over them
@@ -198,22 +202,26 @@ function buildModel(spec, team) {
   for (const sg of [-1, 1]) for (let k = 0; k < 10; k++) { const rx = -L / 2 + 0.55 + k * (L / 2 - run - 0.2 - (-L / 2 + 0.55)) / 9; if (Math.abs(rx - L * 0.05) > decalW / 2 + 0.12) add(cylZ(0.045, 0.04, 6), N.shade, body, [rx, H - 0.08, sg * (hz + 0.016)], smooth); }
   // engine deck: raised plate with a louvred grille and filler caps
   const edL = Math.min(L * 0.3, L / 2 - 0.3), edX = -L / 2 + 0.35 + edL / 2;
+  if (!custom) {
   add(chamferBox(edL, 0.12, hz * 1.5, 0.03), paint, body, [edX, H + 0.06, 0]);
   for (let k = 0; k < 7; k++) add(chamferBox(0.07, 0.05, hz * 0.62, 0.01), M.dark, body, [edX - edL * 0.38 + (k * edL * 0.76) / 6, H + 0.135, -hz * 0.32]);
   for (let k = 0; k < 4; k++) add(chamferBox(edL * 0.18, 0.04, hz * 0.5, 0.01), N.shade, body, [edX - edL * 0.3 + (k * edL * 0.6) / 3, H + 0.13, hz * 0.4]);
   for (const sg of [-1, 1]) add(cylY(0.09, 0.1, 0.06, 8), N.shade, body, [edX + edL * 0.42, H + 0.15, sg * hz * 0.55], smooth);
+  }
   // driver's hatch, vision block and spare track links on the glacis
   if (!spec.reward) {
     const dh = add(chamferBox(0.55, 0.06, 0.6, 0.02), N.shade, body, onGlacis(0.82, hz * 0.38, 0.03)); dh.rotation.z = -glacisA;
     const vb = add(chamferBox(0.12, 0.1, 0.34, 0.015), M.dark, body, onGlacis(0.93, hz * 0.38, 0.07)); vb.rotation.z = -glacisA;
   }
-  if (d.turret !== 'wedge') for (let k = 0; k < 3; k++) {
+  if (d.turret !== 'wedge' && !custom) for (let k = 0; k < 3; k++) {
     const z = (k - 1) * 0.5 - hz * 0.25, lk = add(chamferBox(0.24, 0.07, 0.44, 0.015), N.trackPlain, body, onGlacis(0.45, z, 0.035)); lk.rotation.z = -glacisA;
   }
   // rear plate: exhausts and a tow hook; front tow hooks
   for (const sg of [-1, 1]) {
-    add(cylX(0.08, 0.09, 0.36, 8), M.dark, body, [-L / 2 - 0.08, H - 0.3, sg * hz * 0.5], smooth);
-    add(cylX(0.1, 0.1, 0.08, 8), M.steel, body, [-L / 2 + 0.06, H - 0.3, sg * hz * 0.5], smooth);
+    if (!custom) {
+      add(cylX(0.08, 0.09, 0.36, 8), M.dark, body, [-L / 2 - 0.08, H - 0.3, sg * hz * 0.5], smooth);
+      add(cylX(0.1, 0.1, 0.08, 8), M.steel, body, [-L / 2 + 0.06, H - 0.3, sg * hz * 0.5], smooth);
+    }
     add(chamferBox(0.16, 0.12, 0.14, 0.02), M.steel, body, [pk(L / 2 + 0.02, sg * innerHalf * 0.6), noseY - 0.08, sg * innerHalf * 0.6]);
     add(chamferBox(0.14, 0.12, 0.14, 0.02), M.steel, body, [-L / 2 + 0.2, 0.55, sg * innerHalf * 0.6]);
   }
@@ -224,7 +232,7 @@ function buildModel(spec, team) {
     for (const ex of [-L * 0.32, L * 0.22]) add(new THREE.TorusGeometry(0.07, 0.026, 4, 8), M.steel, body, [ex, deck + 0.07, sg * (hz + 0.02)], smooth);
     const dh = (H - deck) * 0.6, dp = new THREE.PlaneGeometry(dh * 2, dh);
     if (sg < 0) dp.rotateY(Math.PI);
-    add(dp, decal, body, [L * 0.05, (H + deck) / 2 + 0.02, sg * (hz + 0.006)], smooth);
+    if (!custom) add(dp, decal, body, [L * 0.05, (H + deck) / 2 + 0.02, sg * (hz + 0.006)], smooth);
   }
 
   // ---- fenders, stowage, lights
@@ -259,6 +267,8 @@ function buildModel(spec, team) {
     }
   });
 
+  if (custom) habichtHull({ add, smooth, M, HM, d, L, H, hz, innerHalf, noseY, glacisA, onGlacis, body, rg, trackTop, tx1, R });
+
   // ---- tracks: individual links round sprocket, road wheels and idler; road wheels on their own suspension
   // (the moving parts are instanced: see RunningGear; the idler, hubs and return rollers stay as plain parts)
   const wheels = [[], []];
@@ -269,12 +279,12 @@ function buildModel(spec, team) {
     tx0, tx1, R, band, tw, rw, wy, zc: zcs,
     wheelX: Array.from({ length: nW }, (_, i) => tx0 + (span * (i + 0.5)) / nW),
     rollerX: [1, 2, 3].map((k) => tx0 + (span * k) / 4),
-  }, { track: N.trackPlain, paint, shade: N.shade, steel: M.steel, dark: M.dark });
+  }, { track: N.trackPlain, paint: custom ? HM.wheel : paint, shade: N.shade, steel: M.steel, dark: M.dark });
   [-1, 1].forEach((s, side) => {
     const zc = zcs[side];
     add(cylZ(R * 0.52, tw * 0.78, 10), paint, rg, [tx0, R, zc], smooth);                    // sprocket hub
     add(cylZ(R * 0.22, tw * 0.9, 6), M.steel, rg, [tx0, R, zc], smooth);
-    add(cylZ(R - band - 0.02, tw * 0.7, 14), paint, rg, [tx1, R, zc], smooth);              // idler
+    add(cylZ(R - band - 0.02, tw * 0.7, 14), custom ? HM.wheel : paint, rg, [tx1, R, zc], smooth);              // idler
     add(cylZ(R * 0.28, tw * 0.85, 8), N.shade, rg, [tx1, R, zc], smooth);
     for (let k = 1; k <= 3; k++) add(cylZ(0.075, tw * 0.5, 8), N.shade, rg, [tx0 + (span * k) / 4, 2 * R - band - 0.08, zc], smooth);   // return rollers
     proxy(new THREE.BoxGeometry(span + 2 * R, 2 * R, tw), 'track', rg, true).position.set((tx0 + tx1) / 2, R, zc);
@@ -341,6 +351,8 @@ function buildModel(spec, team) {
     const ring = new THREE.LatheGeometry([new THREE.Vector2(1.03, 0), new THREE.Vector2(1.03, 0.07)], d.turret === 'dome' ? 12 : 20), rp = ring.attributes.position;
     for (let i = 0; i < rp.count; i++) { const x = rp.getX(i), z = rp.getZ(i), rn = Math.hypot(x, z), a = Math.atan2(z, x), R0 = polyR(a); rp.setXYZ(i, Math.cos(a) * rn * R0, rp.getY(i), Math.sin(a) * rn * R0); }
     add(ring, N.shade, oscTop, [0, -0.005, 0], smooth);
+  } else if (custom) {
+    habichtTurret({ add, smooth, M, HM, d, oscTop, markDecal: decal });
   } else {
     const tGeo = new THREE.ExtrudeGeometry(tShape, { depth: d.th - 0.08 - collar, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 1, curveSegments: 6 });
     tGeo.rotateX(-Math.PI / 2); tGeo.translate(0, 0.04 + collar, 0);
@@ -361,16 +373,17 @@ function buildModel(spec, team) {
     for (let i = 0; i < sp.count; i++) { const x = sp.getX(i), z = sp.getZ(i), rn = Math.hypot(x, z), a = Math.atan2(z, x), R0 = polyR(a); sp.setXYZ(i, Math.cos(a) * rn * R0, sp.getY(i), Math.sin(a) * rn * R0); }
     add(st, markMat, osc ? housing : oscTop, [0, osc ? collar * 0.5 : 0.1, 0], smooth); }
   const cx = poly.reduce((a, p) => a + p[0], 0) / poly.length;
+  const polyTop = custom ? HAB_TOP.map(([x, z]) => [x * d.tl, z * d.tw]) : poly;   // sloped walls: plates lean in to the roof outline
   poly.forEach((a, i) => {
-    const b = poly[(i + 1) % poly.length];
+    const b = poly[(i + 1) % poly.length], at = polyTop[i], bt = polyTop[(i + 1) % poly.length];
     let nx = b[1] - a[1], nz = -(b[0] - a[0]);
     const mx = (a[0] + b[0]) / 2 - cx, mz = (a[1] + b[1]) / 2;
     if (nx * mx + nz * mz < 0) { nx = -nx; nz = -nz; }
     const len = Math.hypot(nx, nz);
     const zone = nx / len > 0.6 ? 'tfront' : nx / len < -0.6 ? 'trear' : 'tside';
-    proxy(quad([a[0], 0, a[1]], [b[0], 0, b[1]], [b[0], d.th, b[1]], [a[0], d.th, a[1]]), zone, housing);
+    proxy(quad([a[0], 0, a[1]], [b[0], 0, b[1]], [bt[0], d.th, bt[1]], [at[0], d.th, at[1]]), zone, housing);
   });
-  const roof = new THREE.ShapeGeometry(tShape).rotateX(-Math.PI / 2);
+  const roof = new THREE.ShapeGeometry(custom ? new THREE.Shape(polyTop.map(([x, z]) => new THREE.Vector2(x, -z))) : tShape).rotateX(-Math.PI / 2);
   roof.translate(0, d.th, 0);
   proxy(roof, 'troof', housing);
   if (casemate) turret.position.set(d.tx + front, H, 0);
@@ -378,9 +391,9 @@ function buildModel(spec, team) {
   const mant = osc ? oscTop : turret;        // the mantlet belongs to the moving top
   const gr = d.gunR * 1.25, gl = d.gunLen * 0.86;
   // chunky mantlet with a gun collar
-  add(chamferBox(0.42, d.th * 0.74, Math.max(d.tw * 0.34, gr * 5.5), 0.07), paint, mant, [tf - 0.02, d.th * 0.45, 0]);
-  add(cylX(gr * 2.05, gr * 2.2, 0.26, 10), N.shade, mant, [tf + 0.24, d.th * 0.45, 0], smooth);
-  for (const sg of [-1, 1]) add(chamferBox(0.08, 0.08, 0.08, 0.015), M.steel, mant, [tf + 0.17, d.th * 0.45 + sg * d.th * 0.24, sg * gr * 2.4]);
+  if (!custom) add(chamferBox(0.42, d.th * 0.74, Math.max(d.tw * 0.34, gr * 5.5), 0.07), paint, mant, [tf - 0.02, d.th * 0.45, 0]);
+  if (!custom) add(cylX(gr * 2.05, gr * 2.2, 0.26, 10), N.shade, mant, [tf + 0.24, d.th * 0.45, 0], smooth);
+  if (!custom) for (const sg of [-1, 1]) add(chamferBox(0.08, 0.08, 0.08, 0.015), M.steel, mant, [tf + 0.17, d.th * 0.45 + sg * d.th * 0.24, sg * gr * 2.4]);
   proxy(new THREE.BoxGeometry(0.46, d.th * 0.66, d.tw * 0.28), 'mantlet', turret).position.set(tf - 0.03, d.th * 0.45, 0);
   // commander's cupola with an open hatch and vision blocks; loader's hatch; periscopes
   // roof height of the turret at (x, z): parts sit ON the surface (the dome curves down toward its edge)
@@ -389,7 +402,7 @@ function buildModel(spec, team) {
   /** Base height for a part of radius r at (x, z): the lowest roof point under its footprint, so no edge floats. */
   const seat = (x, z, r) => Math.min(...[[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].map(([dx, dz]) => roofY(x + dx, z + dz))) - 0.015;
   // commander's cupola: drum standing on the roof, vision blocks, open hatch on a hinge
-  if (!d.open) {
+  if (!d.open && !custom) {
   const cupX = back * 0.32, cupZ = -d.tw * 0.18, cupR = 0.3, cupH = 0.24;
   const cupB = seat(cupX, cupZ, cupR), cupTop = roofY(cupX, cupZ) + cupH;
   add(cylY(cupR, cupR + 0.04, cupTop - cupB, 10), paint, oscTop, [cupX, (cupTop + cupB) / 2, cupZ], smooth);
@@ -408,7 +421,7 @@ function buildModel(spec, team) {
   add(chamferBox(0.08, mg.position.y - mgBase, 0.08, 0.015), M.dark, oscTop, [mgX, (mg.position.y + mgBase) / 2, mgZ]);
   }
   // handrail: follows the turret wall a hand's width out, on brackets that reach the surface
-  if (!casemate) {
+  if (!casemate && !custom) {
     const railY = d.th * 0.5, pts = [], wall = [];
     const wallAt = (a) => {                                          // turret surface point at height railY in direction a
       let lo = 0, hi = 1.05;
@@ -430,12 +443,12 @@ function buildModel(spec, team) {
     }
   }
   // rear stowage basket (box-type turrets) or smoke dischargers
-  if (!PROF && !casemate) for (const sg of [-1, 1]) {
+  if (!PROF && !casemate && !custom) for (const sg of [-1, 1]) {
     const rx = front - d.tl * 0.3, rz = sg * (polyR(sg * Math.PI / 2) + 0.07);
     add(chamferBox(0.5, 0.16, 0.16, 0.03), N.shade, oscTop, [rx, d.th * 0.72, rz]);
     for (let k = 0; k < 3; k++) { const tube = add(cylY(0.055, 0.055, 0.2, 8), M.dark, oscTop, [rx - 0.15 + k * 0.15, d.th * 0.72 + 0.14, rz + sg * 0.02], smooth); tube.rotation.set(sg * 0.35, 0, -0.35); }
   }
-  if (d.turret !== 'dome' && d.turret !== 'round') {
+  if (custom) { /* bustle in habichtTurret */ } else if (d.turret !== 'dome' && d.turret !== 'round') {
     const bx = back - 0.3, bw = d.tw * 0.8;
     add(chamferBox(0.56, d.th * 0.42, bw, 0.03), N.shade, oscTop, [bx + 0.22, d.th * 0.3, 0]);
     for (const [y] of [[d.th * 0.55]]) add(chamferBox(0.06, 0.06, bw + 0.06, 0.015), M.steel, oscTop, [bx - 0.02, y, 0]);
@@ -490,7 +503,7 @@ function buildModel(spec, team) {
     }
   }
   // antenna with a base
-  { const ax = back * 0.62, az = d.tw * 0.24, ab = seat(ax, az, 0.08), at = roofY(ax, az) + 0.1;
+  if (!custom) { const ax = back * 0.62, az = d.tw * 0.24, ab = seat(ax, az, 0.08), at = roofY(ax, az) + 0.1;
     add(cylY(0.07, 0.09, at - ab, 6), M.dark, oscTop, [ax, (at + ab) / 2, az], smooth);
     add(cylY(0.016, 0.024, 2.0, 4), M.dark, oscTop, [ax, at + 1.0, az], smooth); }
 
@@ -517,6 +530,10 @@ function buildModel(spec, team) {
       const mz = new THREE.Object3D(); mz.position.set(bo + gl + 0.05, ay, z); barrel.add(mz); muzzles.push(mz);
     }
     add(chamferBox(0.3, gr * 3, gz * 2 + gr * 3, 0.02), N.shade, barrel, [bo + 0.08, ay, 0]);   // cradle joining the guns
+  } else if (custom) {
+    const ay0 = (d.th * 0.45) - trunY;
+    habichtGun({ add, smooth, M, HM, d, turret, barrel, gr, gl, tf, ay: ay0 });
+    const muzzle = new THREE.Object3D(); muzzle.position.set(gl + 0.1, ay0, 0); barrel.add(muzzle); muzzles.push(muzzle);
   } else {
   add(cylX(gr * 1.35, gr * 1.45, gl * 0.3, 10), paint, barrel, [bo + gl * 0.15, (d.th * 0.45) - trunY, 0], smooth);
   const ay0 = (d.th * 0.45) - trunY;

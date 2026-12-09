@@ -194,6 +194,12 @@ export const NATIONS = {
     special: { key: 'SP', label: 'APCR', kind: 'apcr', dmg: 1, pen: 1.22, speed: 1.3, count: 10, hint: 'Sub-calibre: very fast, high penetration, loses some over distance' },
     shape: { turret: 'slab', pike: false, ufp: 35, ufpHeavy: 62, td: { turret: 'casemate', tx: 0.7 }, dims: {}, heavyDims: { L: 1.12, W: 1.08, H: 1.15, th: 1.15, tl: 1.1, tw: 1.06, wheelR: 1.1 } },
     camo: { pattern: 'ambush', valley: ['#b09a60', '#4c5835', '#6b4a32'], desert: ['#cbb27c', '#8e7046', '#6d5c3c'], snow: ['#e2e5e5', '#8a8f8f', '#b09a60'] },
+    perClass: {
+      // Habicht: its own model (js/game/models/habicht.js): faceted sloped turret, five big road wheels, no skirts
+      light(s) {
+        Object.assign(s.dims, { model: 'habicht', turret: 'habicht', skirts: false, H: 1.45, wheelR: 0.4, wheels: 5, tl: 2.8, tw: 2.2, th: 0.76, tx: -0.05 });
+      },
+    },
   },
   france: {
     paper: { body: '#dcb21e', track: '#4f4a40' },

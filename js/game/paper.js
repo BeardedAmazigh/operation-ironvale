@@ -68,10 +68,11 @@ const SHADER_HEAD = `
  * Matte cardstock material. `grain` scales the fibre texture, `ink` the strength of drawn lines,
  * `fold` how much darker chamfer strips are (a light "folded edge").
  */
-export function paperMaterial(color, { map = null, emissive = 0x000000, emissiveIntensity = 1, grain = 1, ink = 1, fold = 0.74, roughness = 1, side = THREE.FrontSide, vertexColors = true, scale = 1 } = {}) {
+export function paperMaterial(color, { map = null, emissive = 0x000000, emissiveIntensity = 1, grain = 1, ink = 1, fold = 0.74, roughness = 1, side = THREE.FrontSide, vertexColors = true, scale = 1, camo = null } = {}) {
   const m = new THREE.MeshStandardMaterial({ color, map, emissive, emissiveIntensity, roughness, metalness: 0, vertexColors, side });
   m.userData.paper = { grain, ink, fold, scale };
   m.onBeforeCompile = (sh) => {
+    if (camo) { sh.uniforms.pCamoA = { value: new THREE.Color(camo[0]) }; sh.uniforms.pCamoB = { value: new THREE.Color(camo[1]) }; sh.uniforms.pCamoS = { value: camo[2] ?? 0.8 }; }
     sh.uniforms.pGrain = { value: grain }; sh.uniforms.pInk = { value: ink }; sh.uniforms.pFold = { value: fold }; sh.uniforms.pScale = { value: scale };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
@@ -83,8 +84,18 @@ export function paperMaterial(color, { map = null, emissive = 0x000000, emissive
         #endif`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform float pGrain; uniform float pInk; uniform float pFold; uniform float pScale;` + SHADER_HEAD)
+        uniform float pGrain; uniform float pInk; uniform float pFold; uniform float pScale;` + (camo ? 'uniform vec3 pCamoA; uniform vec3 pCamoB; uniform float pCamoS;' : '') + SHADER_HEAD)
       .replace('#include <map_fragment>', `#include <map_fragment>
+        ${camo ? `{
+          // splinter camo: 3D Voronoi cells cut the paint into angular patches with straight edges
+          vec3 cp = vOP * pCamoS, ci = floor(cp), cf = fract(cp); float best = 9.0, id = 0.0;
+          for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
+            vec3 o = vec3(float(x), float(y), float(z)), h = ci + o;
+            vec3 r = o + vec3(pHash(h), pHash(h + 17.3), pHash(h + 41.7)) * 0.9 - cf;
+            float dd = dot(r, r); if (dd < best) { best = dd; id = pHash(h + 7.1); }
+          }
+          if (id > 0.72) diffuseColor.rgb = pCamoB; else if (id > 0.4) diffuseColor.rgb = pCamoA;
+        }` : ''}
         {
           // fibre grain: soft blotches plus fine streaks, like cardstock
           vec3 q = vOP * pScale;
@@ -101,7 +112,7 @@ export function paperMaterial(color, { map = null, emissive = 0x000000, emissive
           }
         }`);
   };
-  m.customProgramCacheKey = () => 'paper';
+  m.customProgramCacheKey = () => (camo ? 'paper-camo' : 'paper');
   return m;
 }
 
