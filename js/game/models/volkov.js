@@ -43,7 +43,7 @@ const cylZ = (r, len, seg = 12) => new THREE.CylinderGeometry(r, r, len, seg).ro
 const cylY = (r1, r2, h, seg = 10) => new THREE.CylinderGeometry(r1, r2, h, seg);
 
 /** Closed solid through several horizontal outlines (same vertex count), capped top and bottom, faces outward. */
-function stack(levels) {
+export function stack(levels) {
   const pos = [], v = (x, y, z) => new THREE.Vector3(x, y, z);
   const tri = (a, b, c, out) => {
     const n = new THREE.Vector3().crossVectors(new THREE.Vector3().subVectors(b, a), new THREE.Vector3().subVectors(c, a));

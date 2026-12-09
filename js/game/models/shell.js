@@ -4,7 +4,8 @@
  * between a bottom line (belly rising into the lower front plate and the rear) and a top line (roof falling into the
  * glacis and the rear slope), so the glacis, the cut front corners and the sloped rear come out of one closed shape.
  * Options: half, noseY (where glacis and lower plate meet), runG (glacis length along x), lfpRun (lower plate length),
- * rearTopRun/rearTopDrop (rear deck slope), rearBotRun/rearBotRise (rear lower plate), belly (default 0.42).
+ * rearTopRun/rearTopDrop (rear deck slope), rearBotRun/rearBotRise (rear lower plate), belly (default 0.42),
+ * pike (optional V nose: fold-back per metre of |z|). The result's px(x, z) gives the folded x of a point on the front.
  */
 import * as THREE from 'three';
 
@@ -23,7 +24,11 @@ export function shellGeometry(d, o) {
   xs.push(x1 - lfpRun);
   xs.sort((a, b) => a - b);
   for (let i = xs.length - 1; i > 0; i--) if (xs[i] - xs[i - 1] < 1e-3) xs.splice(i, 1);
-  const secs = xs.map((x) => ring.map(([z, y]) => new THREE.Vector3(x, Math.min(Math.max(y, yBot(x)), yTop(x)), z)));
+  // pike nose (o.pike = fold-back per metre of |z|): the front folds back into a V seen from above, blending in from
+  // just behind the glacis to the full fold at the nose
+  const pikeA = x1 - runG - 0.3, pikeShift = (x, z) => (o.pike ? o.pike * Math.abs(z) * Math.min(1, Math.max(0, (x - pikeA) / (x1 - pikeA))) : 0);
+  const px = (x, z) => x - pikeShift(x, z);
+  const secs = xs.map((x) => ring.map(([z, y]) => new THREE.Vector3(px(x, z), Math.min(Math.max(y, yBot(x)), yTop(x)), z)));
   const pos = [];
   const tri = (a, b, c) => {
     const n = new THREE.Vector3().crossVectors(new THREE.Vector3().subVectors(b, a), new THREE.Vector3().subVectors(c, a));
@@ -54,7 +59,7 @@ export function shellGeometry(d, o) {
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  return { geo: g, noseY, runG, yTop, yBot, half };
+  return { geo: g, noseY, runG, yTop, yBot, half, px };
 }
 
 /** Armour plates from the shell's own faces, grouped by zone from each face's outward normal. */
