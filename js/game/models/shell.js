@@ -5,7 +5,7 @@
  * glacis and the rear slope), so the glacis, the cut front corners and the sloped rear come out of one closed shape.
  * Options: half, noseY (where glacis and lower plate meet), runG (glacis length along x), lfpRun (lower plate length),
  * rearTopRun/rearTopDrop (rear deck slope), rearBotRun/rearBotRise (rear lower plate), belly (default 0.42),
- * pike (optional V nose: fold-back per metre of |z|). The result's px(x, z) gives the folded x of a point on the front.
+ * pike (optional V nose: fold-back per metre of |z|), round (a nose rounded in plan), curve (glacis/lower plate exponent). The result's px(x, z) gives the folded x of a point on the front.
  */
 import * as THREE from 'three';
 
@@ -16,19 +16,22 @@ import * as THREE from 'three';
  */
 export function shellGeometry(d, o) {
   const L = d.L, H = d.H, x1 = L / 2, x0 = -L / 2, { half, noseY, runG, lfpRun, rearTopRun, rearTopDrop, rearBotRun, rearBotRise } = o, belly = o.belly ?? 0.42;
-  const yTop = (x) => (x > x1 - runG ? H - ((x - (x1 - runG)) / runG) * (H - noseY) : x < x0 + rearTopRun ? H - ((x0 + rearTopRun - x) / rearTopRun) * rearTopDrop : H);
-  const yBot = (x) => (x > x1 - lfpRun ? belly + ((x - (x1 - lfpRun)) / lfpRun) * (noseY - belly) : x < x0 + rearBotRun ? belly + ((x0 + rearBotRun - x) / rearBotRun) * rearBotRise : belly);
+  const k = o.curve ?? 1;   // curve > 1: a rounded nose, the glacis and lower plate steepen toward the nose line
+  const yTop = (x) => (x > x1 - runG ? H - ((x - (x1 - runG)) / runG) ** k * (H - noseY) : x < x0 + rearTopRun ? H - ((x0 + rearTopRun - x) / rearTopRun) * rearTopDrop : H);
+  const yBot = (x) => (x > x1 - lfpRun ? belly + ((x - (x1 - lfpRun)) / lfpRun) ** k * (noseY - belly) : x < x0 + rearBotRun ? belly + ((x0 + rearBotRun - x) / rearBotRun) * rearBotRise : belly);
   const mirror = half.slice().reverse().map(([z, y]) => [-z, y]);
   // a pike nose needs a vertex on the centre line (top and bottom) for the ridge between its two plates
   const ring = o.pike ? [[0, half[0][1]], ...half, [0, half[half.length - 1][1]], ...mirror] : [...half, ...mirror];
   const xs = [x0, x0 + rearTopRun / 3, x0 + rearBotRun, x0 + rearTopRun, x0 + (rearTopRun * 2) / 3];
   for (let i = 0; i <= 10; i++) xs.push(x1 - runG + (i / 10) * runG);
   xs.push(x1 - lfpRun);
+  if (k !== 1) for (let i = 1; i < 6; i++) xs.push(x1 - lfpRun + (i / 6) * lfpRun);
   xs.sort((a, b) => a - b);
   for (let i = xs.length - 1; i > 0; i--) if (xs[i] - xs[i - 1] < 1e-3) xs.splice(i, 1);
   // pike nose (o.pike = fold-back per metre of |z|): the front folds back into a V seen from above, 
   // two flat plates either side of a centre ridge: every point of the glacis and lower plate moves back by pike·|z|
-  const pikeA = x1 - runG - 1e-6, pikeShift = (x, z) => (o.pike && x >= pikeA ? o.pike * Math.abs(z) : 0);
+  // o.round instead: a nose rounded in plan, folding back o.round metres at the hull's full half-width (|z| = W/2)
+  const pikeA = x1 - runG - 1e-6, pikeShift = (x, z) => (x < pikeA ? 0 : o.pike ? o.pike * Math.abs(z) : o.round ? o.round * (z / (d.W / 2)) ** 2 : 0);
   const px = (x, z) => x - pikeShift(x, z);
   // each ring edge gets a middle vertex, put where the edge crosses the top (or bottom) line of that section: the
   // glacis then meets a sloped side along one straight seam instead of a staircase of slivers between sections

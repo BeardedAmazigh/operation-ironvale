@@ -215,6 +215,15 @@ export const NATIONS = {
     special: { key: 'SP', label: 'HEAT', kind: 'heat', dmg: 1, pen: 1.3, speed: 0.8, count: 10, hint: 'Shaped charge: high penetration, stopped by spaced armour' },
     shape: { turret: 'cast', pike: false, ufp: 30, td: { turret: 'cast' }, dims: { H: 1.05, th: 1.08, L: 1.04, tl: 1.05 } },
     camo: { pattern: 'bands', valley: ['#5b5c3a', '#2b2b23', '#6f5b3d'], desert: ['#c4a87b', '#6f5b3d', '#2b2b23'], snow: ['#e0e4e5', '#5b5c3a', '#2b2b23'] },
+    perClass: {
+      // Liberty: its own model (js/game/models/liberty.js): rounded cast hull and turret, wide fenders, six road wheels
+      medium(s) {
+        Object.assign(s.dims, { model: 'liberty', turret: 'liberty', skirts: false, H: 1.42, W: 3.4, wheels: 6, wheelR: 0.36, tl: 3.15, tw: 2.45, th: 0.8, tx: -0.4 });
+        // the rounded cast nose and the turret casting rolling back from the ring: thinner plates for the same
+        // effective thickness as the old shapes
+        Object.assign(s.armor, { ufp: Math.round(s.armor.ufp * 0.8), lfp: Math.round(s.armor.lfp * 0.85), tfront: Math.round(s.armor.tfront * 0.73), tside: Math.round(s.armor.tside * 0.91), side: Math.round(s.armor.side * 0.93) });
+      },
+    },
   },
   germany: {
     paper: { body: '#bf9a5c', track: '#514c46' },
