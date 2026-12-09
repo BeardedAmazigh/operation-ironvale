@@ -362,7 +362,12 @@ NATIONS.sweden = {
       Object.assign(s.dims, { L: s.dims.L * 1.03, H: 1.02, ufp: 11, tl: 1.3, tw: 1.7, th: 0.4, blade: true });
       s.elev = [0, 0];   // the gun never moves in the hull: the suspension pitches the whole vehicle
       s.dims.tx = s.dims.L * 0.05 - 0.2 - 0.55 * s.dims.tl;
-      Object.assign(s.armor, { ufp: 45, lfp: 30, side: 35, rear: 25, roof: 20, tfront: 190, tside: 60, trear: 30, mantlet: 210 });
+      // its own model (js/game/models/udd.js): a long wedge on five road wheels, the gun in a ridge along the glacis
+      // (the ridge is the 'casemate': front at the hull's x 2.65; the gun's trunnion sits far back inside the hull)
+      Object.assign(s.dims, { model: 'udd', blade: false, skirts: false, H: 1.6, wheels: 5, wheelsExact: true, wheelR: 0.36, tl: 2.3, tw: 1.0, th: 0.2, gunH: -0.5, gunX: -2.7 });
+      s.dims.tx = 2.65 - s.dims.tl / 2;
+      // values rescaled for the Udd's shapes so the effective armour is what the old model had (ufp 236, lfp 209, ridge 206, side 35, ridge side 60)
+      Object.assign(s.armor, { ufp: 48, lfp: 176, side: 32, rear: 25, roof: 20, tfront: 135, tside: 54, trear: 30, mantlet: 210 });
       s.traverse = 0.004; s.turretSpeed = 1; s.fixedGun = true;
       // travel mode: the hull is locked on its tracks (no posture, the gun stays level with the hull) and the gun is
       // inaccurate; siege mode: suspension aiming, 0.26 accuracy and 12 km/h. Fast shells, 350 damage every 5.5 s

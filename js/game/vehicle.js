@@ -17,8 +17,9 @@ import * as LIBERTY from './models/liberty.js';
 import * as GOLIATH from './models/goliath.js';
 import * as LONGBOW from './models/longbow.js';
 import * as AVALANCHE from './models/avalanche.js';
+import * as UDD from './models/udd.js';
 /** Tanks with their own hand-built model (spec.dims.model): hull/turret/gun fittings, materials, turret outline. */
-const MODELS = { habicht: HABICHT, greif: GREIF, bollwerk: BOLLWERK, speer: SPEER, donner: DONNER, volkov: VOLKOV, kolos: KOLOS, molot: MOLOT, zarnitsa: ZARNITSA, strizh: STRIZH, liberty: LIBERTY, goliath: GOLIATH, longbow: LONGBOW, avalanche: AVALANCHE };
+const MODELS = { habicht: HABICHT, greif: GREIF, bollwerk: BOLLWERK, speer: SPEER, donner: DONNER, volkov: VOLKOV, kolos: KOLOS, molot: MOLOT, zarnitsa: ZARNITSA, strizh: STRIZH, liberty: LIBERTY, goliath: GOLIATH, longbow: LONGBOW, avalanche: AVALANCHE, udd: UDD };
 
 import { SPECS } from './nations.js';
 export { SPECS };
@@ -297,7 +298,8 @@ function buildModel(spec, team) {
   // (the moving parts are instanced: see RunningGear; the idler, hubs and return rollers stay as plain parts)
   const wheels = [[], []];
   const rw = Math.min((2 * R - 2 * band) / 2 - 0.005, R * 0.9);
-  const nW = Math.max(d.wheels, Math.min(8, Math.floor((span - 0.1) / (2 * rw + 0.07)))), wy = band + rw;
+  // as many road wheels as fit the span (up to 8), or exactly d.wheels for a model that sets wheelsExact (spaced-out big wheels)
+  const nW = d.wheelsExact ? d.wheels : Math.max(d.wheels, Math.min(8, Math.floor((span - 0.1) / (2 * rw + 0.07)))), wy = band + rw;
   const zcs = [-1, 1].map((s) => s * (d.W / 2 - tw / 2));
   const runGear = new RunningGear(rg, {
     tx0, tx1, R, band, tw, rw, wy, zc: zcs,
