@@ -167,7 +167,7 @@ export const NATIONS = {
   usa: {
     paper: { body: '#5f8783', track: '#6b604f' },
     name: 'USA', style: 'Hull-down', color: '#3f7bd6',
-    blurb: 'Rock-solid turrets, the best gun depression and damage per minute. Weak lower hulls, tall silhouettes.',
+    blurb: 'Rock-solid turrets, the best gun depression and damage per minute. Thinner hulls, tall silhouettes.',
     names: { light: 'Pathfinder', medium: 'Liberty', heavy: 'Goliath', td: 'Longbow' },
     depression: { light: 10, medium: 10, heavy: 9, td: 10 },
     mods: { view: 1, disp: 1, dispHeavy: 0.95, aimTime: 1, bloom: 1, dmg: 1, dpm: 1.1, pen: 1, speed: 1, camo: 0.95, hp: 1.04 },
@@ -275,7 +275,7 @@ NATIONS.sweden = {
       Object.assign(s.dims, { L: s.dims.L * 0.96, tl: s.dims.tl * 1.12, tx: -0.35 });
     },
     medium(s) {
-      // very low, long wedge; flat turret far back; extremely sloped thin glacis (bounces, but weak lower plate and sides)
+      // very low, long wedge; flat turret far back; extremely sloped thin glacis (bounces, but weak sides; the lower plate gets the 80 mm floor below)
       Object.assign(s.dims, { L: s.dims.L * 1.07, H: s.dims.H * 0.86, ufp: 12, tx: -1.05, th: s.dims.th * 0.78, tw: s.dims.tw * 1.06, tl: s.dims.tl * 1.08 });
       Object.assign(s.armor, { ufp: 50, lfp: 32, side: 38, rear: 28, roof: 18, tfront: Math.round(175 * 1.5), tside: 80, trear: 40, mantlet: Math.round(175 * 1.5) });
       s.hydro = { mode: 'auto', on: 15, off: 17, time: 0.8, down: 4, up: 3 };
@@ -392,6 +392,9 @@ export const SPECS = {};
 for (const nk of NATION_KEYS) for (const ck of CLASS_KEYS) SPECS[`${nk}_${ck}`] = build(nk, ck);
 for (const nk of ARTY_NATIONS) SPECS[`${nk}_spg`] = artillery(nk);
 SPECS.strider = reward();
+// lower front plate floor: only light tanks and artillery keep a thin one (mediums and tank destroyers 80 mm, heavies 100 mm)
+const LFP_MIN = { medium: 80, td: 80, heavy: 100 };
+for (const s of Object.values(SPECS)) { const min = s.arty ? 0 : LFP_MIN[s.cls] || 0; if (s.armor.lfp < min) s.armor.lfp = min; }
 // accuracy lost when firing on the move (m per 100 m at 40 km/h and above, added to the aiming circle): grows with the gun's
 // damage, so autocannons and small guns stay fair on the move and big guns scatter. Artillery is never fired on the move.
 for (const s of Object.values(SPECS)) s.moveDisp = s.arty ? 0 : +(0.3 + 0.0034 * (Math.min(800, s.ammo.AP.dmg) - 30)).toFixed(2);
