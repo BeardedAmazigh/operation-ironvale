@@ -143,13 +143,13 @@ export function gun(C) {
   const y = d.th * 0.45, slope = (0.14 * d.tl) / d.th, faceX = tf - slope * y;   // the sloped casemate front at the gun axis
   // square armour collar lying on the front plate, ringed with bolts
   const cw = Math.min(d.tw * 0.36, gr * 7), ch = d.th * 0.7;
-  const col = add(chamferBox(0.16, ch, cw, 0.04), Hm.paint, turret, [faceX + 0.06, y, 0]); col.rotation.z = -Math.atan(slope);
+  const col = add(chamferBox(0.16, ch, cw, 0.04), Hm.paint, turret, [faceX + 0.06, y, 0]); col.rotation.z = Math.atan(slope);   // leans back with the front plate
   // bolted pot mantlet round the gun
   const pr = Math.min(gr * 2.7, d.th * 0.42), pL = 0.75, px = faceX + 0.08 + pL / 2;
   add(cylX(pr, pr * 0.82, pL, 14), Hm.paint, turret, [px, y, 0], smooth);
   add(cylX(pr * 1.08, pr * 1.08, 0.1, 14), Hm.shade, turret, [faceX + 0.16, y, 0], smooth);
   for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2 + 0.39; add(cylX(0.045, 0.045, 0.06, 6), Hm.shade, turret, [faceX + 0.22, y + Math.sin(a) * pr * 0.92, Math.cos(a) * pr * 0.92], smooth); }
-  for (const sg of [-1, 1]) for (const yy of [-1, 1]) add(cylX(0.05, 0.05, 0.06, 6), Hm.shade, turret, [faceX + 0.1 - yy * 0.2 * Math.sin(Math.atan(slope)), y + yy * ch * 0.38, sg * cw * 0.4], smooth);
+  for (const sg of [-1, 1]) for (const yy of [-1, 1]) add(cylX(0.05, 0.05, 0.06, 6), Hm.shade, turret, [faceX + 0.13 - slope * yy * ch * 0.38, y + yy * ch * 0.38, sg * cw * 0.4], smooth);
   // barrel: thick base seated in the pot, a stepped collar, long tube, cylindrical brake with three slots a side
   const s0 = px - 0.2 - (tf + 0.1), e0 = gl * 0.34;
   add(cylX(gr * 1.45, gr * 1.55, e0 - s0, 12), Hm.paint, barrel, [(s0 + e0) / 2, ay, 0], smooth);

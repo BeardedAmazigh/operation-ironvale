@@ -216,6 +216,7 @@ export const NATIONS = {
         // glacis at 60° from vertical (was 55°), casemate front at 26° (was vertical): same effective thickness
         s.armor.ufp = Math.round(s.armor.ufp * 0.87);
         s.armor.tfront = Math.round(s.armor.tfront * 0.9);
+        s.armor.lfp = 140;
       },
       medium(s) {
         Object.assign(s.dims, { model: 'greif', turret: 'greif', skirts: false, L: 6.9, wheelR: 0.36, wheels: 7, tl: 3.2, tw: 2.5, th: 0.82, tx: -0.25 });
