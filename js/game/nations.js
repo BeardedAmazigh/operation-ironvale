@@ -198,6 +198,9 @@ export const NATIONS = {
       // Habicht: its own model (js/game/models/habicht.js): faceted sloped turret, five big road wheels, no skirts
       light(s) {
         Object.assign(s.dims, { model: 'habicht', turret: 'habicht', skirts: false, H: 1.45, wheelR: 0.4, wheels: 5, tl: 2.8, tw: 2.2, th: 0.76, tx: -0.05 });
+        // lofted hull: beak glacis at 62° from vertical (was 55°), steeper turret sides: same effective thickness
+        s.armor.ufp = Math.round(s.armor.ufp * 0.82);
+        s.armor.tside = Math.round(s.armor.tside * 0.95);
       },
       // Greif: its own model (js/game/models/greif.js): long hull on seven road wheels, wedge turret, thermal-sleeve gun
       // Bollwerk: its own model (js/game/models/bollwerk.js): Maus-sized super-heavy, armoured skirts, box turret
@@ -209,6 +212,10 @@ export const NATIONS = {
       },
       medium(s) {
         Object.assign(s.dims, { model: 'greif', turret: 'greif', skirts: false, L: 6.9, wheelR: 0.36, wheels: 7, tl: 3.2, tw: 2.5, th: 0.82, tx: -0.25 });
+        // lofted hull: glacis at 60° from vertical (was 55°), steeper wedge turret: same effective thickness
+        s.armor.ufp = Math.round(s.armor.ufp * 0.87);
+        s.armor.tfront = Math.round(s.armor.tfront * 0.93);
+        s.armor.tside = Math.round(s.armor.tside * 0.93);
       },
     },
   },

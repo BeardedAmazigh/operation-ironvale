@@ -3,15 +3,16 @@
  * Faceted low turret with sloped walls and wedge cheeks, long gun with a box muzzle brake, square commander's cupola
  * and a raised sight with blue-green glass, canvas stowage rolls, two antennas; hull with D-ring shackles, engine
  * grilles, a rear muffler and tail lights; grey-tan splinter camo. Armour plates for hit detection follow the
- * turret's sloped walls (TOP/BOTTOM below); the hull keeps the shared plate layout.
+ * turret's sloped walls (TOP/BOTTOM below) and the lofted hull shell (shell.js).
  * Coordinates as in buildModel: x forward, y up, z to the side, metres.
  */
 import * as THREE from 'three';
 import { paperMaterial, chamferBox } from '../paper.js';
+import { shellGeometry as loftShell, shellPlates } from './shell.js';
 
 /** Turret footprint at the ring (bottom) and at the roof (top), as fractions of tl x tw. Same vertex order. */
 export const BOTTOM = [[-0.5, -0.4], [-0.4, -0.5], [0.18, -0.5], [0.5, -0.2], [0.5, 0.2], [0.18, 0.5], [-0.4, 0.5], [-0.5, 0.4]];
-export const TOP = [[-0.46, -0.33], [-0.37, -0.41], [0.12, -0.41], [0.35, -0.16], [0.35, 0.16], [0.12, 0.41], [-0.37, 0.41], [-0.46, 0.33]];
+export const TOP = [[-0.46, -0.28], [-0.37, -0.35], [0.1, -0.35], [0.33, -0.13], [0.33, 0.13], [0.1, 0.35], [-0.37, 0.35], [-0.46, 0.28]];
 
 let MATS = null;
 export function habichtMaterials() {
@@ -55,39 +56,80 @@ export function loft(bottom, top, y0, y1) {
   return g;
 }
 
-/** Hull fittings (body group). */
+/** The whole hull is this model's own: a lofted shell with sloped sponsons over the tracks (buildModel skips its hull). */
+export const HULL = true;
+export const NO_FENDER_KIT = true;
+
+/**
+ * Hull cross-section, right half, from the belly up (z, y): lower hull between the tracks, the fender floor over the
+ * track with a lip, the upper side leaning inward, a chamfered roof edge.
+ */
+function halfSection(d) {
+  const W2 = d.W / 2, iz = W2 - d.trackW - 0.02, H = d.H, ft = 2 * (d.wheelR + 0.1) + 0.03;
+  return [[iz, 0.42], [iz, ft], [W2 + 0.04, ft], [W2 + 0.04, ft + 0.04], [W2 - 0.02, ft + 0.06], [W2 - 0.13, H - 0.05], [W2 - 0.2, H]];
+}
+
+/** Long beak glacis (62° from vertical) over a short steep lower plate; engine deck sloping down at the rear. */
+export function shellGeometry(d) {
+  const noseY = 0.78;
+  return loftShell(d, { half: halfSection(d), noseY, runG: (d.H - noseY) / Math.tan((28 * Math.PI) / 180), lfpRun: 0.42, rearTopRun: 0.5, rearTopDrop: 0.22, rearBotRun: 0.3, rearBotRise: 0.2 });
+}
+
 export function habichtHull(C) {
-  const { add, smooth, M, HM: Hm, d, L, H, hz, innerHalf, noseY, glacisA, onGlacis, body, rg, trackTop, tx1, R } = C;
+  const { add, smooth, proxy, M, HM: Hm, d, L, H, innerHalf, body, rg, trackTop } = C;
+  const S = shellGeometry(d), { noseY, runG, yTop } = S;
+  add(S.geo, Hm.paint, body);
+  for (const [zone, g] of shellPlates(S.geo, noseY)) proxy(g, zone, body);
+  const W2 = d.W / 2, gA = Math.atan2(H - noseY, runG), fw = d.trackW + 0.08, fz = (sg) => sg * (W2 - d.trackW / 2), rz = W2 - 0.2;
+  const onG = (x, z, out = 0) => [x + Math.sin(gA) * out, yTop(x) + Math.cos(gA) * out, z];
   // D-ring shackles on the lower front plate
-  const lx = L / 2 - 0.27, ly = (0.42 + noseY) / 2;
+  const lx = L / 2 - 0.22, ly = (0.42 + noseY) / 2;
   for (const sg of [-1, 1]) {
     add(chamferBox(0.12, 0.14, 0.2, 0.02), M.steel, body, [lx + 0.02, ly + 0.05, sg * innerHalf * 0.55]);
-    const ring = add(new THREE.TorusGeometry(0.1, 0.03, 5, 10).rotateY(Math.PI / 2), M.steel, body, [lx + 0.12, ly - 0.06, sg * innerHalf * 0.55], smooth);
-    ring.rotation.z = 0.5;
+    add(new THREE.TorusGeometry(0.1, 0.03, 5, 10).rotateY(Math.PI / 2), M.steel, body, [lx + 0.12, ly - 0.06, sg * innerHalf * 0.55], smooth).rotation.z = 0.5;
   }
-  // driver's periscopes: blue-green glass on the vision block at the top of the glacis
-  { const gb = add(chamferBox(0.05, 0.08, 0.3, 0.01), Hm.glass, body, onGlacis(0.93, hz * 0.38, 0.115)); gb.rotation.z = -glacisA; }
-  // engine deck: two square louvred grilles side by side, filler cap between
-  const gx = -L / 2 + 0.85;
+  // short mudguards over the idlers, rear mud flaps
   for (const sg of [-1, 1]) {
-    add(chamferBox(0.86, 0.1, 0.8, 0.03), Hm.shade, body, [gx, H + 0.03, sg * hz * 0.45]);                    // frame
-    add(chamferBox(0.7, 0.04, 0.64, 0.01), M.dark, body, [gx, H + 0.07, sg * hz * 0.45]);                      // dark well
-    for (let k = 0; k < 7; k++) add(chamferBox(0.06, 0.04, 0.62, 0.01), Hm.shade, body, [gx - 0.3 + k * 0.1, H + 0.09, sg * hz * 0.45]).rotation.z = 0.35;   // louvres
+    const mg = add(chamferBox(0.42, 0.05, fw, 0.02), Hm.paint, rg, [L / 2 - 0.08, noseY + 0.1, fz(sg)]); mg.rotation.z = -0.4;
+    add(chamferBox(0.05, 0.28, fw, 0.015), Hm.paint, rg, [-L / 2 + 0.06, trackTop - 0.1, fz(sg)]);
+  }
+  // headlights in box guards on the glacis corners
+  for (const sg of [-1, 1]) {
+    const x = L / 2 - runG * 0.3, z = sg * (W2 - 0.3);
+    const hb = add(chamferBox(0.22, 0.16, 0.22, 0.03), M.dark, body, onG(x, z, 0.08)); hb.rotation.z = -gA;
+    add(cylX(0.075, 0.075, 0.04, 10), M.glass, body, [x + Math.sin(gA) * 0.08 + 0.12, yTop(x) + Math.cos(gA) * 0.08 + 0.02, z], smooth);
+    for (const e of [-0.14, 0.14]) add(chamferBox(0.04, 0.26, 0.04, 0.01), M.steel, body, [x + 0.05, yTop(x) + 0.12, z + e]);
+  }
+  // driver's hatch and blue-green periscopes at the top of the glacis (left side)
+  const dx = L / 2 - runG + 0.04, dz = -W2 * 0.4;
+  add(chamferBox(0.5, 0.05, 0.54, 0.02), Hm.shade, body, [dx - 0.3, H + 0.02, dz]);
+  for (const e of [-0.15, 0, 0.15]) { const pb = add(chamferBox(0.07, 0.09, 0.12, 0.015), Hm.glass, body, onG(dx - 0.02, dz + e, 0.05)); pb.rotation.z = -gA; }
+  // spare track links on the glacis; tow cable and stowage boxes along each side
+  for (let k = 0; k < 2; k++) { const lk = add(chamferBox(0.22, 0.06, 0.38, 0.015), Hm.trackPlain, body, onG(L / 2 - runG * 0.55, 0.25 + k * 0.42, 0.03)); lk.rotation.z = -gA; }
+  for (const sg of [-1, 1]) {
+    add(cylX(0.025, 0.025, L * 0.5, 5), M.steel, body, [-L * 0.04, (H + trackTop) / 2 + 0.05, sg * (W2 - 0.09)], smooth);
+    for (const ex of [-L * 0.27, L * 0.2]) add(new THREE.TorusGeometry(0.06, 0.022, 4, 8), M.steel, body, [ex, (H + trackTop) / 2 + 0.05, sg * (W2 - 0.08)], smooth);
+    add(chamferBox(0.75, 0.26, 0.32, 0.03), Hm.shade, body, [-L * 0.05, H + 0.1, sg * (rz - 0.12)]);
+    add(chamferBox(0.77, 0.04, 0.34, 0.01), Hm.paint, body, [-L * 0.05, H + 0.24, sg * (rz - 0.12)]);
+  }
+  // engine deck: two square louvred grilles side by side, filler cap between
+  const gx = -L / 2 + 1.05;
+  for (const sg of [-1, 1]) {
+    add(chamferBox(0.86, 0.08, 0.78, 0.03), Hm.shade, body, [gx, H + 0.02, sg * W2 * 0.4]);
+    add(chamferBox(0.7, 0.04, 0.62, 0.01), M.dark, body, [gx, H + 0.05, sg * W2 * 0.4]);
+    for (let k = 0; k < 7; k++) add(chamferBox(0.06, 0.04, 0.6, 0.01), Hm.shade, body, [gx - 0.3 + k * 0.1, H + 0.07, sg * W2 * 0.4]).rotation.z = 0.35;
   }
   add(cylY(0.09, 0.1, 0.07, 8), Hm.shade, body, [gx + 0.6, H + 0.03, 0], smooth);
-  // rear plate: muffler across the back on brackets, tail lights on the corners
-  const mx = -L / 2 - 0.15, my = H - 0.42;
-  add(cylZ(0.14, hz * 1.15, 10), Hm.canvas, body, [mx, my, 0], smooth);
+  // rear plate: muffler across the back on brackets, tail lights on the corners, tow shackles
+  const rx = -L / 2, mx = rx - 0.15, my = H - 0.5;
+  add(cylZ(0.14, W2 * 1.1, 10), Hm.canvas, body, [mx, my, 0], smooth);
   for (const sg of [-1, 1]) {
-    add(cylZ(0.155, 0.06, 10), Hm.shade, body, [mx, my, sg * hz * 0.575], smooth);
-    add(chamferBox(0.2, 0.06, 0.08, 0.015), M.steel, body, [mx + 0.08, my, sg * hz * 0.3]);
-    add(chamferBox(0.08, 0.16, 0.24, 0.02), M.dark, body, [-L / 2 + 0.02, H - 0.14, sg * (hz - 0.2)]);
-    add(chamferBox(0.04, 0.11, 0.17, 0.015), Hm.tail, body, [-L / 2 - 0.03, H - 0.14, sg * (hz - 0.2)]);
+    add(cylZ(0.155, 0.06, 10), Hm.shade, body, [mx, my, sg * W2 * 0.55], smooth);
+    add(chamferBox(0.2, 0.06, 0.08, 0.015), M.steel, body, [mx + 0.08, my, sg * W2 * 0.3]);
+    add(chamferBox(0.08, 0.16, 0.24, 0.02), M.dark, body, [rx - 0.01, H - 0.32, sg * (W2 - 0.32)]);
+    add(chamferBox(0.04, 0.11, 0.17, 0.015), Hm.tail, body, [rx - 0.055, H - 0.32, sg * (W2 - 0.32)]);
+    add(new THREE.TorusGeometry(0.09, 0.028, 5, 10).rotateY(Math.PI / 2), M.steel, body, [rx - 0.08, 0.6, sg * innerHalf * 0.55], smooth);
   }
-  // stowage box on each fender, ahead of the toolbox
-  for (const sg of [-1, 1]) add(chamferBox(0.62, 0.24, d.trackW * 0.62, 0.03), Hm.shade, rg, [L * 0.12, trackTop + 0.2, sg * (d.W / 2 - d.trackW * 0.36)]);
-  // headlight guards: box frames round the lamps
-  for (const sg of [-1, 1]) add(chamferBox(0.1, 0.36, 0.36, 0.02), M.dark, rg, [tx1 + R * 0.15 - 0.06, trackTop + 0.24, sg * (d.W / 2 - d.trackW * 0.55)]);
 }
 
 /** Turret shell and fittings. `top` is the moving turret group (roof at d.th). Returns the front x at the gun axis. */
@@ -101,9 +143,9 @@ export function habichtTurret(C) {
   add(loft(sc(TOP).map(([x, z]) => [x * 0.9 - 0.04, z * 0.86]), sc(TOP).map(([x, z]) => [x * 0.9 - 0.04, z * 0.86]), th - 0.01, th + 0.025), Hm.paint, oscTop);
   add(cylY(Math.min(tl, tw) * 0.44, Math.min(tl, tw) * 0.46, 0.07, 12), Hm.shade, oscTop, [0, 0.03, 0], smooth);   // ring
   // wall slope at a given side: x of the wall at height y between the bottom and top outlines
-  const wallZ = (fz, y) => fz * tw * (0.5 - (0.09 * y) / th);
+  const wallZ = (fz, y) => fz * tw * (0.5 - (0.15 * y) / th);
   // nation cross on both sides (sloped like the wall)
-  const tilt = Math.atan2(0.09 * tw, th);
+  const tilt = Math.atan2(0.15 * tw, th);
   for (const sg of [-1, 1]) {
     const h = th * 0.5, p = new THREE.PlaneGeometry(h * 2, h);
     if (sg < 0) p.rotateY(Math.PI);

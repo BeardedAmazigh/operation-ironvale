@@ -1,0 +1,72 @@
+/**
+ * Lofted hull shells for the custom tank models (Bollwerk, Greif, Habicht).
+ * A cross-section (right half, from the belly up, as [z, y]) is mirrored and swept along x; every vertex is clamped
+ * between a bottom line (belly rising into the lower front plate and the rear) and a top line (roof falling into the
+ * glacis and the rear slope), so the glacis, the cut front corners and the sloped rear come out of one closed shape.
+ * Options: half, noseY (where glacis and lower plate meet), runG (glacis length along x), lfpRun (lower plate length),
+ * rearTopRun/rearTopDrop (rear deck slope), rearBotRun/rearBotRise (rear lower plate), belly (default 0.42).
+ */
+import * as THREE from 'three';
+
+/**
+ * Hull solid lofted along x through cross-sections. Each vertex is clamped between the hull's bottom line (belly rising
+ * into the lower front plate and the rear) and its top line (roof falling into the glacis and the rear slope), so the
+ * glacis, the cut front corners, the skirt fronts and the sloped rear all come out of one shape.
+ */
+export function shellGeometry(d, o) {
+  const L = d.L, H = d.H, x1 = L / 2, x0 = -L / 2, { half, noseY, runG, lfpRun, rearTopRun, rearTopDrop, rearBotRun, rearBotRise } = o, belly = o.belly ?? 0.42;
+  const yTop = (x) => (x > x1 - runG ? H - ((x - (x1 - runG)) / runG) * (H - noseY) : x < x0 + rearTopRun ? H - ((x0 + rearTopRun - x) / rearTopRun) * rearTopDrop : H);
+  const yBot = (x) => (x > x1 - lfpRun ? belly + ((x - (x1 - lfpRun)) / lfpRun) * (noseY - belly) : x < x0 + rearBotRun ? belly + ((x0 + rearBotRun - x) / rearBotRun) * rearBotRise : belly);
+  const ring = [...half, ...half.slice().reverse().map(([z, y]) => [-z, y])];
+  const xs = [x0, x0 + rearTopRun / 3, x0 + rearBotRun, x0 + rearTopRun, x0 + (rearTopRun * 2) / 3];
+  for (let i = 0; i <= 10; i++) xs.push(x1 - runG + (i / 10) * runG);
+  xs.push(x1 - lfpRun);
+  xs.sort((a, b) => a - b);
+  for (let i = xs.length - 1; i > 0; i--) if (xs[i] - xs[i - 1] < 1e-3) xs.splice(i, 1);
+  const secs = xs.map((x) => ring.map(([z, y]) => new THREE.Vector3(x, Math.min(Math.max(y, yBot(x)), yTop(x)), z)));
+  const pos = [];
+  const tri = (a, b, c) => {
+    const n = new THREE.Vector3().crossVectors(new THREE.Vector3().subVectors(b, a), new THREE.Vector3().subVectors(c, a));
+    if (n.lengthSq() < 1e-10) return;
+    pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+  };
+  let roofTri = -1;
+  const roofI = half.length - 1, midK = Math.floor(secs.length / 3);
+  for (let k = 0; k < secs.length - 1; k++) {
+    const A = secs[k], B = secs[k + 1];
+    for (let i = 0; i < ring.length; i++) {
+      const j = (i + 1) % ring.length;
+      if (k === midK && i === roofI) roofTri = pos.length;
+      tri(A[i], B[i], B[j]); tri(A[i], B[j], A[j]);
+    }
+  }
+  // the roof strip must face up: otherwise every side triangle is wound inward, flip them all
+  const flip = (from, to) => { for (let i = from; i < to; i += 9) for (let k = 0; k < 3; k++) { const t = pos[i + 3 + k]; pos[i + 3 + k] = pos[i + 6 + k]; pos[i + 6 + k] = t; } };
+  { const i = roofTri, ny = (pos[i + 5] - pos[i + 2]) * (pos[i + 6] - pos[i]) - (pos[i + 3] - pos[i]) * (pos[i + 8] - pos[i + 2]); if (ny < 0) flip(0, pos.length); }
+  // rear cap (the front collapses to the nose line, no cap needed), facing back
+  const cap = secs[0].filter((v, i, a) => v.distanceTo(a[(i + 1) % a.length]) > 1e-4);   // clamping merges points: drop repeats
+  const idx = THREE.ShapeUtils.triangulateShape(cap.map((v) => new THREE.Vector2(v.z, v.y)), []);
+  const from = pos.length;
+  for (const [a, b, c] of idx) tri(cap[a], cap[b], cap[c]);
+  for (let i = from; i < pos.length; i += 9) {
+    const nx = (pos[i + 4] - pos[i + 1]) * (pos[i + 8] - pos[i + 2]) - (pos[i + 5] - pos[i + 2]) * (pos[i + 7] - pos[i + 1]);
+    if (nx > 0) flip(i, i + 9);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  return { geo: g, noseY, runG, yTop, yBot, half };
+}
+
+/** Armour plates from the shell's own faces, grouped by zone from each face's outward normal. */
+export function shellPlates(geo, noseY) {
+  const p = geo.attributes.position, byZone = {}, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
+  for (let i = 0; i < p.count; i += 3) {
+    a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2);
+    n.crossVectors(new THREE.Vector3().subVectors(b, a), new THREE.Vector3().subVectors(c, a)).normalize();
+    const cy = (a.y + b.y + c.y) / 3;
+    const zone = n.y < -0.6 ? 'belly' : n.x > 0.45 ? (cy > noseY ? 'ufp' : 'lfp') : n.x < -0.45 ? 'rear' : n.y > 0.75 ? 'roof' : 'side';
+    (byZone[zone] ||= []).push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+  }
+  return Object.entries(byZone).map(([zone, arr]) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); return [zone, g]; });
+}
+
