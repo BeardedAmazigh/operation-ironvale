@@ -162,3 +162,6 @@ export function habichtGun(C) {
   for (const sg of [-1, 1]) add(chamferBox(bL * 0.5, gr * 1.9, 0.03, 0.005), M.dark, barrel, [bx, ay, sg * gr * 1.81]);   // side ports
   return gl + 0.08;
 }
+
+// common interface used by buildModel (see MODELS in vehicle.js)
+export { habichtMaterials as materials, habichtHull as hull, habichtTurret as turret, habichtGun as gun };
