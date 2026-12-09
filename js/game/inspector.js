@@ -87,6 +87,73 @@ const resultColor = (r, out = new THREE.Color()) => {
 };
 const cssColor = (c) => `#${c.getHexString()}`;
 
+/**
+ * Ray tracer over every armour triangle of the inspected tank: a bounding-volume tree (median splits, a few
+ * triangles per leaf) and Möller–Trumbore tests on flat arrays. The penetration view casts one ray per coloured
+ * triangle (tens of thousands): this is ~50x faster than three's raycaster over the plate meshes. Hits come back
+ * like three's ({ object, distance, point, face: { normal } }), sorted by distance; `object` is the plate's mesh.
+ */
+class PlateBVH {
+  constructor(objects) {
+    const T = [];
+    objects.forEach((o, oi) => {
+      const p = o.geometry.attributes.position;
+      for (let i = 0; i < p.count; i += 3) T.push([oi, ...[0, 1, 2].flatMap((k) => [p.getX(i + k), p.getY(i + k), p.getZ(i + k)])]);
+    });
+    this.objects = objects;
+    const n = T.length;
+    this.tri = new Float32Array(n * 9); this.obj = new Uint16Array(n);
+    const order = T.map((_, i) => i), cen = T.map((t) => [(t[1] + t[4] + t[7]) / 3, (t[2] + t[5] + t[8]) / 3, (t[3] + t[6] + t[9]) / 3]);
+    const nodes = [];   // [minx,miny,minz,maxx,maxy,maxz, left|start, right|count, leaf]
+    const build = (lo, hi) => {
+      const id = nodes.length, b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+      for (let i = lo; i < hi; i++) { const t = T[order[i]]; for (let k = 0; k < 3; k++) for (let a = 0; a < 3; a++) { const v = t[1 + k * 3 + a]; if (v < b[a]) b[a] = v; if (v > b[3 + a]) b[3 + a] = v; } }
+      nodes.push(b);
+      if (hi - lo <= 4) { b.push(lo, hi - lo, 1); return id; }
+      const ax = [0, 1, 2].reduce((m, a) => (b[3 + a] - b[a] > b[3 + m] - b[m] ? a : m), 0), sub = order.slice(lo, hi).sort((x, y) => cen[x][ax] - cen[y][ax]);
+      for (let i = lo; i < hi; i++) order[i] = sub[i - lo];
+      const mid = (lo + hi) >> 1, l = build(lo, mid), r = build(mid, hi);
+      b.push(l, r, 0);
+      return id;
+    };
+    if (n) build(0, n);
+    order.forEach((ti, i) => { const t = T[ti]; this.obj[i] = t[0]; for (let k = 0; k < 9; k++) this.tri[i * 9 + k] = t[1 + k]; });
+    this.node = new Float32Array(nodes.length * 9);
+    nodes.forEach((b, i) => this.node.set(b, i * 9));
+  }
+
+  /** All hits of the ray (origin o, unit direction d) up to `far`, sorted by distance. */
+  cast(o, d, far = Infinity) {
+    const N = this.node, Tr = this.tri, ox = o.x, oy = o.y, oz = o.z, dx = d.x, dy = d.y, dz = d.z;
+    const ix = 1 / dx, iy = 1 / dy, iz = 1 / dz, out = [], stack = [0];
+    if (!N.length) return out;
+    while (stack.length) {
+      const j = stack.pop() * 9;
+      let t0 = (N[j] - ox) * ix, t1 = (N[j + 3] - ox) * ix; if (t0 > t1) [t0, t1] = [t1, t0];
+      let u0 = (N[j + 1] - oy) * iy, u1 = (N[j + 4] - oy) * iy; if (u0 > u1) [u0, u1] = [u1, u0];
+      let w0 = (N[j + 2] - oz) * iz, w1 = (N[j + 5] - oz) * iz; if (w0 > w1) [w0, w1] = [w1, w0];
+      const tn = Math.max(t0, u0, w0, 0), tf = Math.min(t1, u1, w1, far);
+      if (tn > tf) continue;
+      if (!N[j + 8]) { stack.push(N[j + 6], N[j + 7]); continue; }
+      for (let i = N[j + 6], e = i + N[j + 7]; i < e; i++) {
+        const k = i * 9, ax = Tr[k], ay = Tr[k + 1], az = Tr[k + 2];
+        const e1x = Tr[k + 3] - ax, e1y = Tr[k + 4] - ay, e1z = Tr[k + 5] - az, e2x = Tr[k + 6] - ax, e2y = Tr[k + 7] - ay, e2z = Tr[k + 8] - az;
+        const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x, det = e1x * px + e1y * py + e1z * pz;
+        if (Math.abs(det) < 1e-12) continue;
+        const inv = 1 / det, sx = ox - ax, sy = oy - ay, sz = oz - az, u = (sx * px + sy * py + sz * pz) * inv;
+        if (u < 0 || u > 1) continue;
+        const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x, v = (dx * qx + dy * qy + dz * qz) * inv;
+        if (v < 0 || u + v > 1) continue;
+        const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
+        if (t < 0 || t > far) continue;
+        const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x, nl = Math.hypot(nx, ny, nz) || 1;
+        out.push({ object: this.objects[this.obj[i]], distance: t, point: new THREE.Vector3(ox + dx * t, oy + dy * t, oz + dz * t), face: { normal: new THREE.Vector3(nx / nl, ny / nl, nz / nl) } });
+      }
+    }
+    return out.sort((a, b) => a.distance - b.distance);
+  }
+}
+
 /** Split triangles until no edge is longer than `max` (finer colouring of the plates). */
 function tessellate(geo, max) {
   const p = geo.attributes.position, out = [], st = [];
@@ -338,6 +405,7 @@ export class Inspector {
 
   // ---------------------------------------------------------------- the 3D model
   setTarget(key) {
+    this.job = null;   // a colouring pass under way belongs to the old plates
     this.key = key;
     this.highlight = null;
     this.clearMarks();
@@ -386,6 +454,7 @@ export class Inspector {
     }
     rawGroup.updateMatrixWorld(true);
     this.raws = this.plates.map((p) => p.raw);
+    this.bvh = new PlateBVH(this.raws);   // the plates' geometry is already in the inspector's frame (identity matrices)
     this.rawGroup = rawGroup;
     this.holder.add(rawGroup);
     this.holder.updateMatrixWorld(true);
@@ -415,22 +484,29 @@ export class Inspector {
   }
 
   /** Colour every plate triangle: thickness (nominal or effective) or the shot result from the camera. */
-  recolor() {
+  /**
+   * Recolour the plates' triangles, resuming where the last call stopped and giving up after `budget` ms (the
+   * penetration view casts one shot per triangle, tens of thousands, so it is spread over frames and never stalls
+   * the view). Returns true once every triangle is done.
+   */
+  recolor(budget = Infinity) {
+    const job = this.job || (this.job = { p: 0, i: 0 }), t0 = performance.now();
     const eye = this.cam.position, col = new THREE.Color(), c = new THREE.Vector3(), d = new THREE.Vector3(), n = new THREE.Vector3();
     const a = new THREE.Vector3(), b = new THREE.Vector3(), e = new THREE.Vector3();
     const s = SPECS[this.shooterKey], am = s.ammo[this.ammoKey] || s.ammo.AP, side = SPECS[this.key].armor.side;
     const flash = this.highlight ? 0.5 + 0.5 * Math.sin((this.flashT || 0) * 7) : 0;
-    for (const P of this.plates) {
-      const g = P.mesh.geometry, pos = g.attributes.position, C = g.attributes.color;
-      for (let i = 0; i < pos.count; i += 3) {
+    for (; job.p < this.plates.length; job.p++, job.i = 0) {
+      const P = this.plates[job.p], g = P.mesh.geometry, pos = g.attributes.position, C = g.attributes.color;
+      for (; job.i < pos.count; job.i += 3) {
+        const i = job.i;
+        if ((i & 63) === 0 && i && performance.now() - t0 > budget) { C.needsUpdate = true; return false; }
         a.fromBufferAttribute(pos, i); b.fromBufferAttribute(pos, i + 1); e.fromBufferAttribute(pos, i + 2);
         c.copy(a).add(b).add(e).divideScalar(3);
         if (this.mode === 'pen') {
           d.copy(c).sub(eye);
           const len = d.length();
           d.normalize();
-          this.ray.set(eye, d); this.ray.near = 0; this.ray.far = len + 30;
-          const hits = this.ray.intersectObjects(this.raws, false);
+          const hits = this.bvh.cast(eye, d, len + 30);
           resultColor(hits.length ? shotThrough(hits, d, am, this.dist, side) : null, col);
         } else if (this.thick === 'effective') {
           n.subVectors(b, a).cross(e.clone().sub(a)).normalize();
@@ -442,6 +518,8 @@ export class Inspector {
       }
       C.needsUpdate = true;
     }
+    this.job = null;
+    return true;
   }
 
   /** The plates under the cursor, the shot result and the tooltip. */
@@ -452,7 +530,7 @@ export class Inspector {
     const { x, y, w, h } = this.mouse;
     this.ray.setFromCamera(new THREE.Vector2((x / w) * 2 - 1, -(y / h) * 2 + 1), this.cam);
     this.ray.near = 0; this.ray.far = 500;
-    const hits = this.ray.intersectObjects(this.raws, false), dir = this.ray.ray.direction.clone();
+    const dir = this.ray.ray.direction.clone(), hits = this.bvh.cast(this.ray.ray.origin, dir, 500);
     cross.hidden = this.mode !== 'pen';
     cross.style.transform = `translate(${x}px, ${y}px)`;
     if (!hits.length) { tip.hidden = true; cross.className = 'g-icross'; if (res) res.innerHTML = '<p class="g-inote">Aim at the tank.</p>'; return; }
@@ -535,12 +613,17 @@ export class Inspector {
     const dt = Math.min(0.1, (now - (this.lastT || now)) / 1000);
     this.lastT = now;
     if (this.highlight) { this.flashT = (this.flashT || 0) + dt; if (this.flashT > 2.4) { this.highlight = null; this.drawStats(); } this.dirty = true; }
-    const moved = this.dirty;
-    if (moved) {
+    if (this.dirty) {
       this.placeCamera();
-      // the per-triangle shot test is the costly part: at most ~12 times a second while the view moves
-      const cheap = this.mode === 'armor' && this.thick === 'nominal' && !this.highlight;
-      if (cheap || !this.recT || now - this.recT > 80) { this.recolor(); this.recT = now; this.dirty = false; this.hoverDirty = true; }
+      this.dirty = false; this.hoverDirty = true;
+      this.changed = (this.changed || 0) + 1;   // the colouring pass under way is out of date
+      if (!this.passOf) this.passOf = this.changed;
+    }
+    if (this.passOf) {
+      // the penetration view's shot per triangle is costly: a few ms of it per frame, carrying on round the
+      // plates while the view moves (so every part keeps updating) and one last full pass once it stops
+      const slow = this.mode === 'pen';
+      if (this.recolor(slow ? 7 : Infinity)) this.passOf = this.passOf === this.changed ? 0 : this.changed;
     }
     if (this.hoverDirty) { this.hoverDirty = false; this.hover(); }
     this.renderer.render(this.scene, this.cam);
