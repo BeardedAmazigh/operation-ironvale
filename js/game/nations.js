@@ -117,7 +117,9 @@ export const ARTY_G = 156;
  */
 const ARTY = {
   germany: { name: 'Donner', blurb: 'Balanced: average in everything, the easiest to play.', cal: 150, dmg: 600, splash: 9, reload: 18, angle: 40, vmax: 330, aimTime: 4, disp: 1.4, shells: 30, hp: 620,
-    traverse: 15, maxF: 15, elev: [-3, 65], shape: { turret: 'casemate', open: true, tx: -1.35, th: 1.15, tl: 2.7, tw: 2.7, gunLen: 4.4 } },
+    traverse: 15, maxF: 15, elev: [-3, 65], shape: { turret: 'casemate', tx: -1.75, th: 1.35, tl: 3.9, tw: 3.1, gunLen: 5.0,
+      // its own model (js/game/models/donner.js): the heavy chassis with a tall closed casemate and a cradled howitzer
+      dims: { model: 'donner', skirts: false, L: 7.6, W: 3.4, H: 1.5, trackW: 0.66, wheelR: 0.34, wheels: 7 } } },
   ussr: { name: 'Zarnitsa', blurb: 'Rapid fire on a flat, fast trajectory: needs clear firing lanes, cannot lob over tall cover.', cal: 122, dmg: 420, splash: 6.5, reload: 10.5, angle: 15, vmax: 470, aimTime: 3.2, disp: 1.2, shells: 40, hp: 600,
     traverse: 10, maxF: 16.7, elev: [-4, 40], shape: { turret: 'casemate', tx: 0.85, th: 0.85, tl: 2.6, tw: 2.5, gunLen: 6.2, L: 0.93 } },
   france: { name: 'Orage', blurb: 'Three-shell autoloader in a fully rotating turret: a burst, then a long magazine reload.', cal: 105, dmg: 420, splash: 9, reload: 26, intra: 3.5, mag: 3, angle: 40, vmax: 310, aimTime: 3.4, disp: 1.3, shells: 24, hp: 580,
@@ -141,6 +143,7 @@ function artillery(nk) {
   Object.assign(s.dims, { turret: sh.turret, open: !!sh.open, tx: sh.tx, th: sh.th, tl: sh.tl, tw: sh.tw, gunLen: sh.gunLen, pike: false, spg: nk });
   if (sh.L) s.dims.L *= sh.L;
   if (sh.W) s.dims.W *= sh.W;
+  if (sh.dims) Object.assign(s.dims, sh.dims);
   s.dims.gunR = +(A.cal / 1000 * 0.95).toFixed(3);
   s.blast = +Math.min(2.2, (A.cal / 115) ** 0.9).toFixed(2);
   s.camoScheme = N.camo; s.paper = N.paper;

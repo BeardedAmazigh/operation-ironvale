@@ -7,8 +7,9 @@ import * as HABICHT from './models/habicht.js';
 import * as GREIF from './models/greif.js';
 import * as BOLLWERK from './models/bollwerk.js';
 import * as SPEER from './models/speer.js';
+import * as DONNER from './models/donner.js';
 /** Tanks with their own hand-built model (spec.dims.model): hull/turret/gun fittings, materials, turret outline. */
-const MODELS = { habicht: HABICHT, greif: GREIF, bollwerk: BOLLWERK, speer: SPEER };
+const MODELS = { habicht: HABICHT, greif: GREIF, bollwerk: BOLLWERK, speer: SPEER, donner: DONNER };
 
 import { SPECS } from './nations.js';
 export { SPECS };
@@ -475,7 +476,7 @@ function buildModel(spec, team) {
   }
   if (spec.reward) addDragon(add, M, oscTop, [-d.tl * 0.16, d.th + 0.02, d.tw * 0.04], 1.3);
   // ---- artillery fittings: recoil spade, ammunition, autoloader drum
-  if (d.spg) {
+  if (d.spg && !custom) {
     // folded recoil spade on the hull rear (digs in when firing on real guns)
     const sw = d.W * 0.62;
     const spade = add(chamferBox(0.12, 0.75, sw, 0.03), N.shade, body, [-L / 2 - 0.12, H * 0.62, 0]);
@@ -545,7 +546,7 @@ function buildModel(spec, team) {
     add(chamferBox(0.3, gr * 3, gz * 2 + gr * 3, 0.02), N.shade, barrel, [bo + 0.08, ay, 0]);   // cradle joining the guns
   } else if (custom) {
     const ay0 = (d.th * 0.45) - trunY;
-    const mx = MD.gun({ add, smooth, M, HM, d, turret, barrel, gr, gl, tf, ay: ay0 });
+    const mx = MD.gun({ add, smooth, M, HM, d, turret, gun, barrel, gr, gl, tf, ay: ay0 });
     const muzzle = new THREE.Object3D(); muzzle.position.set(mx ?? gl + 0.1, ay0, 0); barrel.add(muzzle); muzzles.push(muzzle);
   } else {
   add(cylX(gr * 1.35, gr * 1.45, gl * 0.3, 10), paint, barrel, [bo + gl * 0.15, (d.th * 0.45) - trunY, 0], smooth);
@@ -584,7 +585,7 @@ function buildModel(spec, team) {
   root.add(blob);
 
   // fewer draw calls: merge the static parts of each moving group by material
-  const merged = [...mergeGroup(barrel, [], H + d.th * 0.45), ...(osc ? mergeGroup(pivot, [], H) : []), ...mergeGroup(turret, [gun, pivot].filter(Boolean), H), ...mergeGroup(body, [turret], 0)];
+  const merged = [...mergeGroup(barrel, [], H + d.th * 0.45), ...(custom ? mergeGroup(gun, [barrel], H + d.th * 0.45) : []), ...(osc ? mergeGroup(pivot, [], H) : []), ...mergeGroup(turret, [gun, pivot].filter(Boolean), H), ...mergeGroup(body, [turret], 0)];
   if (gear) merged.push(...mergeGroup(gear, struts.length ? [struts[0].g.parent] : [], 0));
   if (casemate) merged.push(...mergeGroup(housing, [], H));
   const trackMeshes = runGear.links;
