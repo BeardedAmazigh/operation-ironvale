@@ -166,6 +166,16 @@ export const NATIONS = {
     special: { key: 'SP', label: 'HESH', kind: 'hesh', dmg: 1.3, pen: 0.55, speed: 0.85, splash: 3.5, count: 8, hint: 'Squash head: huge damage on thin plates' },
     shape: { turret: 'dome', pike: true, ufp: 20, td: { turret: 'casemate', tx: -1.0 }, dims: { H: 0.9, th: 0.82, tw: 1.06 } },
     camo: { pattern: 'soviet', valley: ['#4a5a30', '#3b4826', '#57673a'], desert: ['#b9a273', '#8f7a52', '#c9b386'], snow: ['#e4e8e9', '#4a5a30', '#cfd5d6'] },
+    perClass: {
+      // Volkov: its own model (js/game/models/volkov.js): low hull with thin skirts over six road wheels, wide faceted dome
+      medium(s) {
+        Object.assign(s.dims, { model: 'volkov', turret: 'volkov', pike: false, skirts: false, H: 1.4, wheels: 6, tl: 3.0, tw: 2.7, th: 0.74 });
+        // the dome's hit plates now lean with it (front 50°, sides 42°, rear 38°; they were vertical) and the hull lost
+        // its pike nose: same effective thickness
+        Object.assign(s.armor, { tfront: Math.round(s.armor.tfront * 0.65), tside: Math.round(s.armor.tside * 0.74), trear: Math.round(s.armor.trear * 0.79),
+          ufp: Math.round(s.armor.ufp * 1.05), lfp: Math.round(s.armor.lfp * 1.05) });
+      },
+    },
   },
   usa: {
     paper: { body: '#5f8783', track: '#6b604f' },
