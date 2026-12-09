@@ -10,8 +10,9 @@ import * as SPEER from './models/speer.js';
 import * as DONNER from './models/donner.js';
 import * as VOLKOV from './models/volkov.js';
 import * as KOLOS from './models/kolos.js';
+import * as MOLOT from './models/molot.js';
 /** Tanks with their own hand-built model (spec.dims.model): hull/turret/gun fittings, materials, turret outline. */
-const MODELS = { habicht: HABICHT, greif: GREIF, bollwerk: BOLLWERK, speer: SPEER, donner: DONNER, volkov: VOLKOV, kolos: KOLOS };
+const MODELS = { habicht: HABICHT, greif: GREIF, bollwerk: BOLLWERK, speer: SPEER, donner: DONNER, volkov: VOLKOV, kolos: KOLOS, molot: MOLOT };
 
 import { SPECS } from './nations.js';
 export { SPECS };

@@ -182,6 +182,13 @@ export const NATIONS = {
         // thinner plates for the same effective thickness as the old box shapes. The pike nose and glacis are unchanged.
         Object.assign(s.armor, { tfront: Math.round(s.armor.tfront * 0.74), tside: Math.round(s.armor.tside * 0.82), trear: Math.round(s.armor.trear * 0.88), side: Math.round(s.armor.side * 0.77) });
       },
+      // Molot: its own model (js/game/models/molot.js): pike-nosed heavy chassis on seven road wheels, casemate set back
+      td(s) {
+        Object.assign(s.dims, { model: 'molot', skirts: false, pike: false, L: 7.4, W: 3.5, H: 1.39, trackW: 0.62, wheelR: 0.36, wheels: 7, tl: 3.1, tw: 2.8, th: 1.05, tx: -0.68 });
+        // the new slopes (glacis 18° from horizontal with a pike, a steep short lower plate, casemate front ~40°, sides
+        // leaning in): plates rescaled for the same effective thickness as the old box shapes
+        Object.assign(s.armor, { ufp: Math.round(s.armor.ufp * 0.9), lfp: Math.round(s.armor.lfp * 1.53), tfront: Math.round(s.armor.tfront * 0.835), side: Math.round(s.armor.side * 0.965), tside: Math.round(s.armor.tside * 0.96) });
+      },
     },
   },
   usa: {
