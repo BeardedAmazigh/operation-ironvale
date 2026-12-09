@@ -30,7 +30,19 @@ export function shellGeometry(d, o) {
   // two flat plates either side of a centre ridge: every point of the glacis and lower plate moves back by pike·|z|
   const pikeA = x1 - runG - 1e-6, pikeShift = (x, z) => (o.pike && x >= pikeA ? o.pike * Math.abs(z) : 0);
   const px = (x, z) => x - pikeShift(x, z);
-  const secs = xs.map((x) => ring.map(([z, y]) => new THREE.Vector3(px(x, z), Math.min(Math.max(y, yBot(x)), yTop(x)), z)));
+  // each ring edge gets a middle vertex, put where the edge crosses the top (or bottom) line of that section: the
+  // glacis then meets a sloped side along one straight seam instead of a staircase of slivers between sections
+  const secs = xs.map((x) => {
+    const yt = yTop(x), yb = yBot(x), P = (z, y) => new THREE.Vector3(px(x, z), Math.min(Math.max(y, yb), yt), z), out = [];
+    ring.forEach(([z, y], i) => {
+      const [z2, y2] = ring[(i + 1) % ring.length], cross = (lim) => ((y - lim) * (y2 - lim) < 0 ? (lim - y) / (y2 - y) : null);
+      // no crossing here: sit on the end nearest a clamp line, where the seam starts in the next sections
+      const near = (v) => Math.min(Math.abs(v - yt), Math.abs(v - yb)), t = cross(yt) ?? cross(yb) ?? (near(y2) < near(y) ? 1 : 0);
+      out.push(P(z, y), P(z + (z2 - z) * t, y + (y2 - y) * t));
+    });
+    return out;
+  });
+  const ringN = ring.length * 2;
   const pos = [];
   const tri = (a, b, c) => {
     const n = new THREE.Vector3().crossVectors(new THREE.Vector3().subVectors(b, a), new THREE.Vector3().subVectors(c, a));
@@ -38,11 +50,11 @@ export function shellGeometry(d, o) {
     pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
   };
   let roofTri = -1;
-  const roofI = half.length - 1, midK = Math.floor(secs.length / 3);
+  const roofI = (half.length - 1) * 2, midK = Math.floor(secs.length / 3);
   for (let k = 0; k < secs.length - 1; k++) {
     const A = secs[k], B = secs[k + 1];
-    for (let i = 0; i < ring.length; i++) {
-      const j = (i + 1) % ring.length;
+    for (let i = 0; i < ringN; i++) {
+      const j = (i + 1) % ringN;
       if (k === midK && i === roofI) roofTri = pos.length;
       tri(A[i], B[i], B[j]); tri(A[i], B[j], A[j]);
     }
@@ -73,7 +85,8 @@ export function shellPlates(geo, noseY) {
     const cy = (a.y + b.y + c.y) / 3;
     // facing forward wins over facing down: the lower front plate leans forward and down, it is not belly
     // any face tilted forward is a front plate, however shallow the glacis (20° from horizontal on the Soviet tanks)
-    const zone = n.x > 0.15 ? (cy > noseY ? 'ufp' : 'lfp') : n.x < -0.45 ? 'rear' : n.y < -0.6 ? 'belly' : n.y > 0.75 ? 'roof' : 'side';
+    // a face leaning out to the side (more than ~25°) is side armour, however flat: the Kolos's wide upper sides
+    const zone = n.x > 0.15 ? (cy > noseY ? 'ufp' : 'lfp') : n.x < -0.45 ? 'rear' : n.y < -0.6 ? 'belly' : n.y > 0.75 && Math.abs(n.z) < 0.42 ? 'roof' : 'side';
     (byZone[zone] ||= []).push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
   }
   return Object.entries(byZone).map(([zone, arr]) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); return [zone, g]; });

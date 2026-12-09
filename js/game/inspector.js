@@ -154,23 +154,74 @@ class PlateBVH {
   }
 }
 
-/** Split triangles until no edge is longer than `max` (finer colouring of the plates). */
-function tessellate(geo, max) {
-  const p = geo.attributes.position, out = [], st = [];
-  for (let i = 0; i < p.count; i += 3) st.push([new THREE.Vector3().fromBufferAttribute(p, i), new THREE.Vector3().fromBufferAttribute(p, i + 1), new THREE.Vector3().fromBufferAttribute(p, i + 2)]);
-  while (st.length) {
-    const [a, b, c] = st.pop(), ab = a.distanceTo(b), bc = b.distanceTo(c), ca = c.distanceTo(a), m = Math.max(ab, bc, ca);
-    if (m <= max || out.length > 60000) { out.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z); continue; }
-    if (m === ab) { const d = a.clone().lerp(b, 0.5); st.push([a, d, c], [d, b, c]); }
-    else if (m === bc) { const d = b.clone().lerp(c, 0.5); st.push([a, b, d], [a, d, c]); }
-    else { const d = c.clone().lerp(a, 0.5); st.push([a, b, d], [d, b, c]); }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(out.length), 3));
-  g.computeVertexNormals();
-  return g;
+/*
+ * The plates are coloured per pixel on the GPU, like the shot test itself: each fragment knows its plate's
+ * armour, its exact flat normal (from screen derivatives) and the line of fire (eye to fragment), so the
+ * effective thickness and the penetration result cost nothing on the CPU and the view never lags.
+ *
+ * Spaced armour (tracks) needs what lies behind or in front of a fragment, so the penetration view renders two
+ * small prepasses of the plates into float targets first: M holds the nearest main plate (armour, cos) per
+ * pixel, S the nearest spaced plate in front of the main armour. A main plate reads S (penetration lost to the
+ * tracks first), a spaced plate reads M (what the shell meets after it). Same rules as `shotThrough`.
+ */
+const PLATE_VERT = /* glsl */ `
+varying vec3 vW;
+void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
+const PLATE_FRAG = /* glsl */ `
+varying vec3 vW;
+uniform vec3 uEye;
+uniform float uT, uSpaced, uMode, uPrepass, uHi, uAlpha;
+uniform float uPen, uCal, uRico, uSpMul, uDmg, uSide, uKd, uKa, uHE, uAP;
+uniform sampler2D uOther;
+uniform float uRampT[6];
+uniform vec3 uRampC[6], cRed, cYel, cGrn, cRico, cAbs, cNone;
+vec3 ramp(float t) {
+  vec3 c = uRampC[0];
+  for (int i = 1; i < 6; i++) c = mix(c, uRampC[i], clamp((t - uRampT[i - 1]) / (uRampT[i] - uRampT[i - 1]), 0.0, 1.0));
+  return c;
 }
+float chanceOf(float pen, float eff) { return clamp((pen * 1.15 - eff) / (pen * 0.3), 0.0, 1.0); }
+vec3 chanceColor(float ch) { return ch < 0.5 ? mix(cRed, cYel, ch * 2.0) : mix(cYel, cGrn, (ch - 0.5) * 2.0); }
+vec3 blastColor(float blast) { return blast > 0.0 ? mix(cRed, cYel, clamp(blast / uDmg / 0.5, 0.0, 1.0)) : cRed; }
+// a kinetic round with \`pen\` left meeting a main plate
+vec3 mainPlate(float t, float c, float pen) {
+  bool om = uAP > 0.5 && uCal >= t * 3.0;
+  float ang = degrees(acos(min(1.0, c)));
+  if (!om && ang > uRico && uCal < t * 3.0) return cRico;
+  return chanceColor(om ? 1.0 : chanceOf(pen, t / max(c, 0.08)));
+}
+void main() {
+  vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
+  float c = abs(dot(n, normalize(uEye - vW)));
+  if (uPrepass > 0.5) { gl_FragColor = vec4(uT, c, 1.0, 1.0); return; }
+  float eff = uT / max(c, 0.08);
+  vec3 col;
+  if (uMode < 0.5) col = ramp(uT);
+  else if (uMode < 1.5) col = ramp(eff);
+  else {
+    vec4 o = texelFetch(uOther, ivec2(gl_FragCoord.xy), 0);
+    float pen = uPen;
+    if (uSpaced < 0.5) {
+      if (uHE > 0.5) {
+        if (o.b > 0.5) col = blastColor(max(0.0, uDmg * uKd - (o.r / max(o.g, 0.08) + uSide) * uKa));
+        else { float ch = chanceOf(pen, eff); col = ch > 0.0 ? mix(cYel, cGrn, ch) : blastColor(max(0.0, uDmg * uKd - eff * uKa)); }
+      } else {
+        if (o.b > 0.5) pen -= (uAP > 0.5 && uCal >= o.r * 3.0) ? o.r : o.r / max(o.g, 0.08) * uSpMul;
+        col = pen <= 0.0 ? cAbs : mainPlate(uT, c, pen);
+      }
+    } else {
+      if (uHE > 0.5) col = blastColor(max(0.0, uDmg * uKd - (eff + uSide) * uKa));
+      else {
+        pen -= (uAP > 0.5 && uCal >= uT * 3.0) ? uT : eff * uSpMul;
+        col = pen <= 0.0 ? cAbs : o.b > 0.5 ? mainPlate(o.r, o.g, pen) : cNone;
+      }
+    }
+  }
+  col *= 0.74 + 0.26 * abs(dot(n, normalize(vec3(0.45, 0.8, 0.5))));
+  if (uHi > 0.0) col = mix(col, vec3(1.0), uHi); else if (uHi < 0.0) col *= 0.35;
+  gl_FragColor = vec4(col, uAlpha);
+  #include <colorspace_fragment>
+}`;
 
 // ---------------------------------------------------------------- the inspector
 export class Inspector {
@@ -251,6 +302,14 @@ export class Inspector {
     sc.add(this.holder);
     this.markGroup = new THREE.Group();
     sc.add(this.markGroup);
+    const U = (this.U = {
+      uEye: { value: new THREE.Vector3() }, uMode: { value: 0 }, uPrepass: { value: 0 },
+      uPen: { value: 0 }, uCal: { value: 100 }, uRico: { value: 70 }, uSpMul: { value: 1 }, uDmg: { value: 1 }, uSide: { value: 0 }, uKd: { value: 0.5 }, uKa: { value: 1.1 }, uHE: { value: 0 }, uAP: { value: 1 },
+      uRampT: { value: RAMP.map((r) => r[0]) }, uRampC: { value: RAMP.map((r) => r[1]) },
+      cRed: { value: C_RED }, cYel: { value: C_YEL }, cGrn: { value: C_GRN }, cRico: { value: C_RICO }, cAbs: { value: C_ABS }, cNone: { value: new THREE.Color('#555') },
+    });
+    const rt = () => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.rtMain = rt(); this.rtSpaced = rt();
     const ro = new ResizeObserver(() => this.resize());
     ro.observe(this.view);
     this.resize();
@@ -292,6 +351,8 @@ export class Inspector {
     if (!this.renderer) return;
     const w = Math.max(10, this.view.clientWidth), h = Math.max(10, this.view.clientHeight);
     this.renderer.setSize(w, h, false);
+    const px = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    this.rtMain.setSize(px.x, px.y); this.rtSpaced.setSize(px.x, px.y);
     this.cam.aspect = w / h;
     this.cam.updateProjectionMatrix();
     this.dirty = true;
@@ -405,7 +466,6 @@ export class Inspector {
 
   // ---------------------------------------------------------------- the 3D model
   setTarget(key) {
-    this.job = null;   // a colouring pass under way belongs to the old plates
     this.key = key;
     this.highlight = null;
     this.clearMarks();
@@ -413,7 +473,7 @@ export class Inspector {
     this.el.querySelector(`.g-ilist [data-k="${key}"]`)?.scrollIntoView({ block: 'nearest' });
     // a fresh model: its armour plates become coloured meshes, the rest a ghost
     while (this.holder.children.length) this.holder.remove(this.holder.children[0]);
-    this.plates?.forEach((p) => { p.mesh.geometry.dispose(); p.raw.geometry.dispose(); p.edges?.geometry.dispose(); });
+    this.plates?.forEach((p) => { p.raw.geometry.dispose(); p.edges?.geometry.dispose(); ['mat', 'pre', 'depth'].forEach((k) => p.mesh.userData[k].dispose()); });
     const m = previewModel(key, 0), root = m.root;
     root.updateMatrixWorld(true);
     const box = new THREE.Box3();
@@ -443,11 +503,16 @@ export class Inspector {
       const raw = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }));
       raw.userData = { zone, armor: t, spaced };
       rawGroup.add(raw);
-      const tg = tessellate(g, spaced ? 0.4 : 0.28);
-      const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: spaced, opacity: spaced ? 0.55 : 1, depthWrite: !spaced, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
-      const mesh = new THREE.Mesh(tg, mat);
+      const own = { uOther: { value: spaced ? this.rtMain.texture : this.rtSpaced.texture }, uT: { value: t }, uSpaced: { value: spaced ? 1 : 0 }, uHi: { value: 0 }, uAlpha: { value: spaced ? 0.55 : 1 } };
+      // (the prepass materials sample a dummy: a target can't be read while it is being drawn into)
+      const shader = (o, other) => new THREE.ShaderMaterial({ vertexShader: PLATE_VERT, fragmentShader: PLATE_FRAG, uniforms: { ...this.U, ...own, ...(other && { uOther: { value: other } }) }, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, ...o });
+      const mat = shader({ transparent: spaced, depthWrite: !spaced });
+      // prepasses: the plate's armour and cos per pixel (float target, no blending); a main plate only fills depth in S
+      const nul = (this.nulTex ||= new THREE.DataTexture(new Uint8Array(4), 1, 1)), pre = shader({ blending: THREE.NoBlending }, nul), depth = shader({ colorWrite: false }, nul);
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.layers.enable(1);
       mesh.renderOrder = spaced ? 2 : 0;
-      mesh.userData = raw.userData;
+      mesh.userData = { ...raw.userData, mat, pre, depth };
       const edges = new THREE.LineSegments(new THREE.EdgesGeometry(g, 25), new THREE.LineBasicMaterial({ color: 0x0b0c0e, transparent: true, opacity: 0.55 }));
       this.holder.add(mesh, edges);
       this.plates.push({ mesh, raw, edges, zone, t, spaced });
@@ -484,42 +549,39 @@ export class Inspector {
   }
 
   /** Colour every plate triangle: thickness (nominal or effective) or the shot result from the camera. */
-  /**
-   * Recolour the plates' triangles, resuming where the last call stopped and giving up after `budget` ms (the
-   * penetration view casts one shot per triangle, tens of thousands, so it is spread over frames and never stalls
-   * the view). Returns true once every triangle is done.
-   */
-  recolor(budget = Infinity) {
-    const job = this.job || (this.job = { p: 0, i: 0 }), t0 = performance.now();
-    const eye = this.cam.position, col = new THREE.Color(), c = new THREE.Vector3(), d = new THREE.Vector3(), n = new THREE.Vector3();
-    const a = new THREE.Vector3(), b = new THREE.Vector3(), e = new THREE.Vector3();
-    const s = SPECS[this.shooterKey], am = s.ammo[this.ammoKey] || s.ammo.AP, side = SPECS[this.key].armor.side;
+  /** Uniforms of the plate shaders: the mode, the eye, the chosen round and the flashing zone. */
+  shade() {
+    const U = this.U, s = SPECS[this.shooterKey], am = s.ammo[this.ammoKey] || s.ammo.AP, SH = SHELLS[am.kind] || SHELLS.ap;
+    U.uMode.value = this.mode === 'pen' ? 2 : this.thick === 'effective' ? 1 : 0;
+    U.uEye.value.copy(this.cam.position);
+    U.uPen.value = am.pen * (SH.falloff ? 1 - SH.falloff * Math.min(1, this.dist / 500) : 1);
+    U.uCal.value = am.cal || 100; U.uRico.value = SH.ricochet ?? 90; U.uSpMul.value = SH.spacedMul || 1;
+    U.uDmg.value = am.dmg; U.uSide.value = SPECS[this.key].armor.side;
+    [U.uKd.value, U.uKa.value] = am.kind === 'hesh' ? [0.6, 0.8] : [0.5, 1.1];
+    U.uHE.value = SH.explosive ? 1 : 0; U.uAP.value = am.kind === 'ap' ? 1 : 0;
     const flash = this.highlight ? 0.5 + 0.5 * Math.sin((this.flashT || 0) * 7) : 0;
-    for (; job.p < this.plates.length; job.p++, job.i = 0) {
-      const P = this.plates[job.p], g = P.mesh.geometry, pos = g.attributes.position, C = g.attributes.color;
-      for (; job.i < pos.count; job.i += 3) {
-        const i = job.i;
-        if ((i & 63) === 0 && i && performance.now() - t0 > budget) { C.needsUpdate = true; return false; }
-        a.fromBufferAttribute(pos, i); b.fromBufferAttribute(pos, i + 1); e.fromBufferAttribute(pos, i + 2);
-        c.copy(a).add(b).add(e).divideScalar(3);
-        if (this.mode === 'pen') {
-          d.copy(c).sub(eye);
-          const len = d.length();
-          d.normalize();
-          const hits = this.bvh.cast(eye, d, len + 30);
-          resultColor(hits.length ? shotThrough(hits, d, am, this.dist, side) : null, col);
-        } else if (this.thick === 'effective') {
-          n.subVectors(b, a).cross(e.clone().sub(a)).normalize();
-          d.copy(c).sub(eye).normalize();
-          thickColor(P.t / Math.max(Math.abs(n.dot(d)), 0.08), col);
-        } else thickColor(P.t, col);
-        if (this.highlight) { if (P.zone === this.highlight) col.lerp(new THREE.Color(1, 1, 1), 0.25 + flash * 0.45); else col.multiplyScalar(0.35); }
-        for (let k = 0; k < 3; k++) C.setXYZ(i + k, col.r, col.g, col.b);
-      }
-      C.needsUpdate = true;
+    for (const P of this.plates) P.mesh.userData.mat.uniforms.uHi.value = !this.highlight ? 0 : P.zone === this.highlight ? 0.25 + flash * 0.45 : -1;
+  }
+
+  /** The frame: in the penetration view, the two plate prepasses (see PLATE_FRAG) and then the scene. */
+  draw() {
+    const r = this.renderer, cam = this.cam, U = this.U;
+    this.shade();
+    if (this.mode === 'pen') {
+      const clear = r.getClearColor(new THREE.Color()), alpha = r.getClearAlpha();
+      r.setClearColor(0x000000, 0);
+      cam.layers.set(1);
+      U.uPrepass.value = 1;
+      const pass = (target, pick) => { for (const P of this.plates) { const m = pick(P); P.mesh.visible = !!m; if (m) P.mesh.material = m; } r.setRenderTarget(target); r.clear(); r.render(this.scene, cam); };
+      pass(this.rtMain, (P) => (P.spaced ? null : P.mesh.userData.pre));
+      pass(this.rtSpaced, (P) => (P.spaced ? P.mesh.userData.pre : P.mesh.userData.depth));
+      r.setRenderTarget(null);
+      r.setClearColor(clear, alpha);
+      U.uPrepass.value = 0;
+      cam.layers.enableAll();
     }
-    this.job = null;
-    return true;
+    for (const P of this.plates) { P.mesh.visible = true; P.mesh.material = P.mesh.userData.mat; }
+    r.render(this.scene, cam);
   }
 
   /** The plates under the cursor, the shot result and the tooltip. */
@@ -613,20 +675,9 @@ export class Inspector {
     const dt = Math.min(0.1, (now - (this.lastT || now)) / 1000);
     this.lastT = now;
     if (this.highlight) { this.flashT = (this.flashT || 0) + dt; if (this.flashT > 2.4) { this.highlight = null; this.drawStats(); } this.dirty = true; }
-    if (this.dirty) {
-      this.placeCamera();
-      this.dirty = false; this.hoverDirty = true;
-      this.changed = (this.changed || 0) + 1;   // the colouring pass under way is out of date
-      if (!this.passOf) this.passOf = this.changed;
-    }
-    if (this.passOf) {
-      // the penetration view's shot per triangle is costly: a few ms of it per frame, carrying on round the
-      // plates while the view moves (so every part keeps updating) and one last full pass once it stops
-      const slow = this.mode === 'pen';
-      if (this.recolor(slow ? 7 : Infinity)) this.passOf = this.passOf === this.changed ? 0 : this.changed;
-    }
+    if (this.dirty) { this.placeCamera(); this.dirty = false; this.hoverDirty = true; }
     if (this.hoverDirty) { this.hoverDirty = false; this.hover(); }
-    this.renderer.render(this.scene, this.cam);
+    this.draw();
     // shot markers follow the model on screen
     const w = this.view.clientWidth, h = this.view.clientHeight, v = new THREE.Vector3();
     for (const m of this.marks) {

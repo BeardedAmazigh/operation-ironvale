@@ -177,10 +177,10 @@ export const NATIONS = {
       },
       // Kolos: its own model (js/game/models/kolos.js): long pike-nosed hull on seven road wheels, long low cast turret
       heavy(s) {
-        Object.assign(s.dims, { model: 'kolos', turret: 'kolos', skirts: false, L: 7.8, wheels: 7, tl: 3.6, tw: 3.1, th: 0.85 });
-        // the turret's hit plates now lean with the casting (front 52°, sides 44°, rear 40°; they were vertical): same
-        // effective thickness. The hull keeps its pike nose and glacis slope.
-        Object.assign(s.armor, { tfront: Math.round(s.armor.tfront * 0.62), tside: Math.round(s.armor.tside * 0.72), trear: Math.round(s.armor.trear * 0.77) });
+        Object.assign(s.dims, { model: 'kolos', turret: 'kolos', skirts: false, L: 7.8, wheels: 7, tl: 3.75, tw: 2.7, th: 0.8 });
+        // the turret's hit plates lean with the low, flat casting and the hull's wide upper sides slope in about 55°:
+        // thinner plates for the same effective thickness as the old box shapes. The pike nose and glacis are unchanged.
+        Object.assign(s.armor, { tfront: Math.round(s.armor.tfront * 0.74), tside: Math.round(s.armor.tside * 0.82), trear: Math.round(s.armor.trear * 0.88), side: Math.round(s.armor.side * 0.77) });
       },
     },
   },

@@ -16,12 +16,13 @@ import { shellGeometry as loftShell, shellPlates } from './shell.js';
 /** Turret rings (fractions of tl x tw): long and low, its nose narrowing to the mantlet. */
 const RING = Array.from({ length: 16 }, (_, i) => {
   const a = (i / 16) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
-  return [c * (c > 0 ? 0.5 : 0.45), s * 0.5 * (c > 0 ? 1 - 0.38 * c * c : 1 - 0.06 * c * c)];
+  return [c * 0.5, s * 0.5 * (c > 0 ? 1 - 0.46 * c * c : 1 - 0.22 * c * c)];
 });
 const scaleRing = (k, dx = 0) => RING.map(([x, z]) => [x * k + dx, z * k]);
 export const BOTTOM = RING;
-export const TOP = scaleRing(0.48, -0.04);   // the hit plates run from the ring to the roof edge: the mean slope
-const LEVELS = [[RING, 0], [scaleRing(0.97, -0.005), 0.38], [scaleRing(0.84, -0.015), 0.72], [scaleRing(0.62, -0.03), 0.93], [TOP, 1]];
+export const TOP = scaleRing(0.66, -0.05);   // the hit plates run from the ring to the roof edge: the mean slope
+// low and flat: steep cast sides rounding over into a broad roof
+const LEVELS = [[RING, 0], [scaleRing(0.97, -0.005), 0.3], [scaleRing(0.9, -0.018), 0.6], [scaleRing(0.79, -0.035), 0.86], [TOP, 1]];
 export const HULL = true;
 export const NO_FENDER_KIT = true;
 const PIKE = 0.32;
@@ -48,11 +49,11 @@ const cylY = (r1, r2, h, seg = 10) => new THREE.CylinderGeometry(r1, r2, h, seg)
 
 /**
  * Hull cross-section, right half, from the belly up (z, y): the track tunnel, a side plate over the top of the road
- * wheels, a ledge, then the steep sloped upper side leaning in to the roof.
+ * wheels, a ledge, then the wide upper side plate sloping in (about 50°) to a roof two thirds of the width.
  */
 function halfSection(d) {
   const W2 = d.W / 2, iz = W2 - d.trackW - 0.02, H = d.H, ft = 2 * (d.wheelR + 0.1) + 0.03;
-  return [[iz, 0.42], [iz, ft], [W2 + 0.03, ft], [W2 + 0.03, 0.9], [W2 + 0.09, 0.88], [W2 + 0.11, ft + 0.16], [W2 + 0.06, ft + 0.2], [W2 - 0.26, H - 0.02], [W2 - 0.3, H]];
+  return [[iz, 0.42], [iz, ft], [W2 + 0.03, ft], [W2 + 0.03, 0.9], [W2 + 0.09, 0.88], [W2 + 0.11, ft + 0.16], [W2 + 0.06, ft + 0.2], [W2 - 0.6, H - 0.03], [W2 - 0.64, H]];
 }
 
 /** Long glacis (20° from horizontal, as before) over a short lower plate, folded into a pike nose; sloped rear. */
@@ -86,7 +87,7 @@ export function hull(C) {
   }
   // hexagonal headlights in raised housings on the upper glacis, near the sides
   for (const sg of [-1, 1]) {
-    const x0 = L / 2 - runG * 0.68, z = sg * (W2 - 0.55), x = px(x0, z), y = yTop(x0);
+    const x0 = L / 2 - runG * 0.68, z = sg * (W2 - 0.9), x = px(x0, z), y = yTop(x0);
     add(cylX(0.18, 0.2, 0.22, 6), Hm.shade, body, [x + 0.02, y + 0.13, z], smooth);
     add(cylX(0.14, 0.14, 0.04, 6), Hm.lamp, body, [x + 0.14, y + 0.13, z], smooth);
     add(chamferBox(0.1, 0.12, 0.1, 0.02), Hm.shade, body, [x - 0.05, y + 0.03, z]);
@@ -109,9 +110,10 @@ export function hull(C) {
     add(chamferBox(0.9, 0.04, 0.76, 0.01), M.dark, body, [gx, H + 0.05, sg * W2 * 0.33]);
     for (let k = 0; k < 9; k++) add(chamferBox(0.06, 0.04, 0.74, 0.01), Hm.shade, body, [gx - 0.4 + k * 0.1, H + 0.07, sg * W2 * 0.33]).rotation.z = 0.35;
     add(cylY(0.08, 0.09, 0.06, 8), Hm.shade, body, [gx + 0.72, H + 0.03, sg * W2 * 0.33], smooth);
-    const dz = sg * (W2 - 0.55);
-    add(cylX(0.24, 0.24, 0.9, 12), Hm.canvas, body, [-L / 2 + 0.95, H + 0.25, dz], smooth);
-    for (const e of [-0.3, 0.3]) add(cylX(0.255, 0.255, 0.05, 12), Hm.strap, body, [-L / 2 + 0.95 + e, H + 0.25, dz], smooth);
+    // (resting on the sloped upper sides)
+    const dz = sg * (W2 - 0.15), dy = H - 0.05;
+    add(cylX(0.24, 0.24, 0.9, 12), Hm.canvas, body, [-L / 2 + 0.95, dy, dz], smooth);
+    for (const e of [-0.3, 0.3]) add(cylX(0.255, 0.255, 0.05, 12), Hm.strap, body, [-L / 2 + 0.95 + e, dy, dz], smooth);
   }
   // rear: twin exhausts, tail lights, shackles, a louvred panel
   const rx = -L / 2, ey = H - 0.5;
