@@ -11,8 +11,8 @@ import * as THREE from 'three';
 import { paperMaterial, chamferBox } from '../paper.js';
 import { loft, habichtMaterials } from './habicht.js';
 
-export const BOTTOM = [[-0.5, -0.42], [-0.44, -0.5], [0.3, -0.5], [0.5, -0.38], [0.5, 0.38], [0.3, 0.5], [-0.44, 0.5], [-0.5, 0.42]];
-export const TOP = [[-0.47, -0.36], [-0.42, -0.43], [0.27, -0.43], [0.42, -0.32], [0.42, 0.32], [0.27, 0.43], [-0.42, 0.43], [-0.47, 0.36]];
+export const BOTTOM = [[-0.5, -0.4], [-0.43, -0.5], [0.26, -0.5], [0.5, -0.3], [0.5, 0.3], [0.26, 0.5], [-0.43, 0.5], [-0.5, 0.4]];
+export const TOP = [[-0.44, -0.29], [-0.38, -0.37], [0.12, -0.37], [0.33, -0.2], [0.33, 0.2], [0.12, 0.37], [-0.38, 0.37], [-0.44, 0.29]];
 /** The skirts and the tall hull cover the fenders: buildModel skips its fender toolbox and lamps. */
 export const NO_FENDER_KIT = true;
 
@@ -32,69 +32,140 @@ const cylX = (r1, r2, len, seg = 10) => new THREE.CylinderGeometry(r1, r2, len, 
 const cylZ = (r, len, seg = 12) => new THREE.CylinderGeometry(r, r, len, seg).rotateX(Math.PI / 2);
 const cylY = (r1, r2, h, seg = 10) => new THREE.CylinderGeometry(r1, r2, h, seg);
 
-export function hull(C) {
-  const { add, smooth, M, HM: Hm, d, L, H, hz, innerHalf, noseY, glacisA, onGlacis, body, rg, tx0, tx1, R } = C;
-  // armoured side skirts: bolted panels from the sprocket to the idler, an angled nose piece, a sloped strip up to the hull
-  const sz = d.W / 2 + 0.05, sTop = 1.5, sBot = 0.56, sx0 = tx0 - R * 0.55, sx1 = tx1 + R * 0.2, n = 6, sl = (sx1 - sx0) / n;
-  for (const sg of [-1, 1]) {
-    for (let k = 0; k < n; k++) {
-      const x = sx0 + sl * (k + 0.5);
-      add(chamferBox(sl - 0.03, sTop - sBot, 0.12, 0.035), Hm.paint, rg, [x, (sTop + sBot) / 2, sg * sz]);
-      for (const y of [sBot + 0.1, sTop - 0.1]) for (const e of [-0.35, 0.35]) add(cylZ(0.04, 0.04, 6), Hm.shade, rg, [x + e * sl, y, sg * (sz + 0.06)], smooth);
+/** The whole hull is this model's own (buildModel skips its shared hull and builds no hull plates of its own). */
+export const HULL = true;
+
+/**
+ * Hull cross-section, right half, from the belly up (z, y): the tunnel the track runs in, the armoured skirt with a
+ * bevelled foot, a small lip, the shoulder sloping in to the roof. Mirrored for the left half.
+ */
+function halfSection(d) {
+  const W2 = d.W / 2, iz = W2 - d.trackW - 0.02, H = d.H;
+  return [[iz, 0.42], [iz, 1.0], [W2 + 0.01, 1.0], [W2 + 0.01, 0.64], [W2 + 0.07, 0.6], [W2 + 0.14, 0.7], [W2 + 0.14, 1.36],
+    [W2 + 0.08, 1.42], [W2 * 0.78 + 0.03, H - 0.06], [W2 * 0.74, H]];
+}
+
+/**
+ * Hull solid lofted along x through cross-sections. Each vertex is clamped between the hull's bottom line (belly rising
+ * into the lower front plate and the rear) and its top line (roof falling into the glacis and the rear slope), so the
+ * glacis, the cut front corners, the skirt fronts and the sloped rear all come out of one shape.
+ */
+export function shellGeometry(d) {
+  const L = d.L, H = d.H, x1 = L / 2, x0 = -L / 2, noseY = 1.0, runG = 1.28 * (H - noseY);
+  const yTop = (x) => (x > x1 - runG ? H - ((x - (x1 - runG)) / runG) * (H - noseY) : x < x0 + 0.45 ? H - ((x0 + 0.45 - x) / 0.45) * 0.4 : H);
+  const yBot = (x) => (x > x1 - 0.45 ? 0.42 + ((x - (x1 - 0.45)) / 0.45) * (noseY - 0.42) : x < x0 + 0.3 ? 0.42 + ((x0 + 0.3 - x) / 0.3) * 0.23 : 0.42);
+  const half = halfSection(d), ring = [...half, ...half.slice().reverse().map(([z, y]) => [-z, y])];
+  const xs = [x0, x0 + 0.15, x0 + 0.3, x0 + 0.45];
+  for (let i = 0; i <= 10; i++) xs.push(x1 - runG + (i / 10) * runG);
+  if (!xs.includes(x1 - 0.45)) xs.push(x1 - 0.45);
+  xs.sort((a, b) => a - b);
+  const secs = xs.map((x) => ring.map(([z, y]) => new THREE.Vector3(x, Math.min(Math.max(y, yBot(x)), yTop(x)), z)));
+  const pos = [];
+  const tri = (a, b, c) => {
+    const n = new THREE.Vector3().crossVectors(new THREE.Vector3().subVectors(b, a), new THREE.Vector3().subVectors(c, a));
+    if (n.lengthSq() < 1e-10) return;
+    pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+  };
+  let roofTri = -1;
+  const roofI = half.length - 1, midK = Math.floor(secs.length / 3);
+  for (let k = 0; k < secs.length - 1; k++) {
+    const A = secs[k], B = secs[k + 1];
+    for (let i = 0; i < ring.length; i++) {
+      const j = (i + 1) % ring.length;
+      if (k === midK && i === roofI) roofTri = pos.length;
+      tri(A[i], B[i], B[j]); tri(A[i], B[j], A[j]);
     }
-    // front panel: its lower front corner cut back along the track's rise to the idler
-    const fs = new THREE.Shape(), fx0 = sx1 + 0.01, fx1 = tx1 + R * 1.05;
-    fs.moveTo(fx0, sBot + 0.03); fs.lineTo(fx1 - 0.55, sBot + 0.03); fs.lineTo(fx1, sBot + 0.5); fs.lineTo(fx1, sTop - 0.03); fs.lineTo(fx0, sTop - 0.03); fs.closePath();
-    const fg = new THREE.ExtrudeGeometry(fs, { depth: 0.06, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 1 });
-    fg.translate(0, 0, -0.03);
-    add(fg, Hm.paint, rg, [0, 0, sg * sz]);
-    const strip = add(chamferBox(sx1 - sx0 + 0.5, 0.2, 0.26, 0.03), Hm.paint, rg, [(sx0 + sx1) / 2 + 0.2, sTop + 0.06, sg * (sz - 0.1)]);
-    strip.rotation.x = sg * 0.55;
+  }
+  // the roof strip must face up: otherwise every side triangle is wound inward, flip them all
+  const flip = (from, to) => { for (let i = from; i < to; i += 9) for (let k = 0; k < 3; k++) { const t = pos[i + 3 + k]; pos[i + 3 + k] = pos[i + 6 + k]; pos[i + 6 + k] = t; } };
+  { const i = roofTri, ny = (pos[i + 5] - pos[i + 2]) * (pos[i + 6] - pos[i]) - (pos[i + 3] - pos[i]) * (pos[i + 8] - pos[i + 2]); if (ny < 0) flip(0, pos.length); }
+  // rear cap (the front collapses to the nose line, no cap needed), facing back
+  const cap = secs[0].filter((v, i, a) => v.distanceTo(a[(i + 1) % a.length]) > 1e-4);   // clamping merges points: drop repeats
+  const idx = THREE.ShapeUtils.triangulateShape(cap.map((v) => new THREE.Vector2(v.z, v.y)), []);
+  const from = pos.length;
+  for (const [a, b, c] of idx) tri(cap[a], cap[b], cap[c]);
+  for (let i = from; i < pos.length; i += 9) {
+    const nx = (pos[i + 4] - pos[i + 1]) * (pos[i + 8] - pos[i + 2]) - (pos[i + 5] - pos[i + 2]) * (pos[i + 7] - pos[i + 1]);
+    if (nx > 0) flip(i, i + 9);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  return { geo: g, noseY, runG, yTop, yBot, half };
+}
+
+/** Armour plates from the shell's own faces, grouped by zone from each face's outward normal. */
+function shellPlates(geo, noseY) {
+  const p = geo.attributes.position, byZone = {}, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
+  for (let i = 0; i < p.count; i += 3) {
+    a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2);
+    n.crossVectors(new THREE.Vector3().subVectors(b, a), new THREE.Vector3().subVectors(c, a)).normalize();
+    const cy = (a.y + b.y + c.y) / 3;
+    const zone = n.y < -0.6 ? 'belly' : n.x > 0.45 ? (cy > noseY ? 'ufp' : 'lfp') : n.x < -0.45 ? 'rear' : n.y > 0.75 ? 'roof' : 'side';
+    (byZone[zone] ||= []).push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+  }
+  return Object.entries(byZone).map(([zone, arr]) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); return [zone, g]; });
+}
+
+export function hull(C) {
+  const { add, smooth, proxy, M, HM: Hm, d, L, H, innerHalf, body, rg } = C;
+  const S = shellGeometry(d), { noseY, runG, yTop } = S;
+  add(S.geo, Hm.paint, body);
+  for (const [zone, g] of shellPlates(S.geo, noseY)) proxy(g, zone, body);
+  const W2 = d.W / 2, sz = W2 + 0.14, roofZ = W2 * 0.74, gA = Math.atan2(H - noseY, runG);
+  // skirt panel seams with bolt heads, top and bottom
+  const seams = 6, sx0 = -L / 2 + 0.5, sx1 = L / 2 - runG + 0.3;
+  for (const sg of [-1, 1]) {
+    for (let k = 0; k <= seams; k++) {
+      const x = sx0 + ((sx1 - sx0) * k) / seams;
+      add(chamferBox(0.06, 0.64, 0.03, 0.01), Hm.shade, rg, [x, 1.03, sg * (sz + 0.005)]);
+    }
+    for (let k = 0; k < seams; k++) for (const y of [0.8, 1.27]) for (const e of [0.25, 0.75]) {
+      add(cylZ(0.038, 0.04, 6), Hm.shade, rg, [sx0 + ((sx1 - sx0) * (k + e)) / seams, y, sg * (sz + 0.01)], smooth);
+    }
     // tool racks on the skirts: tow bars and tubes in clamps
-    for (const [x0, nT, len] of [[-0.3, 2, 1.3], [-2.1, 3, 1.1]]) {
-      for (let i = 0; i < nT; i++) add(cylX(0.055, 0.055, len, 8), Hm.shade, rg, [x0, 0.98 + i * 0.13, sg * (sz + 0.13)], smooth);
-      for (const e of [-len * 0.38, len * 0.38]) add(chamferBox(0.08, 0.16 + nT * 0.13, 0.1, 0.015), M.dark, rg, [x0 + e, 0.98 + (nT - 1) * 0.065, sg * (sz + 0.09)]);
+    for (const [x0, nT, len] of [[-0.2, 2, 1.3], [-2.0, 3, 1.1]]) {
+      for (let i = 0; i < nT; i++) add(cylX(0.055, 0.055, len, 8), Hm.shade, rg, [x0, 0.9 + i * 0.13, sg * (sz + 0.08)], smooth);
+      for (const e of [-len * 0.38, len * 0.38]) add(chamferBox(0.08, 0.16 + nT * 0.13, 0.08, 0.015), M.dark, rg, [x0 + e, 0.9 + (nT - 1) * 0.065, sg * (sz + 0.04)]);
     }
   }
   // giant D-ring shackles on the lower front plate
-  const lx = L / 2 - 0.27, ly = (0.42 + noseY) / 2;
+  const lx = L / 2 - 0.22, ly = (0.42 + noseY) / 2;
   for (const sg of [-1, 1]) {
-    add(chamferBox(0.2, 0.26, 0.3, 0.03), M.steel, body, [lx + 0.04, ly + 0.12, sg * innerHalf * 0.7]);
-    add(new THREE.TorusGeometry(0.19, 0.055, 6, 12).rotateY(Math.PI / 2), M.steel, body, [lx + 0.2, ly - 0.1, sg * innerHalf * 0.7], smooth).rotation.z = 0.45;
+    add(chamferBox(0.22, 0.26, 0.3, 0.03), M.steel, body, [lx, ly + 0.1, sg * innerHalf * 0.7]);
+    add(new THREE.TorusGeometry(0.19, 0.055, 6, 12).rotateY(Math.PI / 2), M.steel, body, [lx + 0.17, ly - 0.12, sg * innerHalf * 0.7], smooth).rotation.z = 0.45;
   }
-  // headlights in square housings on the glacis corners
+  // headlights in square housings on the cut front corners, tilted with the glacis
   for (const sg of [-1, 1]) {
-    const at = onGlacis(0.78, sg * (hz - 0.45), 0.16);
-    add(chamferBox(0.34, 0.32, 0.38, 0.04), Hm.shade, body, at).rotation.z = -glacisA;
-    const lp = onGlacis(0.78, sg * (hz - 0.45), 0.34);
-    add(cylX(0.12, 0.12, 0.04, 10), M.glass, body, [lp[0] + 0.02, lp[1], lp[2]], { lines: false, strokes: false });
+    const x = L / 2 - runG * 0.42, y = yTop(x), z = sg * (roofZ - 0.05);
+    const hs = add(chamferBox(0.36, 0.3, 0.38, 0.05), Hm.shade, body, [x + Math.sin(gA) * 0.12, y + Math.cos(gA) * 0.12, z]); hs.rotation.z = -gA;
+    add(cylX(0.12, 0.12, 0.05, 10), M.glass, body, [x + Math.sin(gA) * 0.12 + 0.19, y + Math.cos(gA) * 0.12 + 0.02, z], { lines: false, strokes: false });
   }
-  // periscopes along the front of the hull roof, and a small light
-  const px = L / 2 - (H - noseY) / Math.tan(glacisA) - 0.3;
-  for (const z of [-hz * 0.62, -hz * 0.15, hz * 0.62]) {
+  // driver's and crew periscopes along the front of the roof, and a small light
+  const px = L / 2 - runG - 0.25;
+  for (const z of [-roofZ * 0.62, -roofZ * 0.15, roofZ * 0.62]) {
     add(chamferBox(0.3, 0.16, 0.42, 0.03), Hm.shade, body, [px, H + 0.08, z]);
     add(chamferBox(0.04, 0.08, 0.3, 0.01), Hm.glass, body, [px + 0.16, H + 0.09, z]);
   }
-  add(chamferBox(0.14, 0.1, 0.2, 0.02), M.glass, body, [px - 0.4, H + 0.05, hz * 0.25], { lines: false, strokes: false });
+  add(chamferBox(0.14, 0.1, 0.2, 0.02), M.glass, body, [px - 0.45, H + 0.05, roofZ * 0.3], { lines: false, strokes: false });
   // engine deck: two big louvred grilles and a pair of intake covers
-  const gx = -L / 2 + 1.05;
+  const gx = -L / 2 + 1.25;
   for (const sg of [-1, 1]) {
-    add(chamferBox(1.35, 0.12, 1.15, 0.035), Hm.shade, body, [gx, H + 0.03, sg * hz * 0.42]);
-    add(chamferBox(1.2, 0.04, 1.0, 0.01), M.dark, body, [gx, H + 0.08, sg * hz * 0.42]);
-    for (let k = 0; k < 11; k++) add(chamferBox(0.07, 0.04, 0.98, 0.01), Hm.shade, body, [gx - 0.55 + k * 0.11, H + 0.1, sg * hz * 0.42]).rotation.z = 0.35;
-    add(chamferBox(0.6, 0.14, 0.5, 0.03), Hm.paint, body, [gx + 1.15, H + 0.05, sg * hz * 0.55]);
+    add(chamferBox(1.35, 0.12, 1.05, 0.035), Hm.shade, body, [gx, H + 0.03, sg * roofZ * 0.48]);
+    add(chamferBox(1.2, 0.04, 0.9, 0.01), M.dark, body, [gx, H + 0.08, sg * roofZ * 0.48]);
+    for (let k = 0; k < 11; k++) add(chamferBox(0.07, 0.04, 0.88, 0.01), Hm.shade, body, [gx - 0.55 + k * 0.11, H + 0.1, sg * roofZ * 0.48]).rotation.z = 0.35;
+    add(chamferBox(0.6, 0.12, 0.5, 0.03), Hm.paint, body, [gx + 1.1, H + 0.04, sg * roofZ * 0.55]);
   }
   // rear plate: muffler on brackets, tail lights, shackles, a louvred panel
-  const mx = -L / 2 - 0.18, my = H - 0.95;
-  add(cylZ(0.17, hz * 0.85, 10), Hm.canvas, body, [mx, my, 0], smooth);
+  const rx = -L / 2, mx = rx - 0.18, my = 1.15;
+  add(cylZ(0.17, roofZ * 1.1, 10), Hm.canvas, body, [mx, my, 0], smooth);
   for (const sg of [-1, 1]) {
-    add(cylZ(0.185, 0.07, 10), Hm.shade, body, [mx, my, sg * hz * 0.425], smooth);
-    add(chamferBox(0.24, 0.08, 0.1, 0.015), M.steel, body, [mx + 0.1, my, sg * hz * 0.25]);
-    add(chamferBox(0.1, 0.24, 0.36, 0.02), M.dark, body, [-L / 2 - 0.02, H - 0.52, sg * (hz - 0.32)]);
-    add(chamferBox(0.04, 0.17, 0.28, 0.015), Hm.tail, body, [-L / 2 - 0.08, H - 0.52, sg * (hz - 0.32)]);
-    add(new THREE.TorusGeometry(0.13, 0.04, 5, 10).rotateY(Math.PI / 2), M.steel, body, [-L / 2 - 0.12, 0.7, sg * innerHalf * 0.6], smooth);
+    add(cylZ(0.185, 0.07, 10), Hm.shade, body, [mx, my, sg * roofZ * 0.55], smooth);
+    add(chamferBox(0.24, 0.08, 0.1, 0.015), M.steel, body, [mx + 0.1, my, sg * roofZ * 0.3]);
+    add(chamferBox(0.1, 0.24, 0.36, 0.02), M.dark, body, [rx - 0.02, 1.48, sg * (W2 - 0.3)]);
+    add(chamferBox(0.04, 0.17, 0.28, 0.015), Hm.tail, body, [rx - 0.08, 1.48, sg * (W2 - 0.3)]);
+    add(new THREE.TorusGeometry(0.13, 0.04, 5, 10).rotateY(Math.PI / 2), M.steel, body, [rx - 0.12, 0.78, sg * innerHalf * 0.6], smooth);
   }
-  for (let k = 0; k < 4; k++) add(chamferBox(0.03, 0.04, hz * 0.7, 0.005), M.dark, body, [-L / 2 - 0.02, H - 0.6 + k * 0.07, 0]);
+  for (let k = 0; k < 4; k++) add(chamferBox(0.03, 0.04, roofZ * 0.9, 0.005), M.dark, body, [rx - 0.02, 1.55 + k * 0.07, 0]);
 }
 
 export function turret(C) {
@@ -104,10 +175,7 @@ export function turret(C) {
   add(loft(sc(BOTTOM), sc(TOP), 0.02, th), Hm.paint, oscTop);
   add(loft(sc(TOP).map(([x, z]) => [x * 0.92 - 0.05, z * 0.88]), sc(TOP).map(([x, z]) => [x * 0.92 - 0.05, z * 0.88]), th - 0.01, th + 0.03), Hm.paint, oscTop);
   add(cylY(Math.min(tl, tw) * 0.42, Math.min(tl, tw) * 0.44, 0.08, 14), Hm.shade, oscTop, [0, 0.03, 0], smooth);
-  const wallZ = (y) => tw * (0.5 - (0.07 * y) / th), tilt = Math.atan2(0.07 * tw, th);
-  // stepped front block round the mantlet
-  const fx = tl * 0.5;
-  add(chamferBox(0.55, th * 0.82, tw * 0.6, 0.07), Hm.paint, oscTop, [fx - 0.12, th * 0.45, 0]);
+  const wallZ = (y) => tw * (0.5 - (0.13 * y) / th), tilt = Math.atan2(0.13 * tw, th);
   // nation cross, pistol port
   for (const sg of [-1, 1]) {
     const h = th * 0.5, p = new THREE.PlaneGeometry(h * 2, h);
@@ -155,10 +223,14 @@ export function gun(C) {
   const { add, smooth, M, HM: Hm, d, turret, barrel, gr, gl, tf, ay } = C;
   const y = d.th * 0.45;
   // mantlet: rounded block with a heavy gun collar
-  add(chamferBox(0.5, d.th * 0.62, d.tw * 0.34, 0.09), Hm.paint, turret, [tf + 0.12, y, 0]);
-  add(cylX(gr * 2.4, gr * 2.6, 0.4, 12), Hm.shade, turret, [tf + 0.5, y, 0], smooth);
+  // the sloped front face at the gun axis sits at tl * (0.5 - 0.14 * 0.45); the mantlet leans back like the turret front
+  const fx = d.tl * (0.5 - 0.17 * 0.45) - tf, mw = d.tw * 0.26, c = 0.1;
+  const oct = (x0, x1, w) => [[x0, -w + c], [x0 + c, -w], [x1 - c, -w], [x1, -w + c], [x1, w - c], [x1 - c, w], [x0 + c, w], [x0, w - c]];
+  const mant = loft(oct(tf + fx - 0.3, tf + fx + 0.32, mw), oct(tf + fx - 0.3, tf + fx + 0.12, mw * 0.85), d.th * 0.1, d.th * 0.86);
+  add(mant, Hm.paint, turret);
+  add(cylX(gr * 2.3, gr * 2.5, 0.42, 12), Hm.shade, turret, [tf + fx + 0.38, y, 0], smooth);
   // barrel: thick base, long tapering tube, octagonal slotted muzzle brake with a dark bore
-  add(cylX(gr * 1.5, gr * 1.6, gl * 0.3, 12), Hm.paint, barrel, [gl * 0.15 + 0.4, ay, 0], smooth);
+  add(cylX(gr * 1.5, gr * 1.6, gl * 0.3, 12), Hm.paint, barrel, [gl * 0.15 + 0.45, ay, 0], smooth);
   add(cylX(gr * 1.05, gr * 1.2, gl * 0.66, 12), Hm.paint, barrel, [gl * 0.65, ay, 0], smooth);
   add(cylX(gr * 1.35, gr * 1.35, 0.06, 12), Hm.shade, barrel, [gl * 0.46, ay, 0], smooth);
   const bL = gr * 4.2, bx = gl - bL / 2 + 0.15;

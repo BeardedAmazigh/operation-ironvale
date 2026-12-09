@@ -183,11 +183,12 @@ function buildModel(spec, team) {
   const pikeFrom = L / 2 - run - 0.15, pikeK = d.pike ? 0.32 : 0;
   const pk = (x, z) => (x >= pikeFrom ? x - pikeK * Math.abs(z) : x);
   const pikeGeo = (g) => { if (!pikeK) return g; const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setX(i, pk(p.getX(i), p.getZ(i))); g.computeVertexNormals(); return g; };
-  P.forEach((a, i) => {
+  const ownHull = !!MD?.HULL;   // the model builds its whole hull shell and hull armour plates (MD.hull)
+  if (!ownHull) P.forEach((a, i) => {
     const b = P[(i + 1) % P.length];
     for (const [z0, z1] of [[-hz, 0], [0, hz]]) proxy(pikeGeo(quad([a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], [a[0], a[1], z1])), zones[i], body);
   });
-  for (const s of [-1, 1]) { const g = new THREE.ShapeGeometry(shape); g.translate(0, 0, s * hz); proxy(pikeGeo(g), 'side', body); }
+  if (!ownHull) for (const s of [-1, 1]) { const g = new THREE.ShapeGeometry(shape); g.translate(0, 0, s * hz); proxy(pikeGeo(g), 'side', body); }
 
   // ---- running gear layout
   const tw = d.trackW, R = d.wheelR + 0.1, band = 0.14;
@@ -198,6 +199,7 @@ function buildModel(spec, team) {
   const onGlacis = (f, z, out = 0) => [pk(L / 2 - run * f, z) + Math.sin(glacisA) * out, noseY + (H - noseY) * f + Math.cos(glacisA) * out, z];
 
   // ---- hull: narrow lower hull between the tracks, wide upper hull over them
+  if (!ownHull) {
   add(pikeGeo(profilePrism(P, innerHalf, 0.03)), paint, body);
   const upper = clipAbove(P, deck);
   add(pikeGeo(profilePrism(upper, hz, 0.09)), paint, body);
@@ -207,6 +209,7 @@ function buildModel(spec, team) {
   { const gp = add(chamferBox(run * 0.42, 0.03, hz * 1.1, 0.012), paint, body, onGlacis(0.4, 0, 0.012)); gp.rotation.z = -glacisA; }
   const decalW = (H - deck) * 1.2;
   for (const sg of [-1, 1]) for (let k = 0; k < 10; k++) { const rx = -L / 2 + 0.55 + k * (L / 2 - run - 0.2 - (-L / 2 + 0.55)) / 9; if (Math.abs(rx - L * 0.05) > decalW / 2 + 0.12) add(cylZ(0.045, 0.04, 6), N.shade, body, [rx, H - 0.08, sg * (hz + 0.016)], smooth); }
+  }
   // engine deck: raised plate with a louvred grille and filler caps
   const edL = Math.min(L * 0.3, L / 2 - 0.3), edX = -L / 2 + 0.35 + edL / 2;
   if (!custom) {
@@ -216,7 +219,7 @@ function buildModel(spec, team) {
   for (const sg of [-1, 1]) add(cylY(0.09, 0.1, 0.06, 8), N.shade, body, [edX + edL * 0.42, H + 0.15, sg * hz * 0.55], smooth);
   }
   // driver's hatch, vision block and spare track links on the glacis
-  if (!spec.reward) {
+  if (!spec.reward && !ownHull) {
     const dh = add(chamferBox(0.55, 0.06, 0.6, 0.02), N.shade, body, onGlacis(0.82, hz * 0.38, 0.03)); dh.rotation.z = -glacisA;
     const vb = add(chamferBox(0.12, 0.1, 0.34, 0.015), M.dark, body, onGlacis(0.93, hz * 0.38, 0.07)); vb.rotation.z = -glacisA;
   }
@@ -229,14 +232,14 @@ function buildModel(spec, team) {
       add(cylX(0.08, 0.09, 0.36, 8), M.dark, body, [-L / 2 - 0.08, H - 0.3, sg * hz * 0.5], smooth);
       add(cylX(0.1, 0.1, 0.08, 8), M.steel, body, [-L / 2 + 0.06, H - 0.3, sg * hz * 0.5], smooth);
     }
-    add(chamferBox(0.16, 0.12, 0.14, 0.02), M.steel, body, [pk(L / 2 + 0.02, sg * innerHalf * 0.6), noseY - 0.08, sg * innerHalf * 0.6]);
-    add(chamferBox(0.14, 0.12, 0.14, 0.02), M.steel, body, [-L / 2 + 0.2, 0.55, sg * innerHalf * 0.6]);
+    if (!ownHull) add(chamferBox(0.16, 0.12, 0.14, 0.02), M.steel, body, [pk(L / 2 + 0.02, sg * innerHalf * 0.6), noseY - 0.08, sg * innerHalf * 0.6]);
+    if (!ownHull) add(chamferBox(0.14, 0.12, 0.14, 0.02), M.steel, body, [-L / 2 + 0.2, 0.55, sg * innerHalf * 0.6]);
   }
   // hull sides: tow cable with eyes, nation emblem and vehicle number
   const decal = decalMaterial(spec.nation, ((spec.name.charCodeAt(0) * 7 + spec.name.length * 31) % 900) + 100);
   for (const sg of [-1, 1]) {
-    add(cylX(0.026, 0.026, L * 0.55, 5), M.steel, body, [-L * 0.05, deck + 0.07, sg * (hz + 0.02)], smooth);
-    for (const ex of [-L * 0.32, L * 0.22]) add(new THREE.TorusGeometry(0.07, 0.026, 4, 8), M.steel, body, [ex, deck + 0.07, sg * (hz + 0.02)], smooth);
+    if (!ownHull) add(cylX(0.026, 0.026, L * 0.55, 5), M.steel, body, [-L * 0.05, deck + 0.07, sg * (hz + 0.02)], smooth);
+    if (!ownHull) for (const ex of [-L * 0.32, L * 0.22]) add(new THREE.TorusGeometry(0.07, 0.026, 4, 8), M.steel, body, [ex, deck + 0.07, sg * (hz + 0.02)], smooth);
     const dh = (H - deck) * 0.6, dp = new THREE.PlaneGeometry(dh * 2, dh);
     if (sg < 0) dp.rotateY(Math.PI);
     if (!custom) add(dp, decal, body, [L * 0.05, (H + deck) / 2 + 0.02, sg * (hz + 0.006)], smooth);
@@ -246,6 +249,7 @@ function buildModel(spec, team) {
   [-1, 1].forEach((s) => {
     const zc = s * (d.W / 2 - tw / 2), fw = tw + 0.12, fz = s * (d.W / 2 - fw / 2 + 0.06);
     const fl = span + R * 1.4;
+    if (ownHull) return;   // the model's own hull covers the fenders
     add(chamferBox(fl, 0.1, fw, 0.035), paint, rg, [(tx0 + tx1) / 2 + R * 0.2, trackTop + 0.04, fz]);
     // bent front mudguard and rear flap
     const fg = add(chamferBox(0.5, 0.05, fw, 0.02), paint, rg, [tx1 + R * 0.75, trackTop - 0.02, fz]); fg.rotation.z = -0.4;
@@ -274,7 +278,7 @@ function buildModel(spec, team) {
     }
   });
 
-  if (custom) MD.hull({ add, smooth, M, HM, d, L, H, hz, innerHalf, noseY, glacisA, onGlacis, body, rg, trackTop, tx0, tx1, R });
+  if (custom) MD.hull({ add, smooth, proxy, M, HM, d, L, H, hz, innerHalf, noseY, glacisA, onGlacis, body, rg, trackTop, tx0, tx1, R });
 
   // ---- tracks: individual links round sprocket, road wheels and idler; road wheels on their own suspension
   // (the moving parts are instanced: see RunningGear; the idler, hubs and return rollers stay as plain parts)

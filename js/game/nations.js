@@ -202,7 +202,9 @@ export const NATIONS = {
       // Greif: its own model (js/game/models/greif.js): long hull on seven road wheels, wedge turret, thermal-sleeve gun
       // Bollwerk: its own model (js/game/models/bollwerk.js): Maus-sized super-heavy, armoured skirts, box turret
       heavy(s) {
-        Object.assign(s.dims, { model: 'bollwerk', turret: 'bollwerk', skirts: false, L: 9.2, W: 4.0, H: 2.15, trackW: 0.78, wheelR: 0.36, wheels: 10, tl: 4.3, tw: 3.1, th: 1.3, tx: -0.55 });
+        Object.assign(s.dims, { model: 'bollwerk', turret: 'bollwerk', skirts: false, L: 9.2, W: 4.0, H: 2.0, trackW: 0.78, wheelR: 0.36, wheels: 10, tl: 4.1, tw: 2.95, th: 1.2, tx: -0.85 });
+        // its glacis lies back much further (52° from vertical, was 28°): thinner plate, same effective thickness
+        s.armor.ufp = Math.round(s.armor.ufp * 0.72);
       },
       medium(s) {
         Object.assign(s.dims, { model: 'greif', turret: 'greif', skirts: false, L: 6.9, wheelR: 0.36, wheels: 7, tl: 3.2, tw: 2.5, th: 0.82, tx: -0.25 });
