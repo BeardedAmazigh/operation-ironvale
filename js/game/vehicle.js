@@ -6,8 +6,9 @@ import { RunningGear } from './trackgear.js';
 import * as HABICHT from './models/habicht.js';
 import * as GREIF from './models/greif.js';
 import * as BOLLWERK from './models/bollwerk.js';
+import * as SPEER from './models/speer.js';
 /** Tanks with their own hand-built model (spec.dims.model): hull/turret/gun fittings, materials, turret outline. */
-const MODELS = { habicht: HABICHT, greif: GREIF, bollwerk: BOLLWERK };
+const MODELS = { habicht: HABICHT, greif: GREIF, bollwerk: BOLLWERK, speer: SPEER };
 
 import { SPECS } from './nations.js';
 export { SPECS };
@@ -326,7 +327,8 @@ function buildModel(spec, team) {
   const osc = d.turret === 'osc', collar = osc ? d.th * 0.24 : 0;
   const pivot = osc ? new THREE.Group() : null, oscTop = osc ? new THREE.Group() : housing;
   if (osc) { turret.add(pivot); pivot.add(oscTop); }
-  const poly = TURRETS[d.turret].map(([x, z]) => [x * d.tl, z * d.tw]);
+  const poly = (MD?.BOTTOM || TURRETS[d.turret]).map(   // own models give their outline (a casemate model keeps turret 'casemate')
+    ([x, z]) => [x * d.tl, z * d.tw]);
   const tShape = new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, -z)));
   const front = Math.max(...poly.map((p) => p[0])), back = Math.min(...poly.map((p) => p[0]));
   // distance from the turret centre to its outline in direction a (ray vs. footprint polygon)

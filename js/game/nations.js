@@ -210,6 +210,13 @@ export const NATIONS = {
         s.armor.ufp = Math.round(s.armor.ufp * 0.72);
         s.armor.lfp = 120;
       },
+      // Speer: its own model (js/game/models/speer.js): heavy chassis, tall sloped casemate to the rear, pot mantlet
+      td(s) {
+        Object.assign(s.dims, { model: 'speer', skirts: false, L: 8.4, W: 3.6, H: 1.6, trackW: 0.72, wheelR: 0.36, wheels: 7, tl: 4.6, tw: 3.4, th: 1.3, tx: -1.6 });
+        // glacis at 60° from vertical (was 55°), casemate front at 26° (was vertical): same effective thickness
+        s.armor.ufp = Math.round(s.armor.ufp * 0.87);
+        s.armor.tfront = Math.round(s.armor.tfront * 0.9);
+      },
       medium(s) {
         Object.assign(s.dims, { model: 'greif', turret: 'greif', skirts: false, L: 6.9, wheelR: 0.36, wheels: 7, tl: 3.2, tw: 2.5, th: 0.82, tx: -0.25 });
         // lofted hull: glacis at 60° from vertical (was 55°), steeper wedge turret: same effective thickness
