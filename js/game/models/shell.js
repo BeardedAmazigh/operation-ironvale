@@ -64,7 +64,8 @@ export function shellPlates(geo, noseY) {
     a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2);
     n.crossVectors(new THREE.Vector3().subVectors(b, a), new THREE.Vector3().subVectors(c, a)).normalize();
     const cy = (a.y + b.y + c.y) / 3;
-    const zone = n.y < -0.6 ? 'belly' : n.x > 0.45 ? (cy > noseY ? 'ufp' : 'lfp') : n.x < -0.45 ? 'rear' : n.y > 0.75 ? 'roof' : 'side';
+    // facing forward wins over facing down: the lower front plate leans forward and down, it is not belly
+    const zone = n.x > 0.45 ? (cy > noseY ? 'ufp' : 'lfp') : n.x < -0.45 ? 'rear' : n.y < -0.6 ? 'belly' : n.y > 0.75 ? 'roof' : 'side';
     (byZone[zone] ||= []).push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
   }
   return Object.entries(byZone).map(([zone, arr]) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); return [zone, g]; });
