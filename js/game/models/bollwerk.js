@@ -230,7 +230,9 @@ export function gun(C) {
   add(mant, Hm.paint, turret);
   add(cylX(gr * 2.3, gr * 2.5, 0.42, 12), Hm.shade, turret, [tf + fx + 0.38, y, 0], smooth);
   // barrel: thick base, long tapering tube, octagonal slotted muzzle brake with a dark bore
-  add(cylX(gr * 1.5, gr * 1.6, gl * 0.3, 12), Hm.paint, barrel, [gl * 0.15 + 0.45, ay, 0], smooth);
+  // thick base sleeve runs back into the collar (gun pivot sits at tf + 0.1), so the tube is always seated
+  const s0 = fx + 0.2, e0 = gl * 0.3 + 0.45;
+  add(cylX(gr * 1.5, gr * 1.6, e0 - s0, 12), Hm.paint, barrel, [(s0 + e0) / 2, ay, 0], smooth);
   add(cylX(gr * 1.05, gr * 1.2, gl * 0.66, 12), Hm.paint, barrel, [gl * 0.65, ay, 0], smooth);
   add(cylX(gr * 1.35, gr * 1.35, 0.06, 12), Hm.shade, barrel, [gl * 0.46, ay, 0], smooth);
   const bL = gr * 4.2, bx = gl - bL / 2 + 0.15;
