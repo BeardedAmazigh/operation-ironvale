@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Eruption } from './eruption.js';
+import { Sandstorm, STORM_VIEW, STORM_CAMO } from './sandstorm.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -92,6 +93,7 @@ export function battleComposition(config) {
   return config.artillery ? [...base, 'spg'] : base;   // with artillery: 8 per team
 }
 const BATTLE_TIME = 600;
+const STORM_CHANCE = 1;      // Sandstorm Basin: every battle gets a sandstorm (at a random moment, minutes 2–7)
 const ERUPT_CHANCE = 1;      // Paradise Island: every battle gets a volcanic eruption (at a random moment, minutes 2–7)
 /** Proximity spotting: an enemy this close (m) is always spotted, even with no line of sight (behind a wall, a rock, a crest). */
 const PROXIMITY_SPOT = 50;
@@ -230,7 +232,7 @@ class Game {
     if (key === this.mapKey && this.world && !force) return;
     this.mapKey = key;
     if (remember) store.set('game:map', key);
-    this.endEruption();
+    this.endEruption(); this.endSandstorm();
     this.clearEntities();
     this.world.dispose();
     if (this.capGroup) { this.scene.remove(this.capGroup); this.capGroup.traverse((o) => o.geometry?.dispose()); }
@@ -708,9 +710,12 @@ class Game {
     this.buildTeamBar();
     this.setMinimapSize(0);
     this.battleLeft = BATTLE_TIME;
-    this.endEruption();
-    // Paradise Island: the volcano may erupt once, at a random moment between 2 and 7 minutes in (the host decides)
-    this.eruptAt = this.world.island && !this.netClient && Math.random() < ERUPT_CHANCE ? BATTLE_TIME - (120 + Math.random() * 300) : -1;
+    this.endEruption(); this.endSandstorm();
+    // map events, once per battle at a random moment between 2 and 7 minutes in (the host decides):
+    // Paradise Island's volcano erupts, a sandstorm sweeps over Sandstorm Basin
+    const when = () => BATTLE_TIME - (120 + Math.random() * 300);
+    this.eruptAt = this.world.island && !this.netClient && Math.random() < ERUPT_CHANCE ? when() : -1;
+    this.stormAt = this.mapKey === 'desert' && !this.netClient && Math.random() < STORM_CHANCE ? when() : -1;
     this.spectate = null;
     this.outcome = null;
     this.overT = 0;
@@ -881,7 +886,7 @@ class Game {
     m.querySelectorAll('[data-vol]').forEach((r) => r.addEventListener('input', (e) => { e.stopPropagation(); this.audio.setVolume(r.dataset.vol, r.value / 100); }));
   }
   exit() {
-    this.endEruption();
+    this.endEruption(); this.endSandstorm();
     this.net?.detach?.();
     this.net = this.netClient = null; this.netMenu = false; this.myTeam = 0;
     this.state = 'preview';
@@ -907,7 +912,7 @@ class Game {
         <tr><td>Mouse</td><td>Aim turret and gun</td></tr><tr><td>Right click</td><td>Auto-aim: lock the gun on the enemy under the reticle (aims at the tank's centre, no weak spots); right click again to release</td></tr><tr><td>Left click</td><td>Fire</td></tr><tr><td>${this.controls.primary('ap')} / ${this.controls.primary('he')}</td><td>Armour piercing / high explosive</td></tr>
         <tr><td>${this.controls.primary('sniper')} · wheel</td><td>Sniper view · zoom</td></tr><tr><td>${this.controls.primary('sniper')} (artillery)</td><td>Artillery view: the mouse moves the aim point over the map, the wheel sets the height; the line is the real shell path (red: blocked or out of range)</td></tr><tr><td>${this.controls.primary('reload')}</td><td>Reload the magazine early (autoloaders, autocannon)</td></tr><tr><td>${this.controls.primary('repair')}</td><td>Repair kit (fixes a broken track, 30 s cooldown)</td></tr><tr><td>${this.controls.primary('siege')}</td><td>Siege mode on/off (Swedish tank destroyer: much better accuracy and gun angles, crawling speed; 2 s to switch, no moving or firing meanwhile)</td></tr><tr><td>${this.controls.primary('mapSmaller')} · ${this.controls.primary('mapBigger')}</td><td>Minimap smaller / bigger (remembered)</td></tr><tr><td>Click (when destroyed)</td><td>Watch the next ally</td></tr><tr><td>${this.controls.primary('board')} (hold)</td><td>Scoreboard</td></tr><tr><td>${this.controls.primary('mute')}</td><td>Mute</td></tr><tr><td>Esc · ${this.controls.primary('pause')}</td><td>Pause</td></tr></table>
         <p>Tank destroyers have a fixed casemate: the gun only swings ±12°, so turn the hull to aim. They hit hardest, aim best and hide best, but reload slowly and have weak sides. A hit on a tank's front or rear wheel knocks its track off and immobilises it until repaired (automatically after 15 s, or instantly with the repair kit).</p>
-        <p>Spotting: you see enemies inside your view range minus their camouflage, if nothing blocks the line of sight; allies share what they spot. Scouts see furthest and hide best, heavies the least. Standing in a bush (+28%) or beside a tree you knocked down (+18%) boosts camo; moving lowers it for heavier tanks; firing cuts it sharply for 4 s. Deep water: a tank that goes completely under (Paradise Island's sea) floods and is lost after ${DROWN_TIME} s; the volcano's lava lake destroys a tank in ${LAVA_TIME} s. The volcano erupts once in every battle, at a random moment between minutes 2 and 7: lava bombs rain down for half a minute, and an orange ring marks where each one lands. Any enemy within ${PROXIMITY_SPOT} m is spotted automatically, even behind a wall or a hill. The SPOTTED! lamp means the enemy can see you.</p>
+        <p>Spotting: you see enemies inside your view range minus their camouflage, if nothing blocks the line of sight; allies share what they spot. Scouts see furthest and hide best, heavies the least. Standing in a bush (+28%) or beside a tree you knocked down (+18%) boosts camo; moving lowers it for heavier tanks; firing cuts it sharply for 4 s. Deep water: a tank that goes completely under (Paradise Island's sea) floods and is lost after ${DROWN_TIME} s; the volcano's lava lake destroys a tank in ${LAVA_TIME} s. On Sandstorm Basin a sandstorm blows in once every battle (minutes 2–7) for about a minute: view range is halved and camouflage is 20% better for everyone. The volcano erupts once in every battle, at a random moment between minutes 2 and 7: lava bombs rain down for half a minute, and an orange ring marks where each one lands. Any enemy within ${PROXIMITY_SPOT} m is spotted automatically, even behind a wall or a hill. The SPOTTED! lamp means the enemy can see you.</p>
         <p>AI difficulty (Easy, Normal or Hard) is set on the battle screen: harder AI reacts faster and plays smarter (cover, flanking, focus fire, weak spots), never with better stats or knowledge of tanks its team hasn't spotted.</p>
         <p>Win by destroying all 7 enemies or by holding the flag circle until the capture bar fills (1.5 minutes; enemies inside freeze it; damaging a capturer knocks it back). AP penetrates armour; angled plates are effectively thicker and steep hits ricochet. Lower plates, sides and rear are weaker. HE barely penetrates but its blast damages tanks behind cover. The reticle turns green where your shell should penetrate.</p>`;
   }
@@ -1602,6 +1607,17 @@ class Game {
     this.banner('THE VOLCANO RUMBLES', 'An eruption is coming · get clear of the mountain');
   }
   endEruption() { this.eruption?.dispose(); this.eruption = null; this.eruptAt = -1; }
+  /** Sandstorm Basin: a sandstorm for about a minute (see sandstorm.js): view range halved, camouflage ×1.2. Debug: __game.sandstorm(). */
+  sandstorm(seed = (Math.random() * 2 ** 31) | 0) {
+    this.stormAt = -1;
+    if (this.mapKey !== 'desert' || this.storm) return;
+    if (!this.netClient) this.net?.ev?.({ k: 'storm', s: seed });
+    this.storm = new Sandstorm(this, seed);
+    this.banner('SANDSTORM', `View range halved · camouflage +${Math.round((STORM_CAMO - 1) * 100)}% · it passes in about a minute`);
+  }
+  endSandstorm() { this.storm?.dispose(); this.storm = null; this.stormAt = -1; }
+  /** View range of a vehicle right now (the sandstorm halves it). */
+  viewOf(v) { return this.storm?.active ? v.spec.view * STORM_VIEW : v.spec.view; }
   /**
    * Deep water: a tank whose turret roof is under the surface floods; after DROWN_TIME seconds it is lost (the host
    * decides in a private battle; every screen keeps its own count for the warning).
@@ -1719,7 +1735,9 @@ class Game {
     c += bush + tree;
     const fired = this.time - v.lastFire < 4;
     if (fired) c *= s.fireCamo || 0.3;
-    v.camoInfo = { value: Math.min(0.9, c), moving, bush: bush > 0, tree: tree > 0, fired };
+    const storm = !!this.storm?.active;
+    if (storm) c *= STORM_CAMO;                       // the sandstorm hides everyone a little better
+    v.camoInfo = { value: Math.min(0.9, c), moving, bush: bush > 0, tree: tree > 0, fired, storm };
     return v.camoInfo.value;
   }
   sightLine(a, b) {
@@ -1741,13 +1759,13 @@ class Game {
       const camo = this.camoOf(target);
       for (const obs of this.vehicles) {
         if (obs === this.player && obs.alive && obs.team !== target.team) {      // your own spotting (assist credit)
-          const view = obs.spec.view, spotDist = Math.max(50, view - (view - 50) * camo);
+          const view = this.viewOf(obs), spotDist = Math.max(50, view - (view - 50) * camo);
           const d = obs.pos.distanceTo(target.pos);
           if (d <= PROXIMITY_SPOT || (d <= spotDist && this.sightLine(obs, target))) { target.spottedByPlayer = t + 2; target.spottedBy[obs.team] = t + 2; }
           continue;
         }
         if (!obs.alive || obs.team === target.team || target.spottedBy[obs.team] > t + 1.5) continue;
-        const d = obs.pos.distanceTo(target.pos), view = obs.spec.view;
+        const d = obs.pos.distanceTo(target.pos), view = this.viewOf(obs);
         const spotDist = Math.max(50, view - (view - 50) * camo);
         if (d <= PROXIMITY_SPOT || (d <= spotDist && this.sightLine(obs, target))) target.spottedBy[obs.team] = t + 2;
       }
@@ -2246,8 +2264,8 @@ class Game {
     }
     this.shell.classList.toggle('dead', !p.alive);
     if (p.alive && p.camoInfo && (this.frameN || 0) % 6 === 0) {
-      const ci = p.camoInfo, tags = [ci.bush && 'in bush', ci.tree && 'fallen tree', ci.moving && 'moving', ci.fired && 'fired'].filter(Boolean);
-      this.ui.camo.innerHTML = `<span>VIEW <b>${p.spec.view} m</b></span><span>CAMO <b>${Math.round(ci.value * 100)}%</b></span>${tags.length ? `<small>${tags.join(' · ')}</small>` : ''}`;
+      const ci = p.camoInfo, tags = [this.storm?.active && 'sandstorm', ci.bush && 'in bush', ci.tree && 'fallen tree', ci.moving && 'moving', ci.fired && 'fired'].filter(Boolean);
+      this.ui.camo.innerHTML = `<span>VIEW <b>${Math.round(this.viewOf(p))} m</b></span><span>CAMO <b>${Math.round(ci.value * 100)}%</b></span>${tags.length ? `<small>${tags.join(' · ')}</small>` : ''}`;
     }
     this.ui.spec.textContent = !p.alive && this.spectate ? `WATCHING ${this.spectate.name.toUpperCase()} · CLICK FOR NEXT` : '';
 
@@ -2306,7 +2324,7 @@ class Game {
       if (this.isHuman(v)) { g.strokeStyle = '#ffd23f'; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, 6, 0, 6.283); g.stroke(); g.lineWidth = 1; }
     }
     const p = this.player, [px, py] = toM(p.pos.x, p.pos.z);
-    if (p.alive) { g.strokeStyle = 'rgba(255,255,255,0.35)'; g.setLineDash([3, 3]); g.beginPath(); g.arc(px, py, (p.spec.view / MAP) * S, 0, 6.283); g.stroke(); g.setLineDash([]); }
+    if (p.alive) { g.strokeStyle = 'rgba(255,255,255,0.35)'; g.setLineDash([3, 3]); g.beginPath(); g.arc(px, py, (this.viewOf(p) / MAP) * S, 0, 6.283); g.stroke(); g.setLineDash([]); }
     // artillery view: the patch of ground the tactical camera shows (its four screen corners on the ground)
     if (this.artyView && p.alive && this.artyTarget) {
       const cam = this.camera, y0 = this.artyTarget.y, corners = [];
@@ -2466,6 +2484,7 @@ class Game {
         this.battleLeft -= dt;
         if (!this.netClient) this.checkOutcome();
         if (!this.netClient && this.eruptAt > 0 && this.battleLeft <= this.eruptAt) this.erupt();
+        if (!this.netClient && this.stormAt > 0 && this.battleLeft <= this.stormAt) this.sandstorm();
       }
       if (this.overT > 0) { this.overT -= dt; if (this.overT <= 0) this.gameOver(); }
     }
@@ -2476,6 +2495,7 @@ class Game {
     }
     this.updateDrowning(dt);
     if (this.eruption) { this.eruption.update(dt); if (this.eruption.done) this.eruption = null; }
+    if (this.storm) { this.storm.update(dt); if (this.storm.done) this.storm = null; }
     this.updateShells(dt);
     this.updateCapture(dt);
     if (this.state !== 'preview' && (this.spotT = (this.spotT || 0) - dt) <= 0) { this.spotT = 0.25; this.updateSpotting(); }

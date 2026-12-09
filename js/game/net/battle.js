@@ -512,6 +512,7 @@ export class BattleClient {
         break;
       case 'trk': if (v && o) g.presentTrack(o, v, V3(e.p)); break;
       case 'erupt': g.erupt(+e.s | 0); break;
+      case 'storm': g.sandstorm(+e.s | 0); break;
       case 'e': g.explodeFx(V3(e.p), +e.R || 6, !!e.a); break;
       case 'sp': if (v && o) g.presentSplash(o, v, +e.dmg || 0, !!e.a); break;
       case 'd': if (v) g.presentHit(v, +e.dmg || 0, o); break;
