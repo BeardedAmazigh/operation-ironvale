@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Eruption } from './eruption.js';
+import { HitMarks } from './hitmarks.js';
 import { Storm, STORM_VIEW, STORM_CAMO, BLIZZARD_MOBILITY } from './weather.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -163,6 +164,7 @@ class Game {
     this.quality = small ? 0.6 : 1;
     this.world = this.makeWorld(this.mapKey);
     this.fx = new Effects(scene, this.world);
+    this.hitMarks = new HitMarks(this);
     this.audio = new GameAudio();
     this.ray = new THREE.Raycaster();
 
@@ -632,6 +634,7 @@ class Game {
     return v;
   }
   clearEntities() {
+    this.hitMarks?.clear();
     for (const s of this.shells) this.fx.removeTracer(s);
     this.shells = [];
     for (const v of this.vehicles) { if (v.turret.parent && v.turret.parent !== v.body) v.turret.parent.remove(v.turret); v.dispose(); }
@@ -913,7 +916,7 @@ class Game {
         <tr><td>Mouse</td><td>Aim turret and gun</td></tr><tr><td>Right click</td><td>Auto-aim: lock the gun on the enemy under the reticle (aims at the tank's centre, no weak spots); right click again to release</td></tr><tr><td>Left click</td><td>Fire</td></tr><tr><td>${this.controls.primary('ap')} / ${this.controls.primary('he')}</td><td>Armour piercing / high explosive</td></tr>
         <tr><td>${this.controls.primary('sniper')} · wheel</td><td>Sniper view · zoom</td></tr><tr><td>${this.controls.primary('sniper')} (artillery)</td><td>Artillery view: the mouse moves the aim point over the map, the wheel sets the height; the line is the real shell path (red: blocked or out of range)</td></tr><tr><td>${this.controls.primary('reload')}</td><td>Reload the magazine early (autoloaders, autocannon)</td></tr><tr><td>${this.controls.primary('repair')}</td><td>Repair kit (fixes a broken track, 30 s cooldown)</td></tr><tr><td>${this.controls.primary('siege')}</td><td>Siege mode on/off (Swedish tank destroyer: much better accuracy and gun angles, crawling speed; 2 s to switch, no moving or firing meanwhile)</td></tr><tr><td>${this.controls.primary('mapSmaller')} · ${this.controls.primary('mapBigger')}</td><td>Minimap smaller / bigger (remembered)</td></tr><tr><td>Click (when destroyed)</td><td>Watch the next ally</td></tr><tr><td>${this.controls.primary('board')} (hold)</td><td>Scoreboard</td></tr><tr><td>${this.controls.primary('mute')}</td><td>Mute</td></tr><tr><td>Esc · ${this.controls.primary('pause')}</td><td>Pause</td></tr></table>
         <p>Tank destroyers have a fixed casemate: the gun only swings ±12°, so turn the hull to aim. They hit hardest, aim best and hide best, but reload slowly and have weak sides. A hit on a tank's front or rear wheel knocks its track off and immobilises it until repaired (automatically after 15 s, or instantly with the repair kit).</p>
-        <p>Spotting: you see enemies inside your view range minus their camouflage, if nothing blocks the line of sight; allies share what they spot. Scouts see furthest and hide best, heavies the least. Standing in a bush (+28%) or beside a tree you knocked down (+18%) boosts camo; moving lowers it for heavier tanks; firing cuts it sharply for 4 s. Deep water: a tank that goes completely under (Paradise Island's sea) floods and is lost after ${DROWN_TIME} s; the volcano's lava lake destroys a tank in ${LAVA_TIME} s. On Sandstorm Basin a sandstorm blows in once every battle (minutes 2–7) for about a minute: view range is halved and camouflage is 20% better for everyone. On Frostbite Pass a blizzard does the same, and every tank drives 30% slower while it lasts. The volcano erupts once in every battle, at a random moment between minutes 2 and 7: lava bombs rain down for half a minute, and an orange ring marks where each one lands. Any enemy within ${PROXIMITY_SPOT} m is spotted automatically, even behind a wall or a hill. The SPOTTED! lamp means the enemy can see you.</p>
+        <p>Spotting: you see enemies inside your view range minus their camouflage, if nothing blocks the line of sight; allies share what they spot. Scouts see furthest and hide best, heavies the least. Standing in a bush (+28%) or beside a tree you knocked down (+18%) boosts camo; moving lowers it for heavier tanks; firing cuts it sharply for 4 s. Deep water: a tank that goes completely under (Paradise Island's sea) floods and is lost after ${DROWN_TIME} s; the volcano's lava lake destroys a tank in ${LAVA_TIME} s. On Sandstorm Basin a sandstorm blows in once every battle (minutes 2–7) for about a minute: view range is halved and camouflage is 20% better for everyone. On Frostbite Pass a blizzard blows through the same way, and every tank drives 30% slower while it lasts. Shell hits leave marks on the tank: a hole for a penetration, a scorched star for a non-penetration, a gouge for a ricochet. The volcano erupts once in every battle, at a random moment between minutes 2 and 7: lava bombs rain down for half a minute, and an orange ring marks where each one lands. Any enemy within ${PROXIMITY_SPOT} m is spotted automatically, even behind a wall or a hill. The SPOTTED! lamp means the enemy can see you.</p>
         <p>AI difficulty (Easy, Normal or Hard) is set on the battle screen: harder AI reacts faster and plays smarter (cover, flanking, focus fire, weak spots), never with better stats or knowledge of tanks its team hasn't spotted.</p>
         <p>Win by destroying all 7 enemies or by holding the flag circle until the capture bar fills (1.5 minutes; enemies inside freeze it; damaging a capturer knocks it back). AP penetrates armour; angled plates are effectively thicker and steep hits ricochet. Lower plates, sides and rear are weaker. HE barely penetrates but its blast damages tanks behind cover. The reticle turns green where your shell should penetrate.</p>`;
   }
@@ -1300,6 +1303,7 @@ class Game {
    * 'r' ricochet, 'p' penetration, 'n' no penetration.
    */
   armorFx(r, p, n, thick, owner, v) {
+    this.hitMarks.add(v, r, p, n, owner);         // the mark the shell leaves on the armour (a hole when it went in)
     const snd = { thick, mine: owner === this.player, onMe: v === this.player };
     if (r === 'x') { this.fx.sparks(p, 12, n); this.audio.armor('nopen', p, snd); }
     else if (r === 's' || r === 'a') { this.fx.sparks(p, 10, n); if (r === 'a') this.audio.armor('nopen', p, snd); }
@@ -2510,6 +2514,7 @@ class Game {
     for (const w of this.wrecks) { w.t += dt; if (w.t < 40) this.fx.burn(w.v.center, Math.max(0.15, 1 - w.t / 40)); }
     this.world.update(dt, this.camera.position);
     this.fx.update(dt);
+    this.hitMarks.update(dt);
     this.updateCamera(dt);
 
     // sun shadow follows the action

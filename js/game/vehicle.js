@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MAP } from './world.js';
 import { paperMaterial, paperize, chamferBox, decalMaterial, trackTexture } from './paper.js';
+import { RunningGear } from './trackgear.js';
 
 import { SPECS } from './nations.js';
 export { SPECS };
@@ -258,51 +259,24 @@ function buildModel(spec, team) {
     }
   });
 
-  // ---- tracks: thick paper band with scrolling link plates; big double road wheels with hubs
-  const tracks = [], wheels = [[], []];
+  // ---- tracks: individual links round sprocket, road wheels and idler; road wheels on their own suspension
+  // (the moving parts are instanced: see RunningGear; the idler, hubs and return rollers stay as plain parts)
+  const wheels = [[], []];
   const rw = Math.min((2 * R - 2 * band) / 2 - 0.005, R * 0.9);
   const nW = Math.max(d.wheels, Math.min(8, Math.floor((span - 0.1) / (2 * rw + 0.07)))), wy = band + rw;
+  const zcs = [-1, 1].map((s) => s * (d.W / 2 - tw / 2));
+  const runGear = new RunningGear(rg, {
+    tx0, tx1, R, band, tw, rw, wy, zc: zcs,
+    wheelX: Array.from({ length: nW }, (_, i) => tx0 + (span * (i + 0.5)) / nW),
+    rollerX: [1, 2, 3].map((k) => tx0 + (span * k) / 4),
+  }, { track: N.trackPlain, paint, shade: N.shade, steel: M.steel, dark: M.dark });
   [-1, 1].forEach((s, side) => {
-    const outer = new THREE.Shape();
-    outer.moveTo(tx0, 0); outer.lineTo(tx1, 0);
-    outer.absarc(tx1, R, R, -Math.PI / 2, Math.PI / 2, false);
-    outer.lineTo(tx0, 2 * R);
-    outer.absarc(tx0, R, R, Math.PI / 2, Math.PI * 1.5, false);
-    const hole = new THREE.Path();
-    hole.moveTo(tx0, band);
-    hole.absarc(tx0, R, R - band, Math.PI * 1.5, Math.PI / 2, true);
-    hole.lineTo(tx1, 2 * R - band);
-    hole.absarc(tx1, R, R - band, Math.PI / 2, -Math.PI / 2, true);
-    outer.holes.push(hole);
-    const tg = new THREE.ExtrudeGeometry(outer, { depth: tw, bevelEnabled: false, curveSegments: 8 });
-    const zc = s * (d.W / 2 - tw / 2);
-    tg.translate(0, 0, zc - tw / 2);
-    const tm = paperMaterial(N.track, { map: M.trackTex.clone(), ink: 0 });
-    tm.map.repeat.set(1 / 1.2, 1); tm.map.needsUpdate = true;
-    tracks.push(tm);
-    add(tg, tm, rg, null, smooth);
-    for (let i = 0; i < nW; i++) {
-      const wx = tx0 + (span * (i + 0.5)) / nW;
-      for (const off of [-tw * 0.23, tw * 0.23]) {
-        add(cylZ(rw, tw * 0.3, 14), N.trackPlain, rg, [wx, wy, zc + off], smooth);              // tyre
-        add(cylZ(rw * 0.8, tw * 0.33, 14), paint, rg, [wx, wy, zc + off], smooth);             // disc
-      }
-      add(cylZ(rw * 0.4, tw * 0.84, 8), N.shade, rg, [wx, wy, zc], smooth);                   // hub
-      add(cylZ(rw * 0.18, tw * 0.92, 6), M.steel, rg, [wx, wy, zc], smooth);                   // hub cap
-    }
-    // drive sprocket (rear) with teeth, idler (front), return rollers
-    const gear = new THREE.Shape(), teeth = 11, ro = R - 0.015, ri = R - band - 0.01;
-    for (let k = 0; k <= teeth * 2; k++) { const a = (k / (teeth * 2)) * Math.PI * 2, r = k % 2 ? ri : ro; k ? gear.lineTo(Math.cos(a) * r, Math.sin(a) * r) : gear.moveTo(r, 0); }
-    for (const off of [-tw * 0.32, tw * 0.32]) {
-      const gg = new THREE.ExtrudeGeometry(gear, { depth: 0.08, bevelEnabled: false });
-      gg.translate(0, 0, -0.04);
-      add(gg, N.shade, rg, [tx0, R, zc + off], smooth);
-    }
-    add(cylZ(R * 0.52, tw * 0.78, 10), paint, rg, [tx0, R, zc], smooth);
+    const zc = zcs[side];
+    add(cylZ(R * 0.52, tw * 0.78, 10), paint, rg, [tx0, R, zc], smooth);                    // sprocket hub
     add(cylZ(R * 0.22, tw * 0.9, 6), M.steel, rg, [tx0, R, zc], smooth);
-    add(cylZ(R - band - 0.02, tw * 0.7, 14), paint, rg, [tx1, R, zc], smooth);
+    add(cylZ(R - band - 0.02, tw * 0.7, 14), paint, rg, [tx1, R, zc], smooth);              // idler
     add(cylZ(R * 0.28, tw * 0.85, 8), N.shade, rg, [tx1, R, zc], smooth);
-    for (let k = 1; k <= 3; k++) add(cylZ(0.075, tw * 0.5, 8), N.shade, rg, [tx0 + (span * k) / 4, 2 * R - band - 0.08, zc], smooth);
+    for (let k = 1; k <= 3; k++) add(cylZ(0.075, tw * 0.5, 8), N.shade, rg, [tx0 + (span * k) / 4, 2 * R - band - 0.08, zc], smooth);   // return rollers
     proxy(new THREE.BoxGeometry(span + 2 * R, 2 * R, tw), 'track', rg, true).position.set((tx0 + tx1) / 2, R, zc);
   });
 
@@ -583,8 +557,8 @@ function buildModel(spec, team) {
   const merged = [...mergeGroup(barrel, [], H + d.th * 0.45), ...(osc ? mergeGroup(pivot, [], H) : []), ...mergeGroup(turret, [gun, pivot].filter(Boolean), H), ...mergeGroup(body, [turret], 0)];
   if (gear) merged.push(...mergeGroup(gear, struts.length ? [struts[0].g.parent] : [], 0));
   if (casemate) merged.push(...mergeGroup(housing, [], H));
-  const trackMeshes = tracks.map((tm) => merged.find((m) => m.material === tm));
-  return { root, body, gear: gear || body, struts, deckY: deck, turret, gun, barrel, muzzle: muzzles[0], muzzles, osc: pivot, proxies, visuals: merged, tracks, trackMeshes, wheels, paint, trackEnds: [tx0, tx1, R] };
+  const trackMeshes = runGear.links;
+  return { root, body, gear: gear || body, struts, deckY: deck, turret, gun, barrel, muzzle: muzzles[0], muzzles, osc: pivot, proxies, visuals: merged, runGear, trackMeshes, wheels, paint, trackEnds: [tx0, tx1, R] };
 }
 
 const KEEP_ATTRS = ['position', 'normal', 'uv', 'faceUv', 'faceSize'];
@@ -593,7 +567,7 @@ function mergeGroup(group, keep, yOff = 0) {
   const inv = new THREE.Matrix4().copy(group.matrixWorld).invert();
   const buckets = new Map(), victims = [];
   group.traverse((o) => {
-    if (!o.isMesh || o.userData.zone || o.material === contactShadowMat()) return;
+    if (!o.isMesh || o.isInstancedMesh || o.userData.zone || o.material === contactShadowMat()) return;
     for (let p = o.parent; p && p !== group; p = p.parent) if (keep.includes(p)) return;
     if (o.parent !== group && keep.includes(o)) return;
     let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
@@ -632,6 +606,7 @@ const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const GROUND = { 0: [1, 1], 4: [1, 1], 1: [0.62, 0.7], 2: [0.45, 0.55], 3: [0.85, 0.9], 5: [1.08, 1.05] }; // [speed factor, traction]
 const ICE = [0.92, 0.42]; // frozen river: fast but slippery
 const tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion();
+const TRAVEL_UP = 0.2, TRAVEL_DOWN = 0.14;      // road wheel travel (m), see RunningGear
 
 /** Repair kit cooldown (s). */
 export const KIT_COOLDOWN = 30;
@@ -650,7 +625,7 @@ export class Vehicle {
     game.scene.add(this.root);
     this.pos = new THREE.Vector3(x, this.world.heightAt(x, z), z);
     this.heading = heading;
-    this.vL = 0; this.vR = 0; this.vSide = 0; this.speed = 0; this.yawRate = 0;
+    this.vL = 0; this.vR = 0; this.vSide = 0; this.trackSlip = 0; this.speed = 0; this.yawRate = 0;
     this.pitch = 0; this.roll = 0; this.pitchV = 0; this.rollV = 0; this.prevSpeed = 0;
     this.vy = 0; this.riseF = 0; this.air = false; this.airT = 0; this.flip = null;   // jumps and roll-overs
     this.turretYaw = 0; this.gunPitch = 0; this.turretRate = 0;
@@ -732,6 +707,9 @@ export class Vehicle {
     want *= 1 - 0.3 * Math.abs(steer);                         // turning bleeds speed
     const speeding = Math.abs(want) > Math.abs(this.speed) && Math.sign(want || 1) === Math.sign(this.speed || want || 1);
     const rate = (speeding ? s.accel * gt[1] * wMob : 8 * gt[1]) * dt;
+    // wheelspin: pulling away hard on loose or slippery ground the tracks run faster than the tank moves
+    const pull = speeding && !air ? Math.min(6, Math.abs(want - this.speed)) * Math.sign(want) : 0;
+    this.trackSlip += (pull * Math.max(0, 1.05 - gt[1]) * 1.6 - this.trackSlip) * Math.min(1, dt * 6);
     this.speed += Math.max(-rate, Math.min(rate, want - this.speed));
     // canyon cliffs (over ~45 deg): the tracks can't climb them, the tank stalls and slides back
     // (Paradise Island is harder still: tracks give up at ~30 deg, so its mountains are only climbed on their ramps)
@@ -759,7 +737,10 @@ export class Vehicle {
     this.vR = this.speed - this.yawRate * half;
     // side slip on steep cross-slopes
     if (Math.abs(sideSin) > 0.42) this.vSide += G * sideSin * 0.45 * dt;
-    this.vSide *= Math.exp(-3.5 * dt);
+    // tracks skid sideways in a fast turn: the hull drifts toward the outside of the turn, more on slippery ground
+    // (ice, mud, sand), and the tracks' lateral grip pulls it back in line
+    if (!air) this.vSide += -this.speed * this.yawRate * (0.05 + 0.3 * Math.max(0, 1.05 - gt[1])) * dt;
+    this.vSide *= Math.exp(-(1.2 + 2.6 * gt[1]) * dt);
 
     const nx = this.pos.x + fwd.x * this.speed * dt + rgt.x * this.vSide * dt;
     const nz = this.pos.z + fwd.z * this.speed * dt + rgt.z * this.vSide * dt;
@@ -846,12 +827,8 @@ export class Vehicle {
     }
     if (this.osc) this.osc.rotation.z = Math.max(this.spec.elev[0], Math.min(0.2, this.gunPitch));   // oscillating turret tilts with the gun
 
-    // --- running gear visuals
-    [this.vL, this.vR].forEach((v, i) => {
-      const dist = v * dt;
-      this.tracks[i].map.offset.x -= dist / 1.2;
-      this.markDist[i] += Math.abs(dist);
-    });
+    // --- running gear: links, road wheels on their suspension, sprockets
+    this.updateGear(dt);
     this.recoil += dt;
     const rec = this.weapon.type === 'autocannon' ? 0.1 : 0.6;
     const k = this.recoil < 0.03 ? this.recoil / 0.03 : Math.max(0, 1 - (this.recoil - 0.03) / rec) ** 2;
@@ -874,11 +851,37 @@ export class Vehicle {
     this.turret.rotation.y = this.turretYaw;
     this.gun.rotation.z = this.gunPitch;
     if (this.osc) this.osc.rotation.z = Math.max(this.spec.elev[0], Math.min(0.2, this.gunPitch));
-    [this.vL, this.vR].forEach((v, i) => { const dist = v * dt; this.tracks[i].map.offset.x -= dist / 1.2; this.markDist[i] += Math.abs(dist); });
+    this.updateGear(dt);
     this.recoil += dt;
     const rec = this.weapon.type === 'autocannon' ? 0.1 : 0.6;
     const k = this.recoil < 0.03 ? this.recoil / 0.03 : Math.max(0, 1 - (this.recoil - 0.03) / rec) ** 2;
     this.barrel.position.x = -0.5 * k * (this.spec.blast || 1);
+  }
+
+  /**
+   * Running gear: each road wheel rides up over the ground under it (or hangs down where the ground falls away, and
+   * in the air), the links run round at the track's speed (plus any wheelspin), the sprockets turn. Only tanks near
+   * the camera move it (the rest keep their last pose); the track marks are counted for all.
+   */
+  updateGear(dt) {
+    const slip = this.trackSlip || 0, run = [(this.vL + slip) * dt, (this.vR + slip) * dt];
+    this.markDist[0] += Math.abs(this.vL * dt); this.markDist[1] += Math.abs(this.vR * dt);
+    const G = this.runGear, cam = this.game.camera?.position;
+    if (!G || dt <= 0) return;
+    if (!this.root.visible || (cam && (cam.x - this.pos.x) ** 2 + (cam.z - this.pos.z) ** 2 > 170 * 170)) { G.phase[0] -= run[0]; G.phase[1] -= run[1]; return; }
+    const par = (this.gear || this.body), M = par.matrixWorld, w = this.world, k = Math.min(1, dt * 22);
+    for (let side = 0; side < 2; side++) {
+      const dy = G.dy[side];
+      for (let i = 0; i < G.nW; i++) {
+        let target = -TRAVEL_DOWN;
+        if (!this.air) {
+          tmpV.set(G.wheelX[i], 0, G.zc[side]).applyMatrix4(M);       // where the wheel's track would touch at rest
+          target = Math.max(-TRAVEL_DOWN, Math.min(TRAVEL_UP, w.heightAt(tmpV.x, tmpV.z) - tmpV.y));
+        }
+        dy[i] += (target - dy[i]) * k;
+      }
+    }
+    G.update(dt, run);
   }
 
   /**
@@ -1272,13 +1275,13 @@ export class Vehicle {
     const fresh = !this.tracksBroken[side];
     this.tracksBroken[side] = true;
     this.trackRepairAt = this.game.time + 15;   // crew repairs it on their own after 15 s
-    if (this.trackMeshes[side]) this.trackMeshes[side].visible = false;
+    this.runGear.setBroken(side, true);
     if (fresh) this.game.onDetrack?.(this, side);
   }
   repairTracks() {
     this.tracksBroken = [false, false];
     this.trackedBy = null;
-    this.trackMeshes.forEach((m) => m && (m.visible = true));
+    this.runGear.setBroken(0, false); this.runGear.setBroken(1, false);
   }
   get immobile() { return this.tracksBroken[0] || this.tracksBroken[1]; }
   /** Repair kit: instant fix, then a 30 s cooldown. */
@@ -1301,12 +1304,12 @@ export class Vehicle {
     this.input = { throttle: 0, steer: 0, aim: null };
     const wreck = materials().wreck;
     for (const m of this.visuals) if (!m.material.transparent) m.material = wreck;
-    for (const t of this.tracks) t.color?.set?.(0x222222);
+    this.runGear.wreck(wreck);
   }
 
   dispose() {
     this.root.parent?.remove(this.root);
     this.root.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
-    this.tracks.forEach((t) => { t.map.dispose(); t.dispose(); });
+    this.runGear.dispose();
   }
 }
