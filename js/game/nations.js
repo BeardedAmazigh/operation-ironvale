@@ -121,7 +121,9 @@ const ARTY = {
       // its own model (js/game/models/donner.js): the heavy chassis with a tall closed casemate and a cradled howitzer
       dims: { model: 'donner', skirts: false, L: 7.6, W: 3.4, H: 1.5, trackW: 0.66, wheelR: 0.34, wheels: 7 } } },
   ussr: { name: 'Zarnitsa', blurb: 'Rapid fire on a flat, fast trajectory: needs clear firing lanes, cannot lob over tall cover.', cal: 122, dmg: 420, splash: 6.5, reload: 10.5, angle: 15, vmax: 470, aimTime: 3.2, disp: 1.2, shells: 40, hp: 600,
-    traverse: 10, maxF: 16.7, elev: [-4, 40], shape: { turret: 'casemate', tx: 0.85, th: 0.85, tl: 2.6, tw: 2.5, gunLen: 6.2, L: 0.93 } },
+    traverse: 10, maxF: 16.7, elev: [-4, 40], shape: { turret: 'casemate', tx: -1.85, th: 1.34, tl: 3.9, tw: 2.9, gunLen: 6.2,
+      // its own model (js/game/models/zarnitsa.js): the Molot's chassis with a long casemate, the gun high in a bay
+      dims: { model: 'zarnitsa', skirts: false, L: 7.6, W: 3.4, H: 1.22, trackW: 0.6, wheelR: 0.32, wheels: 8, gunH: 0.7, gunX: -0.75 } } },
   france: { name: 'Orage', blurb: 'Three-shell autoloader in a fully rotating turret: a burst, then a long magazine reload.', cal: 105, dmg: 420, splash: 9, reload: 26, intra: 3.5, mag: 3, angle: 40, vmax: 310, aimTime: 3.4, disp: 1.3, shells: 24, hp: 580,
     maxF: 16.7, elev: [-5, 65], shape: { turret: 'spgfr', tx: -0.75, th: 0.95, tl: 3.3, tw: 2.5, gunLen: 4.3 } },
   usa: { name: 'Avalanche', blurb: 'The biggest gun: the highest damage and blast of all, a high arc, but a 30 s reload and slow tracks.', cal: 203, dmg: 1000, splash: 13, reload: 30, angle: 55, vmax: 330, aimTime: 5, disp: 1.6, shells: 16, hp: 680,
@@ -134,6 +136,8 @@ function artillery(nk) {
   s.elev = [A.elev[0] * D2, A.elev[1] * D2];
   s.mass = Math.round(C.mass * (nk === 'usa' ? 1.35 : nk === 'germany' ? 1 : 0.92));
   if (nk === 'usa') { s.accel *= 0.75; s.yaw *= 0.8; s.armor.ufp = 35; }
+  // Zarnitsa's long shallow glacis and steep short lower plate (js/game/models/zarnitsa.js): same effective thickness
+  if (nk === 'ussr') { s.armor.ufp = Math.round(s.armor.ufp * 0.62); s.armor.lfp = Math.round(s.armor.lfp * 1.36); }
   const he = { dmg: A.dmg, pen: Math.round(A.cal * 0.5), speed: A.vmax, splash: A.splash, kind: 'he', label: 'HE', cal: A.cal };
   s.ammo = { AP: he };                                  // one round type: the artillery HE shell (key 1)
   s.arty = { angle: A.angle * D2, vmax: A.vmax, g: ARTY_G, splash: A.splash, shells: A.shells, minRange: 45, blurb: A.blurb };

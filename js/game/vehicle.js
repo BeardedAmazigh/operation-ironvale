@@ -11,8 +11,9 @@ import * as DONNER from './models/donner.js';
 import * as VOLKOV from './models/volkov.js';
 import * as KOLOS from './models/kolos.js';
 import * as MOLOT from './models/molot.js';
+import * as ZARNITSA from './models/zarnitsa.js';
 /** Tanks with their own hand-built model (spec.dims.model): hull/turret/gun fittings, materials, turret outline. */
-const MODELS = { habicht: HABICHT, greif: GREIF, bollwerk: BOLLWERK, speer: SPEER, donner: DONNER, volkov: VOLKOV, kolos: KOLOS, molot: MOLOT };
+const MODELS = { habicht: HABICHT, greif: GREIF, bollwerk: BOLLWERK, speer: SPEER, donner: DONNER, volkov: VOLKOV, kolos: KOLOS, molot: MOLOT, zarnitsa: ZARNITSA };
 
 import { SPECS } from './nations.js';
 export { SPECS };
@@ -410,10 +411,10 @@ function buildModel(spec, team) {
   const mant = osc ? oscTop : turret;        // the mantlet belongs to the moving top
   const gr = d.gunR * 1.25, gl = d.gunLen * 0.86;
   // chunky mantlet with a gun collar
-  if (!custom) add(chamferBox(0.42, d.th * 0.74, Math.max(d.tw * 0.34, gr * 5.5), 0.07), paint, mant, [tf - 0.02, d.th * 0.45, 0]);
-  if (!custom) add(cylX(gr * 2.05, gr * 2.2, 0.26, 10), N.shade, mant, [tf + 0.24, d.th * 0.45, 0], smooth);
-  if (!custom) for (const sg of [-1, 1]) add(chamferBox(0.08, 0.08, 0.08, 0.015), M.steel, mant, [tf + 0.17, d.th * 0.45 + sg * d.th * 0.24, sg * gr * 2.4]);
-  proxy(new THREE.BoxGeometry(0.46, d.th * 0.66, d.tw * 0.28), 'mantlet', turret).position.set(tf - 0.03, d.th * 0.45, 0);
+  if (!custom) add(chamferBox(0.42, d.th * 0.74, Math.max(d.tw * 0.34, gr * 5.5), 0.07), paint, mant, [tf - 0.02, d.th * (d.gunH ?? 0.45), 0]);
+  if (!custom) add(cylX(gr * 2.05, gr * 2.2, 0.26, 10), N.shade, mant, [tf + 0.24, d.th * (d.gunH ?? 0.45), 0], smooth);
+  if (!custom) for (const sg of [-1, 1]) add(chamferBox(0.08, 0.08, 0.08, 0.015), M.steel, mant, [tf + 0.17, d.th * (d.gunH ?? 0.45) + sg * d.th * 0.24, sg * gr * 2.4]);
+  proxy(new THREE.BoxGeometry(0.46, d.th * 0.66, d.tw * 0.28), 'mantlet', turret).position.set(tf - 0.13 + (d.gunX ?? 0.1), d.th * (d.gunH ?? 0.45), 0);
   // commander's cupola with an open hatch and vision blocks; loader's hatch; periscopes
   // roof height of the turret at (x, z): parts sit ON the surface (the dome curves down toward its edge)
   const profH = (rn) => { if (rn >= 1) return 0; for (let i = PROF.length - 1; i > 0; i--) { const [r0, h0] = PROF[i], [r1, h1] = PROF[i - 1]; if (rn <= r1) return d.th * (h0 + ((rn - r0) / (r1 - r0)) * (h1 - h0)); } return d.th; };
@@ -529,7 +530,8 @@ function buildModel(spec, team) {
   // ---- gun: elevation pivot -> recoiling barrel (faceted tubes, evacuator, nation muzzle brake)
   // oscillating turrets pivot near the middle of the turret: the barrel starts further forward of its pivot
   const gun = new THREE.Group();
-  const trunX = osc ? front * 0.1 : tf + 0.1, trunY = osc ? collar + 0.12 : d.th * 0.45, bo = osc ? tf + 0.1 - trunX : 0;
+  const trunX = osc ? front * 0.1 : tf + (d.gunX ?? 0.1),   // gunX/gunH: a model can seat its trunnions elsewhere
+    trunY = osc ? collar + 0.12 : d.th * (d.gunH ?? 0.45), bo = osc ? tf + 0.1 - trunX : 0;
   gun.position.set(trunX, trunY, 0);
   turret.add(gun);
   if (osc) { pivot.position.set(trunX, trunY, 0); oscTop.position.set(-trunX, -trunY, 0); }
@@ -539,7 +541,7 @@ function buildModel(spec, team) {
   const W = spec.weapon || {};
   if (W.type === 'autocannon') {
     // twin autocannons: slim tubes with perforated muzzle brakes, fed from the bustle magazine
-    const n = W.barrels || 1, gz = n > 1 ? gr * 3.2 : 0, ay = (d.th * 0.45) - trunY;
+    const n = W.barrels || 1, gz = n > 1 ? gr * 3.2 : 0, ay = (d.th * (d.gunH ?? 0.45)) - trunY;
     for (let i = 0; i < n; i++) {
       const z = n > 1 ? (i ? 1 : -1) * gz : 0;
       add(cylX(gr * 1.6, gr * 1.8, gl * 0.22, 8), N.shade, barrel, [bo + gl * 0.11, ay, z], smooth);
@@ -550,12 +552,12 @@ function buildModel(spec, team) {
     }
     add(chamferBox(0.3, gr * 3, gz * 2 + gr * 3, 0.02), N.shade, barrel, [bo + 0.08, ay, 0]);   // cradle joining the guns
   } else if (custom) {
-    const ay0 = (d.th * 0.45) - trunY;
+    const ay0 = (d.th * (d.gunH ?? 0.45)) - trunY;
     const mx = MD.gun({ add, smooth, M, HM, d, turret, gun, barrel, gr, gl, tf, ay: ay0 });
     const muzzle = new THREE.Object3D(); muzzle.position.set(mx ?? gl + 0.1, ay0, 0); barrel.add(muzzle); muzzles.push(muzzle);
   } else {
-  add(cylX(gr * 1.35, gr * 1.45, gl * 0.3, 10), paint, barrel, [bo + gl * 0.15, (d.th * 0.45) - trunY, 0], smooth);
-  const ay0 = (d.th * 0.45) - trunY;
+  add(cylX(gr * 1.35, gr * 1.45, gl * 0.3, 10), paint, barrel, [bo + gl * 0.15, (d.th * (d.gunH ?? 0.45)) - trunY, 0], smooth);
+  const ay0 = (d.th * (d.gunH ?? 0.45)) - trunY;
   add(cylX(gr * 1.12, gr * 1.22, gl * 0.66, 10), paint, barrel, [bo + gl * 0.63, ay0, 0], smooth);
   add(cylX(gr * 1.7, gr * 1.7, gl * 0.1, 10), N.shade, barrel, [bo + gl * 0.5, ay0, 0], smooth);         // bore evacuator
   for (const xx of [gl * 0.44, gl * 0.56]) add(cylX(gr * 1.78, gr * 1.78, 0.04, 10), paint, barrel, [bo + xx, ay0, 0], smooth);
@@ -590,7 +592,7 @@ function buildModel(spec, team) {
   root.add(blob);
 
   // fewer draw calls: merge the static parts of each moving group by material
-  const merged = [...mergeGroup(barrel, [], H + d.th * 0.45), ...(custom ? mergeGroup(gun, [barrel], H + d.th * 0.45) : []), ...(osc ? mergeGroup(pivot, [], H) : []), ...mergeGroup(turret, [gun, pivot].filter(Boolean), H), ...mergeGroup(body, [turret], 0)];
+  const merged = [...mergeGroup(barrel, [], H + d.th * (d.gunH ?? 0.45)), ...(custom ? mergeGroup(gun, [barrel], H + d.th * (d.gunH ?? 0.45)) : []), ...(osc ? mergeGroup(pivot, [], H) : []), ...mergeGroup(turret, [gun, pivot].filter(Boolean), H), ...mergeGroup(body, [turret], 0)];
   if (gear) merged.push(...mergeGroup(gear, struts.length ? [struts[0].g.parent] : [], 0));
   if (casemate) merged.push(...mergeGroup(housing, [], H));
   const trackMeshes = runGear.links;

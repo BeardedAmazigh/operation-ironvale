@@ -54,7 +54,8 @@ export function shellGeometry(d) {
     rearTopRun: 0.2, rearTopDrop: 0.1, rearBotRun: 0.32, rearBotRise: 0.22, pike: PIKE });
 }
 
-export function hull(C) {
+/** The hull and its fittings; o.rearBox / o.exhausts false leave out the rear stowage box / the exhausts (Zarnitsa). */
+export function hull(C, o = {}) {
   const { add, smooth, proxy, M, HM: Hm, d, L, H, innerHalf, body, rg } = C;
   const S = shellGeometry(d), { noseY, runG, yTop, px } = S;
   add(S.geo, Hm.paint, body);
@@ -98,18 +99,21 @@ export function hull(C) {
   }
   // rear deck: a big strapped stowage box behind the casemate
   const rx = -L / 2, cb = d.tx - d.tl / 2, bxL = cb - rx - 0.15, bxx = (cb + rx) / 2 - 0.02;
-  add(chamferBox(bxL, 0.52, W2 * 1.72, 0.05), Hm.canvas, body, [bxx, H + 0.26, 0]);
-  add(chamferBox(bxL * 0.9, 0.04, W2 * 1.6, 0.015), Hm.shade, body, [bxx, H + 0.53, 0]);
-  for (const z of [-0.6, 0, 0.6].map((f) => f * W2)) add(chamferBox(bxL + 0.03, 0.54, 0.06, 0.01), Hm.strap, body, [bxx, H + 0.26, z]);
+  if (o.rearBox !== false && bxL > 0.4) {
+    add(chamferBox(bxL, 0.52, W2 * 1.72, 0.05), Hm.canvas, body, [bxx, H + 0.26, 0]);
+    add(chamferBox(bxL * 0.9, 0.04, W2 * 1.6, 0.015), Hm.shade, body, [bxx, H + 0.53, 0]);
+    for (const z of [-0.6, 0, 0.6].map((f) => f * W2)) add(chamferBox(bxL + 0.03, 0.54, 0.06, 0.01), Hm.strap, body, [bxx, H + 0.26, z]);
+  }
   // rear plate: twin exhausts and a bar between them, tail lights, shackles and a tow hook
   const ey = H - 0.42;
-  add(cylX(0.05, 0.05, 0.1, 6), M.dark, body, [rx - 0.05, ey, -0.3], smooth);
-  add(chamferBox(0.08, 0.08, 1.3, 0.02), Hm.shade, body, [rx - 0.1, ey, 0]);
+  if (o.exhausts !== false) add(chamferBox(0.08, 0.08, 1.3, 0.02), Hm.shade, body, [rx - 0.1, ey, 0]);
   add(chamferBox(0.12, 0.3, 0.12, 0.02), M.steel, body, [rx - 0.06, ey - 0.25, 0]);
   add(new THREE.TorusGeometry(0.09, 0.03, 5, 8).rotateY(Math.PI / 2), M.steel, body, [rx - 0.12, ey - 0.43, 0], smooth);
   for (const sg of [-1, 1]) {
-    add(cylX(0.16, 0.16, 0.34, 10), Hm.shade, body, [rx - 0.14, ey, sg * 0.62], smooth);
-    add(cylX(0.1, 0.1, 0.04, 10), M.dark, body, [rx - 0.32, ey, sg * 0.62], { lines: false });
+    if (o.exhausts !== false) {
+      add(cylX(0.16, 0.16, 0.34, 10), Hm.shade, body, [rx - 0.14, ey, sg * 0.62], smooth);
+      add(cylX(0.1, 0.1, 0.04, 10), M.dark, body, [rx - 0.32, ey, sg * 0.62], { lines: false });
+    }
     add(chamferBox(0.08, 0.24, 0.44, 0.02), M.dark, body, [rx - 0.02, H - 0.3, sg * (W2 - 0.3)]);
     add(chamferBox(0.04, 0.18, 0.36, 0.015), Hm.tail, body, [rx - 0.07, H - 0.3, sg * (W2 - 0.3)]);
     add(new THREE.TorusGeometry(0.11, 0.035, 5, 10).rotateY(Math.PI / 2), M.steel, body, [rx - 0.1, 0.62, sg * 0.62], smooth);
