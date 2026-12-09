@@ -127,7 +127,9 @@ const ARTY = {
   france: { name: 'Orage', blurb: 'Three-shell autoloader in a fully rotating turret: a burst, then a long magazine reload.', cal: 105, dmg: 420, splash: 9, reload: 26, intra: 3.5, mag: 3, angle: 40, vmax: 310, aimTime: 3.4, disp: 1.3, shells: 24, hp: 580,
     maxF: 16.7, elev: [-5, 65], shape: { turret: 'spgfr', tx: -0.75, th: 0.95, tl: 3.3, tw: 2.5, gunLen: 4.3 } },
   usa: { name: 'Avalanche', blurb: 'The biggest gun: the highest damage and blast of all, a high arc, but a 30 s reload and slow tracks.', cal: 203, dmg: 1000, splash: 13, reload: 30, angle: 55, vmax: 330, aimTime: 5, disp: 1.6, shells: 16, hp: 680,
-    traverse: 20, maxF: 11.7, elev: [-3, 70], shape: { turret: 'casemate', open: true, tx: -1.75, th: 0.8, tl: 2.4, tw: 3.0, gunLen: 5.2, L: 1.12, W: 1.06 } },
+    traverse: 20, maxF: 11.7, elev: [-3, 70], shape: { turret: 'casemate', open: true, tx: -1.93, th: 0.85, tl: 3.4, tw: 3.25, gunLen: 6.5, L: 1.12, W: 1.06,
+      // its own model (js/game/models/avalanche.js): open compartment over the rear, the gun high on a trunnion mount
+      dims: { model: 'avalanche', skirts: false, H: 1.2, trackW: 0.52, wheelR: 0.3, wheels: 8, gunH: 1.3, gunX: -1.14 } } },
 };
 function artillery(nk) {
   const A = ARTY[nk], N = NATIONS[nk], C = CLASSES.spg, s = clone(C), D2 = Math.PI / 180;
@@ -138,6 +140,8 @@ function artillery(nk) {
   if (nk === 'usa') { s.accel *= 0.75; s.yaw *= 0.8; s.armor.ufp = 35; }
   // Zarnitsa's long shallow glacis and steep short lower plate (js/game/models/zarnitsa.js): same effective thickness
   if (nk === 'ussr') { s.armor.ufp = Math.round(s.armor.ufp * 0.62); s.armor.lfp = Math.round(s.armor.lfp * 1.36); }
+  // Avalanche's flat glacis and short lower plate, its vertical side plates (js/game/models/avalanche.js): same effective thickness
+  if (nk === 'usa') { s.armor.ufp = Math.round(s.armor.ufp * 0.69); s.armor.lfp = Math.round(s.armor.lfp * 1.15); s.armor.side = Math.round(s.armor.side * 0.93); }
   const he = { dmg: A.dmg, pen: Math.round(A.cal * 0.5), speed: A.vmax, splash: A.splash, kind: 'he', label: 'HE', cal: A.cal };
   s.ammo = { AP: he };                                  // one round type: the artillery HE shell (key 1)
   s.arty = { angle: A.angle * D2, vmax: A.vmax, g: ARTY_G, splash: A.splash, shells: A.shells, minRange: 45, blurb: A.blurb };

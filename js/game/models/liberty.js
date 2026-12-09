@@ -49,7 +49,7 @@ const cylZ = (r, len, seg = 12) => new THREE.CylinderGeometry(r, r, len, seg).ro
 const cylY = (r1, r2, h, seg = 10) => new THREE.CylinderGeometry(r1, r2, h, seg);
 
 /** Flat five-pointed star in the x-y plane (facing +z), outer radius r. */
-function starGeo(r) {
+export function starGeo(r) {
   const sh = new THREE.Shape();
   for (let i = 0; i < 10; i++) {
     const a = Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? r * 0.4 : r;
