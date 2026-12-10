@@ -331,6 +331,14 @@ export const NATIONS = {
         // enough not to be overmatched
         Object.assign(s.armor, { ufp: 67, lfp: 101, side: 35, tfront: 98 });
       },
+      heavy(s) {
+        // its own model (js/game/models/colosse.js): a long hull on five road wheels, a big oscillating turret with a long
+        // sloped nose, autoloader boxes on the bustle sides and a rail cage behind; the turret turns about its middle (tx)
+        Object.assign(s.dims, { model: 'colosse', pike: false, skirts: false, H: 1.57, wheels: 5, wheelsExact: true, wheelR: 0.36, tl: 3.02, tw: 2.3, th: 1.15, tx: -0.56, gunH: 0.46 });
+        // values rescaled for the Colosse's shapes so the effective armour is what the old model had (glacis 325, lower plate
+        // 154, turret front 283 averaged over the old front and cheeks, side 63, turret side 116)
+        Object.assign(s.armor, { ufp: 115, lfp: 116, side: 60, tfront: 184 });
+      },
     },
   },
 };
