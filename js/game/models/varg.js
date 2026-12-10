@@ -37,7 +37,7 @@ export function materials() {
 }
 
 /** The Swedish flag as a painted decal: a yellow Nordic cross on blue (10:16), in muted paper tones, a thin dark rim. */
-function flagMaterial() {
+export function flagMaterial() {
   const c = document.createElement('canvas');
   c.width = 160; c.height = 100;
   const g = c.getContext('2d');

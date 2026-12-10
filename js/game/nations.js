@@ -361,6 +361,12 @@ NATIONS.sweden = {
     },
     heavy(s) {
       Object.assign(s.dims, { L: s.dims.L * 1.05, pike: true, ufp: 30, tl: s.dims.tl * 1.16, tx: -0.25 });
+      // its own model (js/game/models/fjall.js): a long hull on six road wheels with box side armour, a large angular
+      // turret sloped back at the front, a long autoloader bustle; the turret turns about its main block (tx)
+      Object.assign(s.dims, { model: 'fjall', turret: 'fjall', pike: false, skirts: false, H: 1.55, wheels: 6, wheelsExact: true, wheelR: 0.34, tl: 4.0, tw: 2.45, th: 1.2, tx: -0.05, gunH: 0.48, gunX: -0.45 });
+      // values rescaled for the Fjäll's shapes so the effective armour is what the old model had (glacis 308, lower plate 154,
+      // turret front 329, side 77, turret side 139 from the side; the cheeks now count as turret front)
+      Object.assign(s.armor, { ufp: 114, lfp: 111, side: 71, tfront: 231, tside: 139 });
       s.hydro = { mode: 'auto', on: 15, off: 17, time: 1.4, down: 3, up: 2 };
     },
     td(s) {
