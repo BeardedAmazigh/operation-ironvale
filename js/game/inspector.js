@@ -400,7 +400,7 @@ export class Inspector {
     S.innerHTML = `
       <div class="g-ititle">${this.opts.flagSvg(sp.nation)}<div><h3 class="stencil">${sp.name}</h3><small>${N ? N.name : 'Reward'} · ${sp.label?.split('·').pop().trim() || CLASSES[sp.cls].label}${N ? ` · ${N.style}` : ''}</small></div></div>
       <h4>Armour</h4>
-      <div class="g-izones"><em>Hull</em>${HULL.map(zrow).join('')}<em>Turret</em>${TURRET.map(zrow).join('')}</div>
+      <div class="g-izones"><em>Hull</em>${HULL.map(zrow).join('')}${sp.dims?.noTurret ? '' : `<em>Turret</em>${TURRET.map(zrow).join('')}`}</div>
       <h4>Firepower</h4>
       <p class="g-igunl">${this.opts.gunLine(sp)}</p>
       <table class="g-iammo"><tr><th>Round</th><th>Pen</th><th>Dmg</th><th>Speed</th></tr>${ammoRow('AP')}${ammoRow('HE')}${ammoRow('SP')}</table>

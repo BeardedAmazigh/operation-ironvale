@@ -402,12 +402,16 @@ function buildModel(spec, team) {
     }
   }
   // team stripe around the turret ring (readable from every side)
-  { const st = new THREE.LatheGeometry([new THREE.Vector2(1.015, 0), new THREE.Vector2(1.015, 0.06)], 20), sp = st.attributes.position;
+  if (d.noTurret) {   // no turret to wrap: the stripe runs along the hull's upper sides and across the rear
+    for (const sg of [-1, 1]) add(chamferBox(L * 0.55, 0.07, 0.03, 0.01), markMat, body, [-L * 0.12, H - 0.22, sg * (d.W / 2 + 0.06)]);
+    add(chamferBox(0.03, 0.07, d.W * 0.7, 0.01), markMat, body, [-L / 2 - 0.04, H - 0.18, 0]);
+  } else { const st = new THREE.LatheGeometry([new THREE.Vector2(1.015, 0), new THREE.Vector2(1.015, 0.06)], 20), sp = st.attributes.position;
     for (let i = 0; i < sp.count; i++) { const x = sp.getX(i), z = sp.getZ(i), rn = Math.hypot(x, z), a = Math.atan2(z, x), R0 = polyR(a); sp.setXYZ(i, Math.cos(a) * rn * R0, sp.getY(i), Math.sin(a) * rn * R0); }
     add(st, markMat, osc ? housing : oscTop, [0, osc ? collar * 0.5 : 0.1, 0], smooth); }
   const cx = poly.reduce((a, p) => a + p[0], 0) / poly.length;
   const polyTop = custom ? MD.TOP.map(([x, z]) => [x * d.tl, z * d.tw]) : poly;   // sloped walls: plates lean in to the roof outline
-  poly.forEach((a, i) => {
+  // noTurret: the gun goes straight through the hull (Udd), so there are no turret or mantlet plates to hit
+  if (!d.noTurret) poly.forEach((a, i) => {
     const b = poly[(i + 1) % poly.length], at = polyTop[i], bt = polyTop[(i + 1) % poly.length];
     let nx = b[1] - a[1], nz = -(b[0] - a[0]);
     const mx = (a[0] + b[0]) / 2 - cx, mz = (a[1] + b[1]) / 2;
@@ -418,7 +422,7 @@ function buildModel(spec, team) {
   });
   const roof = new THREE.ShapeGeometry(custom ? new THREE.Shape(polyTop.map(([x, z]) => new THREE.Vector2(x, -z))) : tShape).rotateX(-Math.PI / 2);
   roof.translate(0, d.th, 0);
-  proxy(roof, 'troof', housing);
+  if (!d.noTurret) proxy(roof, 'troof', housing);
   if (casemate) turret.position.set(d.tx + front, H, 0);
   const tf = casemate ? 0 : front;
   const mant = osc ? oscTop : turret;        // the mantlet belongs to the moving top
@@ -427,7 +431,7 @@ function buildModel(spec, team) {
   if (!custom) add(chamferBox(0.42, d.th * 0.74, Math.max(d.tw * 0.34, gr * 5.5), 0.07), paint, mant, [tf - 0.02, d.th * (d.gunH ?? 0.45), 0]);
   if (!custom) add(cylX(gr * 2.05, gr * 2.2, 0.26, 10), N.shade, mant, [tf + 0.24, d.th * (d.gunH ?? 0.45), 0], smooth);
   if (!custom) for (const sg of [-1, 1]) add(chamferBox(0.08, 0.08, 0.08, 0.015), M.steel, mant, [tf + 0.17, d.th * (d.gunH ?? 0.45) + sg * d.th * 0.24, sg * gr * 2.4]);
-  proxy(new THREE.BoxGeometry(0.46, d.th * 0.66, d.tw * 0.28), 'mantlet', turret).position.set(tf - 0.13 + (d.gunX ?? 0.1), d.th * (d.gunH ?? 0.45), 0);
+  if (!d.noTurret) proxy(new THREE.BoxGeometry(0.46, d.th * 0.66, d.tw * 0.28), 'mantlet', turret).position.set(tf - 0.13 + (d.gunX ?? 0.1), d.th * (d.gunH ?? 0.45), 0);
   // commander's cupola with an open hatch and vision blocks; loader's hatch; periscopes
   // roof height of the turret at (x, z): parts sit ON the surface (the dome curves down toward its edge)
   const profH = (rn) => { if (rn >= 1) return 0; for (let i = PROF.length - 1; i > 0; i--) { const [r0, h0] = PROF[i], [r1, h1] = PROF[i - 1]; if (rn <= r1) return d.th * (h0 + ((rn - r0) / (r1 - r0)) * (h1 - h0)); } return d.th; };

@@ -3,11 +3,10 @@
  * A turretless wedge: a very long glacis at about 12° from horizontal over a short lower plate, the gun fixed in the hull
  * (aimed by turning the tracks and pitching the suspension). Bar-frame stowage racks with headlights across the nose,
  * D-ring shackles; wide side armour panels with bolted seams, their fronts cut back along the glacis, over five big road
- * wheels with a raised idler; a ridge along the centre of the glacis housing the gun, a square collar where it emerges,
- * raised hatch boxes on the front corners, periscopes with blue glass, a remote machine-gun station, a commander's cupola
+ * wheels with a raised idler; the gun coming straight out of the glacis, raised hatch boxes on the front corners, periscopes with blue glass, a remote machine-gun station, a commander's cupola
  * with glass, two antennas, engine grilles at the rear, strapped boxes on the rear sides, tail lights and grilles on the
  * rear plate. Long, slim gun with a thick muzzle sleeve. Swedish three-tone camouflage.
- * The centre ridge is the fixed casemate (spec turret 'casemate'): BOTTOM/TOP give its plates.
+ * The fixed 'casemate' group only places the gun (front at the hull's x 2.65) and carries the flags: no plates (dims.noTurret).
  * Coordinates as in buildModel: x forward, y up, z to the side, metres.
  */
 import * as THREE from 'three';
@@ -141,14 +140,9 @@ export function hull(C) {
   add(chamferBox(0.1, 0.22, 0.12, 0.02), M.steel, body, [bx - 0.05, 0.7, 0]);
 }
 
-/** The centre ridge (fixed): its plated part above the deck, a sloped block below running down into the glacis, the flags. */
+/** No superstructure: the gun runs straight out of the glacis (the casemate group only carries the flags). */
 export function turret(C) {
-  const { add, smooth, HM: Hm, d, oscTop: g, markDecal } = C;
-  const tl = d.tl, tw = d.tw, th = d.th, sc = (P) => P.map(([x, z]) => [x * tl, z * tw]);
-  add(loft(sc(BOTTOM), sc(TOP), 0, th), Hm.paint, g);
-  add(loft([[-tl / 2, -tw / 2], [tl / 2, -tw / 2], [tl / 2, tw / 2], [-tl / 2, tw / 2]], sc(BOTTOM), -0.6, 0.001), Hm.paint, g);
-  add(chamferBox(tl * 0.7, 0.04, tw * 0.6, 0.01), Hm.shade, g, [-tl * 0.1, th + 0.01, 0]);
-  for (let k = 0; k < 3; k++) add(chamferBox(0.06, 0.04, tw * 0.7, 0.01), Hm.shade, g, [-tl * 0.35 + k * 0.4, th + 0.02, 0]);
+  const { add, smooth, d, oscTop: g, markDecal } = C;
   // nation flags on the hull side panels (the ridge's group is centred over the hull)
   for (const sg of [-1, 1]) {
     const h = 0.42, p = new THREE.PlaneGeometry(h * 1.6, h);
@@ -158,14 +152,12 @@ export function turret(C) {
 }
 
 export function gun(C) {
-  const { add, smooth, M, HM: Hm, d, turret, barrel, gr, gl, tf, ay } = C;
-  const y = d.th * d.gunH;
-  // square collar block where the gun leaves the hull, a round sleeve in front of it
-  add(chamferBox(0.6, 0.46, 0.56, 0.05), Hm.paint, turret, [tf - 0.05, y, 0]);
-  add(chamferBox(0.62, 0.05, 0.58, 0.015), Hm.shade, turret, [tf - 0.05, y + 0.2, 0]);
-  add(cylX(gr * 1.25, gr * 1.4, 0.3, 12), Hm.paint, turret, [tf + 0.4, y, 0], smooth);
-  // barrel: the slim tube from the collar, a thick sleeve over its last part, the open muzzle
-  const s0 = tf + 0.5 - (tf + d.gunX), span = gl - s0, at = (f) => s0 + span * f;
+  const { add, smooth, M, HM: Hm, d, barrel, gr, gl, ay } = C;
+  // the gun leaves the hull straight through the glacis: find where the glacis drops below the gun's axis
+  const { yTop } = shellGeometry(d), axisY = d.H + d.th * d.gunH, x0 = d.tx + d.tl * BOTTOM[1][0] + d.gunX;   // the trunnion, in hull x
+  let xe = x0; while (xe < d.L / 2 && yTop(xe) > axisY - gr * 0.3) xe += 0.02;
+  // barrel: the slim tube from inside the glacis, a thick sleeve over its last part, the open muzzle
+  const s0 = xe - 0.35 - x0, span = gl - s0, at = (f) => s0 + span * f;
   add(cylX(gr * 0.78, gr * 0.85, span * 0.76, 12), Hm.paint, barrel, [at(0.38), ay, 0], smooth);
   add(cylX(gr * 1.02, gr * 1.02, span * 0.24, 12), Hm.paint, barrel, [at(0.88), ay, 0], smooth);
   for (const f of [0.76, 0.995]) add(cylX(gr * 1.08, gr * 1.08, 0.05, 12), Hm.shade, barrel, [at(f), ay, 0], smooth);

@@ -913,7 +913,7 @@ class Game {
     return this.touch
       ? '<p>Left stick: drive and turn · Drag on the right: aim the turret · FIRE: shoot · AP/HE: switch ammo · SCOPE: sniper view</p>'
       : `<table><tr><td>${this.controls.primary('forward')} / ${this.controls.primary('back')}</td><td>Forward / reverse</td></tr><tr><td>${this.controls.primary('left')} / ${this.controls.primary('right')}</td><td>Turn (on the spot when stopped)</td></tr>
-        <tr><td>Mouse</td><td>Aim turret and gun</td></tr><tr><td>Right click</td><td>Auto-aim: lock the gun on the enemy under the reticle (aims at the tank's centre, no weak spots); right click again to release</td></tr><tr><td>Left click</td><td>Fire</td></tr><tr><td>${this.controls.primary('ap')} / ${this.controls.primary('he')}</td><td>Armour piercing / high explosive</td></tr>
+        <tr><td>Mouse</td><td>Aim turret and gun</td></tr><tr><td>Right click</td><td>Auto-aim: lock the gun on the enemy under the reticle (aims at the tank's centre, no weak spots); right click again to release</td></tr><tr><td>Right button (hold)</td><td>Gun hold: the gun stays on the point it aims at while you look around; release to aim with the mouse again</td></tr><tr><td>Left click</td><td>Fire</td></tr><tr><td>${this.controls.primary('ap')} / ${this.controls.primary('he')}</td><td>Armour piercing / high explosive</td></tr>
         <tr><td>${this.controls.primary('sniper')} · wheel</td><td>Sniper view · zoom</td></tr><tr><td>${this.controls.primary('sniper')} (artillery)</td><td>Artillery view: the mouse moves the aim point over the map, the wheel sets the height; the line is the real shell path (red: blocked or out of range)</td></tr><tr><td>${this.controls.primary('reload')}</td><td>Reload the magazine early (autoloaders, autocannon)</td></tr><tr><td>${this.controls.primary('repair')}</td><td>Repair kit (fixes a broken track, 30 s cooldown)</td></tr><tr><td>${this.controls.primary('siege')}</td><td>Siege mode on/off (Swedish tank destroyer: much better accuracy and gun angles, crawling speed; 2 s to switch, no moving or firing meanwhile)</td></tr><tr><td>${this.controls.primary('mapSmaller')} · ${this.controls.primary('mapBigger')}</td><td>Minimap smaller / bigger (remembered)</td></tr><tr><td>Click (when destroyed)</td><td>Watch the next ally</td></tr><tr><td>${this.controls.primary('board')} (hold)</td><td>Scoreboard</td></tr><tr><td>${this.controls.primary('mute')}</td><td>Mute</td></tr><tr><td>Esc · ${this.controls.primary('pause')}</td><td>Pause</td></tr></table>
         <p>Tank destroyers have a fixed casemate: the gun only swings ±12°, so turn the hull to aim. They hit hardest, aim best and hide best, but reload slowly and have weak sides. A hit on a tank's front or rear wheel knocks its track off and immobilises it until repaired (automatically after 15 s, or instantly with the repair kit).</p>
         <p>Spotting: you see enemies inside your view range minus their camouflage, if nothing blocks the line of sight; allies share what they spot. Scouts see furthest and hide best, heavies the least. Standing in a bush (+28%) or beside a tree you knocked down (+18%) boosts camo; moving lowers it for heavier tanks; firing cuts it sharply for 4 s. Deep water: a tank that goes completely under (Paradise Island's sea) floods and is lost after ${DROWN_TIME} s; the volcano's lava lake destroys a tank in ${LAVA_TIME} s. On Sandstorm Basin a sandstorm blows in once every battle (minutes 2–7) for about a minute: view range is halved and camouflage is 20% better for everyone. On Frostbite Pass a blizzard blows through the same way, and every tank drives 30% slower while it lasts. Shell hits leave marks on the tank: a hole for a penetration, a scorched star for a non-penetration, a gouge for a ricochet. The volcano erupts once in every battle, at a random moment between minutes 2 and 7: lava bombs rain down for half a minute, and an orange ring marks where each one lands. Any enemy within ${PROXIMITY_SPOT} m is spotted automatically, even behind a wall or a hill. The SPOTTED! lamp means the enemy can see you.</p>
@@ -1092,15 +1092,23 @@ class Game {
       this.look(e.movementX, e.movementY);
     });
     on(this.shell, 'mousedown', (e) => {
-      if (this.state === 'playing' && !this.touch && e.button === 2) { this.toggleLock(); return; }   // auto-aim
+      // right button: a quick click toggles auto-aim; held, the gun stays on the point it aims at now (look around freely)
+      if (this.state === 'playing' && !this.touch && e.button === 2) { this.rmbDown = performance.now(); this.holdAim = null; return; }
       if (this.state !== 'playing' || this.touch || e.button !== 0 || this.netMenu) return;
       if (!document.pointerLockElement) { this.lockPointer(); return; }   // the first click takes the mouse back, it doesn't fire
       this.trigger = true;                       // held: automatic weapons keep firing (see updatePlayer)
       this.holdArmed = true;
       this.playerFire();
     });
-    on(window, 'mouseup', (e) => { if (e.button === 0) this.trigger = false; });
-    on(window, 'blur', () => { this.trigger = false; });
+    on(window, 'mouseup', (e) => {
+      if (e.button === 0) this.trigger = false;
+      if (e.button === 2 && this.rmbDown) {
+        const held = this.holdAim;
+        this.rmbDown = 0; this.holdAim = null; this.shell.classList.remove('gunhold');
+        if (!held && this.state === 'playing') this.toggleLock();   // released before the hold began: a click
+      }
+    });
+    on(window, 'blur', () => { this.trigger = false; this.rmbDown = 0; this.holdAim = null; this.shell.classList.remove('gunhold'); });
     on(this.shell, 'contextmenu', (e) => e.preventDefault());
     on(this.shell, 'wheel', (e) => {
       if (this.state !== 'playing') return;
@@ -1817,6 +1825,13 @@ class Game {
     p.input.carReverse = c.carReverse;
     p.input.aim = this.aimPoint;
     if (this.lock) this.updateLock(dt);
+    // gun hold: right button held past a click (0.25 s) keeps the gun on the point it aimed at when the hold began
+    if (this.rmbDown && !this.holdAim && performance.now() - this.rmbDown > 250) {
+      this.holdAim = (this.lock ? p.input.aim : this.aimPoint).clone();
+      if (this.lock) this.unlockTarget();
+      this.shell.classList.add('gunhold');
+    }
+    if (this.holdAim) p.input.aim = this.holdAim;
     // artillery: aiming outside the gun's traverse swings the hull toward the aim point
     if (p.spec.arty && p.spec.traverse && p.arcNeed && st === 0) p.input.steer = p.arcNeed > 0 ? -1 : 1;
     // (private battle: the host does this from the trigger state in your input)
