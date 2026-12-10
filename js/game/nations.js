@@ -322,6 +322,14 @@ export const NATIONS = {
       td: { type: 'autoloader', mag: 3, intra: 3.5, reload: 17, pen: 290 },
     },
     perClass: {
+      light(s) {
+        // its own model (js/game/models/eclair.js): a compact hull on five road wheels, an angular oscillating turret set
+        // back from the middle with a box mantlet carrying the twin autocannons side by side at the same height
+        Object.assign(s.dims, { model: 'eclair', pike: false, skirts: false, L: 5.3, W: 2.95, H: 1.1, wheels: 5, wheelsExact: true, wheelR: 0.29, tl: 2.45, tw: 1.85, th: 0.72, tx: -0.45, gunH: 0.5 });
+        // values rescaled for the Éclair's shapes so the effective armour is what the old model had (glacis 69, lower
+        // plate 51, turret front 41, side 18, turret side 22)
+        Object.assign(s.armor, { ufp: 27, lfp: 38, side: 17, tfront: 31, tside: 22 });
+      },
       medium(s) {
         // its own model (js/game/models/bourrasque.js): a long hull on four big road wheels, an oscillating turret set well
         // back with the autoloader's magazines on the bustle sides; the turret turns about its middle (tx)

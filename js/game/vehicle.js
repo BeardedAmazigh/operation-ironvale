@@ -24,8 +24,9 @@ import * as SPARV from './models/sparv.js';
 import * as BOURRASQUE from './models/bourrasque.js';
 import * as COLOSSE from './models/colosse.js';
 import * as FAUCHEUR from './models/faucheur.js';
+import * as ECLAIR from './models/eclair.js';
 /** Tanks with their own hand-built model (spec.dims.model): hull/turret/gun fittings, materials, turret outline. */
-const MODELS = { habicht: HABICHT, greif: GREIF, bollwerk: BOLLWERK, speer: SPEER, donner: DONNER, volkov: VOLKOV, kolos: KOLOS, molot: MOLOT, zarnitsa: ZARNITSA, strizh: STRIZH, liberty: LIBERTY, goliath: GOLIATH, longbow: LONGBOW, avalanche: AVALANCHE, udd: UDD, varg: VARG, fjall: FJALL, sparv: SPARV, bourrasque: BOURRASQUE, colosse: COLOSSE, faucheur: FAUCHEUR };
+const MODELS = { habicht: HABICHT, greif: GREIF, bollwerk: BOLLWERK, speer: SPEER, donner: DONNER, volkov: VOLKOV, kolos: KOLOS, molot: MOLOT, zarnitsa: ZARNITSA, strizh: STRIZH, liberty: LIBERTY, goliath: GOLIATH, longbow: LONGBOW, avalanche: AVALANCHE, udd: UDD, varg: VARG, fjall: FJALL, sparv: SPARV, bourrasque: BOURRASQUE, colosse: COLOSSE, faucheur: FAUCHEUR, eclair: ECLAIR };
 
 import { SPECS } from './nations.js';
 export { SPECS };
@@ -559,7 +560,16 @@ function buildModel(spec, team) {
   const W = spec.weapon || {};
   if (W.type === 'autocannon') {
     // twin autocannons: slim tubes with perforated muzzle brakes, fed from the bustle magazine
-    const n = W.barrels || 1, gz = n > 1 ? gr * 3.2 : 0, ay = (d.th * (d.gunH ?? 0.45)) - trunY;
+    const own = custom && MD.autocannon;   // a model can draw its own guns (and their mantlet) and set their spacing
+    const n = W.barrels || 1, gz = n > 1 ? (own && MD.TWIN_GAP) || gr * 3.2 : 0, ay = (d.th * (d.gunH ?? 0.45)) - trunY;
+    if (own) {
+      MD.gun({ add, smooth, M, HM, d, turret, mant, gun, barrel, gr, gl, tf, bo, trunX, ay, gz });
+      for (let i = 0; i < n; i++) {
+        const z = n > 1 ? (i ? 1 : -1) * gz : 0;
+        const mx = MD.autocannon({ add, smooth, M, HM, d, barrel, gr, gl, bo, trunX, ay, z });
+        const mz = new THREE.Object3D(); mz.position.set(mx, ay, z); barrel.add(mz); muzzles.push(mz);
+      }
+    } else {
     for (let i = 0; i < n; i++) {
       const z = n > 1 ? (i ? 1 : -1) * gz : 0;
       add(cylX(gr * 1.6, gr * 1.8, gl * 0.22, 8), N.shade, barrel, [bo + gl * 0.11, ay, z], smooth);
@@ -569,6 +579,7 @@ function buildModel(spec, team) {
       const mz = new THREE.Object3D(); mz.position.set(bo + gl + 0.05, ay, z); barrel.add(mz); muzzles.push(mz);
     }
     add(chamferBox(0.3, gr * 3, gz * 2 + gr * 3, 0.02), N.shade, barrel, [bo + 0.08, ay, 0]);   // cradle joining the guns
+    }
   } else if (custom) {
     const ay0 = (d.th * (d.gunH ?? 0.45)) - trunY;
     const mx = MD.gun({ add, smooth, M, HM, d, turret, mant, gun, barrel, gr, gl, tf, bo, trunX, ay: ay0 });
