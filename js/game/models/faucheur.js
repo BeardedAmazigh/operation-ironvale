@@ -16,8 +16,11 @@ import { loft, habichtMaterials } from './habicht.js';
 import { shellGeometry as loftShell, shellPlates } from './shell.js';
 
 /** Casemate outline at the hull roof and at its own roof (fractions of tl x tw), same vertex order. */
-export const BOTTOM = [[-0.5, -0.5], [0.44, -0.5], [0.5, -0.37], [0.5, 0.37], [0.44, 0.5], [-0.5, 0.5]];
-export const TOP = [[-0.49, -0.39], [0.24, -0.39], [0.28, -0.3], [0.28, 0.3], [0.24, 0.39], [-0.49, 0.39]];
+// the casemate front carries straight on from the hull's nose plate: one plate from the nose to the casemate roof
+export const PLATE = 1.92;   // run per metre of rise of that front plate (about 62° from vertical)
+export const BOTTOM = [[-0.5, -0.5], [0.45, -0.5], [0.5, -0.37], [0.5, 0.37], [0.45, 0.5], [-0.5, 0.5]];
+export const TOP = [[-0.49, -0.39], [0.19, -0.39], [0.2223, -0.3], [0.2223, 0.3], [0.19, 0.39], [-0.49, 0.39]];
+const TF = TOP[2][0];
 export const HULL = true;
 export const NO_FENDER_KIT = true;
 
@@ -62,10 +65,10 @@ function halfSection(d) {
     [W2 + 0.04, H - 0.02], [W2 - 0.03, H]];
 }
 
-/** Shallow nose plate (about 70° from vertical) over a short steep lower plate; a short chamfer at the rear. */
+/** Nose plate in the plane of the casemate front (PLATE), meeting it at the casemate's foot; a short steep lower plate, a short chamfer at the rear. */
 export function shellGeometry(d) {
   const noseY = 0.86;
-  return loftShell(d, { half: halfSection(d), noseY, runG: 0.85, lfpRun: 0.3, rearTopRun: 0.2, rearTopDrop: 0.08, rearBotRun: 0.3, rearBotRise: 0.22 });
+  return loftShell(d, { half: halfSection(d), noseY, runG: (d.H - noseY) * PLATE, lfpRun: 0.3, rearTopRun: 0.2, rearTopDrop: 0.08, rearBotRun: 0.3, rearBotRise: 0.22 });
 }
 
 export function hull(C) {
@@ -81,14 +84,14 @@ export function hull(C) {
     for (let k = 0; k < sx.length - 1; k++) for (const e of [0.2, 0.5, 0.8]) for (const y of [0.8, H - 0.14]) bolt(add, Hm.shade, rg, [sx[k] + (sx[k + 1] - sx[k]) * e, y, sg * (sz + 0.012)]);
   }
   // fender boxes over the front of the tracks: a sloped top running down to the nose, headlights in their faces
-  const fx0 = L / 2 - 1.0, fz = W2 - d.trackW / 2 + 0.06, fw = d.trackW + 0.06;
-  const prof = new THREE.Shape([[fx0, 0.78], [fx0, H + 0.02], [L / 2 - 0.62, H + 0.02], [L / 2 + 0.02, 0.98], [L / 2 + 0.02, 0.82], [L / 2 - 0.1, 0.74]].map(([x, y]) => new THREE.Vector2(x, y)));
+  const fx0 = L / 2 - 0.55, fz = W2 - d.trackW / 2 + 0.06, fw = d.trackW + 0.06;
+  const prof = new THREE.Shape([[fx0, 0.78], [fx0, H + 0.02], [L / 2 - 0.35, H + 0.02], [L / 2 + 0.02, 0.98], [L / 2 + 0.02, 0.82], [L / 2 - 0.1, 0.74]].map(([x, y]) => new THREE.Vector2(x, y)));
   for (const sg of [-1, 1]) {
     const fg = new THREE.ExtrudeGeometry(prof, { depth: fw, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 1 });
     fg.translate(0, 0, -fw / 2);
     add(fg, Hm.paint, body, [0, 0, sg * fz]);
     // headlight: a lit lens in a dark box on the fender's sloped face
-    const fA = Math.atan2(H + 0.02 - 0.98, 0.64), hx = L / 2 - 0.3, hy = 0.98 + 0.32 * Math.tan(fA) + 0.06;
+    const fA = Math.atan2(H + 0.02 - 0.98, 0.37), hx = L / 2 - 0.17, hy = 0.98 + 0.19 * Math.tan(fA) + 0.06;
     add(chamferBox(0.22, 0.16, 0.36, 0.02), M.dark, body, [hx, hy, sg * fz]).rotation.z = -fA;
     add(chamferBox(0.03, 0.1, 0.28, 0.01), Hm.lamp, body, [hx + 0.1, hy + 0.01, sg * fz]).rotation.z = -fA;
     bolt(add, Hm.shade, body, [L / 2 + 0.03, 0.9, sg * (fz - fw * 0.3)]);
@@ -123,18 +126,19 @@ export function turret(C) {
   const inset = sc(TOP).map(([x, z]) => [x * 0.97 - 0.03, z * 0.95]);
   add(loft(inset, inset, th - 0.01, th + 0.03), Hm.paint, oscTop);
   const wallZ = (y) => tw * (0.5 - (0.11 * y) / th), tilt = Math.atan2(0.11 * tw, th);
-  const rearX = (y) => tl * (-0.5 + (0.01 * y) / th), slope = ((0.5 - 0.28) * tl) / th, fA = Math.atan(slope);
+  const rearX = (y) => tl * (-0.5 + (0.01 * y) / th), slope = ((0.5 - TF) * tl) / th, fA = Math.atan(slope);
   const faceX = (y) => tl * 0.5 - slope * y;
+  const X = (hx) => hx - d.tx;   // hull x (metres from the hull's middle) to casemate x
   for (const sg of [-1, 1]) {
     const on = (x, y, out = 0) => [x, y, sg * (wallZ(y) + out)];
     // roundel forward on the side, a louvred vent low in the middle, a stowage tube high at the back
     const p = new THREE.PlaneGeometry(0.56, 0.56);
     if (sg < 0) p.rotateY(Math.PI);
-    add(p, Hm.roundel, oscTop, on(tl * 0.17, th * 0.6, 0.012), smooth).rotation.x = -sg * tilt;
-    const vx = -tl * 0.11, vy = th * 0.28;
+    add(p, Hm.roundel, oscTop, on(X(0.4), th * 0.6, 0.012), smooth).rotation.x = -sg * tilt;
+    const vx = X(-1.27), vy = th * 0.28;
     add(chamferBox(1.25, 0.32, 0.05, 0.015), Hm.shade, oscTop, on(vx, vy, 0.025)).rotation.x = -sg * tilt;
     for (let k = 0; k < 6; k++) add(chamferBox(1.15, 0.025, 0.04, 0.005), M.dark, oscTop, on(vx, vy - 0.12 + k * 0.048, 0.045)).rotation.x = -sg * tilt;
-    const ty = th * 0.74, tz = sg * (wallZ(ty) + 0.13), tx = -tl * 0.29, tL = 1.75;
+    const ty = th * 0.74, tz = sg * (wallZ(ty) + 0.13), tx = X(-2.15), tL = 1.75;
     add(cylX(0.1, 0.1, tL, 12), Hm.tube, oscTop, [tx, ty, tz], smooth);
     add(cylX(0.115, 0.115, 0.08, 12), Hm.shade, oscTop, [tx + tL / 2 - 0.02, ty, tz], smooth);
     add(cylX(0.115, 0.115, 0.08, 12), Hm.shade, oscTop, [tx - tL / 2 + 0.02, ty, tz], smooth);
@@ -144,12 +148,12 @@ export function turret(C) {
     }
     // small lamp boxes high on the front plate's corners
     const ly = th * 0.78;
-    add(chamferBox(0.08, 0.12, 0.24, 0.015), Hm.shade, oscTop, [faceX(ly) - tl * 0.02, ly, sg * tw * 0.31]).rotation.z = fA;
+    add(chamferBox(0.08, 0.12, 0.24, 0.015), Hm.shade, oscTop, [faceX(ly) - 0.12, ly, sg * tw * 0.31]).rotation.z = fA;
   }
   // strapped crate on the right side, forward of the tube
   { const cy = th * 0.6, cz = wallZ(cy) + 0.2;
-    add(chamferBox(1.0, 0.36, 0.34, 0.03), Hm.tube, oscTop, [tl * 0.04, cy, cz]).rotation.x = -tilt * 0.5;
-    for (const e of [-0.3, 0, 0.3]) add(chamferBox(0.04, 0.38, 0.36, 0.005), M.dark, oscTop, [tl * 0.04 + e, cy, cz]).rotation.x = -tilt * 0.5; }
+    add(chamferBox(1.0, 0.36, 0.34, 0.03), Hm.tube, oscTop, [X(-0.5), cy, cz]).rotation.x = -tilt * 0.5;
+    for (const e of [-0.3, 0, 0.3]) add(chamferBox(0.04, 0.38, 0.36, 0.005), M.dark, oscTop, [X(-0.5) + e, cy, cz]).rotation.x = -tilt * 0.5; }
   // rear wall: engine grille with a centre post, tail lights in its corners
   { const gy = th * 0.55, gx = rearX(gy) - 0.03;
     add(chamferBox(0.06, 0.44, tw * 0.58, 0.015), Hm.shade, oscTop, [gx, gy, 0]);
@@ -161,7 +165,7 @@ export function turret(C) {
       add(chamferBox(0.04, 0.14, 0.2, 0.01), Hm.tail, oscTop, [rearX(th * 0.6) - 0.1, th * 0.6, sg * tw * 0.39]);
     } }
   // roof: two cupolas ringed with glass, a sight between them, hatches and vents behind, two antennas at the back
-  const R = th + 0.02, fxRoof = tl * 0.28;
+  const R = th + 0.02, fxRoof = X(0.75);
   for (const [cx, cz, r] of [[fxRoof - 0.65, -tw * 0.21, 0.36], [fxRoof - 0.6, tw * 0.19, 0.33]]) {
     add(cylY(r, r + 0.03, 0.2, 8), Hm.paint, oscTop, [cx, R + 0.1, cz], smooth);
     for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2 + Math.PI / 8; add(chamferBox(0.04, 0.09, r * 0.62, 0.008), Hm.glass, oscTop, [cx + Math.cos(a) * (r * 0.93), R + 0.11, cz + Math.sin(a) * (r * 0.93)]).rotation.y = -a + Math.PI / 2; }
@@ -173,16 +177,16 @@ export function turret(C) {
     add(cylX(0.07, 0.08, 0.5, 10), Hm.paint, oscTop, [sx + 0.38, R + 0.13, 0], smooth);
     add(cylX(0.05, 0.05, 0.03, 10), Hm.glass, oscTop, [sx + 0.64, R + 0.13, 0], { lines: false });
     add(chamferBox(0.05, 0.08, 0.06, 0.01), M.dark, oscTop, [sx + 0.05, R + 0.25, 0]); }
-  for (const [hx, hz, w, h] of [[-tl * 0.1, -tw * 0.18, 0.5, 0.4], [-tl * 0.1, tw * 0.16, 0.42, 0.36], [-tl * 0.27, 0, 0.6, 0.5]]) {
+  for (const [hx, hz, w, h] of [[X(-1.2), -tw * 0.18, 0.5, 0.4], [X(-1.2), tw * 0.16, 0.42, 0.36], [X(-2.05), 0, 0.6, 0.5]]) {
     add(chamferBox(w, 0.06, h, 0.02), Hm.shade, oscTop, [hx, R + 0.02, hz]);
     add(chamferBox(w * 0.8, 0.04, h * 0.8, 0.01), Hm.paint, oscTop, [hx, R + 0.06, hz]);
   }
-  for (const [vx, vz] of [[-tl * 0.18, -tw * 0.33], [-tl * 0.18, tw * 0.33], [-tl * 0.03, tw * 0.33]]) {
+  for (const [vx, vz] of [[X(-1.6), -tw * 0.33], [X(-1.6), tw * 0.33], [X(-0.85), tw * 0.33]]) {
     add(chamferBox(0.22, 0.12, 0.2, 0.02), Hm.shade, oscTop, [vx, R + 0.05, vz]);
     add(chamferBox(0.04, 0.06, 0.14, 0.01), Hm.glass, oscTop, [vx + 0.11, R + 0.07, vz]);
   }
   for (const sg of [-1, 1]) {
-    const ax = -tl * 0.36, az = sg * tw * 0.27;
+    const ax = X(-2.5), az = sg * tw * 0.27;
     add(cylY(0.09, 0.11, 0.14, 8), M.dark, oscTop, [ax, R + 0.07, az], smooth);
     add(cylY(0.016, 0.026, 2.0, 4), M.dark, oscTop, [ax, R + 1.1, az], smooth);
   }
@@ -191,10 +195,10 @@ export function turret(C) {
 export function gun(C) {
   const { add, smooth, M, HM: Hm, d, turret, barrel, gr, gl, ay } = C;
   // the turret group sits at the casemate's front edge on the hull roof; the front plate leans back from there
-  const y = d.th * (d.gunH ?? 0.45), slope = ((0.5 - 0.28) * d.tl) / d.th, fA = Math.atan(slope), faceX = -slope * y;
+  const y = d.th * (d.gunH ?? 0.45), slope = ((0.5 - TF) * d.tl) / d.th, fA = Math.atan(slope), faceX = -slope * y;
   const trun = d.gunX ?? 0.1;   // barrel origin relative to the turret group
   // raised box mantlet lying on the front plate: rounded, leaning back with it, a round gun port in its face
-  const mw = 1.0, mh = 0.86, mt = 0.32;
+  const mw = 1.0, mh = 0.86, mt = 0.28;
   const n = [Math.cos(fA), Math.sin(fA)], u = [-Math.sin(fA), Math.cos(fA)];   // front plate: outward normal, up the plate (x, y)
   const sOff = -0.8 * (n[1] * mt) / u[1];   // slid down the plate so the gun comes out of the box face, a little below its middle
   const mx = faceX + n[0] * mt / 2 + u[0] * sOff, my = y + n[1] * mt / 2 + u[1] * sOff;

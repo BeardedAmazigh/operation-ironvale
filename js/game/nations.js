@@ -341,11 +341,11 @@ export const NATIONS = {
       },
       td(s) {
         // its own model (js/game/models/faucheur.js): a long low hull on six road wheels, a big casemate over the rear
-        // two thirds with a long sloped front plate, the gun in a raised box mantlet low in it
-        Object.assign(s.dims, { model: 'faucheur', skirts: false, L: 7, W: 3.5, H: 1.18, wheels: 6, wheelsExact: true, wheelR: 0.33, tl: 5.0, tw: 2.95, th: 0.88, tx: -0.7, gunH: 0.58, gunX: -0.55 });
+        // two thirds whose front plate carries straight on from the nose plate, the gun in a raised box mantlet low in it
+        Object.assign(s.dims, { model: 'faucheur', skirts: false, L: 7, W: 3.5, H: 1.18, wheels: 6, wheelsExact: true, wheelR: 0.33, tl: 6.086, tw: 2.95, th: 0.88, tx: -0.157, gunH: 0.58, gunX: -0.75 });
         // values rescaled for the Faucheur's shapes so the effective armour is what the old model had (nose plate 516,
         // lower plate 162, casemate front 295, side 41, casemate side 70); the mantlet is unchanged
-        Object.assign(s.armor, { ufp: 182, lfp: 134, side: 40, tfront: 175, tside: 65 });
+        Object.assign(s.armor, { ufp: 238, lfp: 134, side: 40, tfront: 131, tside: 65 });
       },
     },
   },
