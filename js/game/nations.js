@@ -15,13 +15,14 @@ export const caliberFor = (dmg) => Math.round(Math.sqrt(dmg / 0.028) / 5) * 5;
 
 /** Everything that follows from the calibre: barrel size, HE blast, overmatch, recoil and blast effects. */
 function applyCaliber(s, classDims) {
-  const cal = caliberFor(s.ammo.AP.dmg), classCal = caliberFor(CLASSES[s.cls]?.ammo.AP.dmg ?? s.ammo.AP.dmg);
+  const cal = s.calFixed || caliberFor(s.ammo.AP.dmg), classCal = caliberFor(CLASSES[s.cls]?.ammo.AP.dmg ?? s.ammo.AP.dmg);
   s.caliber = cal;
   s.dims.gunR = +(cal / 1000 * 0.95).toFixed(3);                                         // barrel outer radius ~ bore
   s.dims.gunLen = +(classDims.gunLen * (cal / classCal) ** 0.5).toFixed(2);              // bigger guns are longer too
   for (const a of Object.values(s.ammo)) a.cal = cal;
-  s.ammo.HE.pen = Math.round(cal * 0.5);                                                 // HE penetration ~ half the calibre
-  s.ammo.HE.splash = +(3 + cal / 28).toFixed(1);
+  const heCal = caliberFor(s.ammo.AP.dmg);                                               // a named calibre (calFixed) leaves HE as before
+  s.ammo.HE.pen = Math.round(heCal * 0.5);                                               // HE penetration ~ half the calibre
+  s.ammo.HE.splash = +(3 + heCal / 28).toFixed(1);
   s.blast = +Math.min(1.7, Math.max(0.6, (cal / 115) ** 0.9)).toFixed(2);               // muzzle flash, smoke, recoil, shake
 }
 
@@ -325,7 +326,7 @@ export const NATIONS = {
 NATIONS.sweden = {
   paper: { body: '#8fc06a', track: '#454a3e' },
   name: 'Sweden', style: 'Posture', color: '#9be070',
-  blurb: 'Hydropneumatic suspension: the medium and heavy kneel and tilt automatically below 15 km/h for the best gun depression; the tank destroyer has a hull-fixed gun aimed by its suspension and a Siege mode (X): out of siege its hull is locked level and the gun is inaccurate. Thin but extremely sloped armour. The light tank carries a 10-shell autoloader.',
+  blurb: 'Hydropneumatic suspension: the medium and heavy kneel and tilt automatically below 15 km/h for the best gun depression; the tank destroyer has a hull-fixed gun aimed by its suspension and a Siege mode (X): out of siege its hull is locked level and the gun is inaccurate. Thin but extremely sloped armour. The light tank carries a 10-shell autoloader, the heavy a 3-shell autoloader.',
   names: { light: 'Sparv', medium: 'Varg', heavy: 'Fjäll', td: 'Udd' },
   alpha: { light: 110, medium: 250, heavy: 420, td: 350 },
   // gun depression of the gun itself; the suspension adds more (see hydro below)
@@ -341,11 +342,20 @@ NATIONS.sweden = {
   weapon: {
     // sequential autoloader: hold the trigger for one shell a second, release to stop
     light: { type: 'autoloader', mag: 10, intra: 1, reload: 15, pen: 150, hold: true },
+    // three-shell autoloader in the bustle: 3 x 420 in 6 s, then 19 s to refill (about the cannon's old damage per minute)
+    heavy: { type: 'autoloader', mag: 3, intra: 3, reload: 19 },
   },
   /** Per-class finishing touches: silhouettes, plate thickness/slope and the suspension systems. */
   perClass: {
     light(s) {
       Object.assign(s.dims, { L: s.dims.L * 0.96, tl: s.dims.tl * 1.12, tx: -0.35 });
+      // its own model (js/game/models/sparv.js): a long, low hull on six road wheels, a compact wedge turret with a rail
+      // basket behind and a remote weapon station, a long 90 mm gun
+      Object.assign(s.dims, { model: 'sparv', turret: 'sparv', skirts: false, L: 5.6, H: 1.18, wheels: 6, wheelsExact: true, wheelR: 0.28, tl: 2.4, tw: 1.95, th: 0.55, tx: -0.21, gunH: 0.5, gunX: -0.15 });
+      // values rescaled for the Sparv's shapes so the effective armour is what the old model had (glacis 73, lower plate 51,
+      // turret front 47, side 20, turret side 25)
+      Object.assign(s.armor, { ufp: 18, lfp: 38, side: 19, tfront: 34, tside: 25 });
+      s.calFixed = 90;   // a 90 mm gun firing light, fast shells: it sounds, looks and flashes like a 90 mm, not the 65 mm its damage suggests
     },
     medium(s) {
       // very low, long wedge; flat turret far back; extremely sloped thin glacis (bounces, but weak sides; the lower plate gets the 80 mm floor below)
