@@ -23,8 +23,9 @@ import * as FJALL from './models/fjall.js';
 import * as SPARV from './models/sparv.js';
 import * as BOURRASQUE from './models/bourrasque.js';
 import * as COLOSSE from './models/colosse.js';
+import * as FAUCHEUR from './models/faucheur.js';
 /** Tanks with their own hand-built model (spec.dims.model): hull/turret/gun fittings, materials, turret outline. */
-const MODELS = { habicht: HABICHT, greif: GREIF, bollwerk: BOLLWERK, speer: SPEER, donner: DONNER, volkov: VOLKOV, kolos: KOLOS, molot: MOLOT, zarnitsa: ZARNITSA, strizh: STRIZH, liberty: LIBERTY, goliath: GOLIATH, longbow: LONGBOW, avalanche: AVALANCHE, udd: UDD, varg: VARG, fjall: FJALL, sparv: SPARV, bourrasque: BOURRASQUE, colosse: COLOSSE };
+const MODELS = { habicht: HABICHT, greif: GREIF, bollwerk: BOLLWERK, speer: SPEER, donner: DONNER, volkov: VOLKOV, kolos: KOLOS, molot: MOLOT, zarnitsa: ZARNITSA, strizh: STRIZH, liberty: LIBERTY, goliath: GOLIATH, longbow: LONGBOW, avalanche: AVALANCHE, udd: UDD, varg: VARG, fjall: FJALL, sparv: SPARV, bourrasque: BOURRASQUE, colosse: COLOSSE, faucheur: FAUCHEUR };
 
 import { SPECS } from './nations.js';
 export { SPECS };
