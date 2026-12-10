@@ -21,8 +21,9 @@ import * as UDD from './models/udd.js';
 import * as VARG from './models/varg.js';
 import * as FJALL from './models/fjall.js';
 import * as SPARV from './models/sparv.js';
+import * as BOURRASQUE from './models/bourrasque.js';
 /** Tanks with their own hand-built model (spec.dims.model): hull/turret/gun fittings, materials, turret outline. */
-const MODELS = { habicht: HABICHT, greif: GREIF, bollwerk: BOLLWERK, speer: SPEER, donner: DONNER, volkov: VOLKOV, kolos: KOLOS, molot: MOLOT, zarnitsa: ZARNITSA, strizh: STRIZH, liberty: LIBERTY, goliath: GOLIATH, longbow: LONGBOW, avalanche: AVALANCHE, udd: UDD, varg: VARG, fjall: FJALL, sparv: SPARV };
+const MODELS = { habicht: HABICHT, greif: GREIF, bollwerk: BOLLWERK, speer: SPEER, donner: DONNER, volkov: VOLKOV, kolos: KOLOS, molot: MOLOT, zarnitsa: ZARNITSA, strizh: STRIZH, liberty: LIBERTY, goliath: GOLIATH, longbow: LONGBOW, avalanche: AVALANCHE, udd: UDD, varg: VARG, fjall: FJALL, sparv: SPARV, bourrasque: BOURRASQUE };
 
 import { SPECS } from './nations.js';
 export { SPECS };
@@ -383,7 +384,7 @@ function buildModel(spec, team) {
     for (let i = 0; i < rp.count; i++) { const x = rp.getX(i), z = rp.getZ(i), rn = Math.hypot(x, z), a = Math.atan2(z, x), R0 = polyR(a); rp.setXYZ(i, Math.cos(a) * rn * R0, rp.getY(i), Math.sin(a) * rn * R0); }
     add(ring, N.shade, oscTop, [0, -0.005, 0], smooth);
   } else if (custom) {
-    MD.turret({ add, smooth, M, HM, d, oscTop, markDecal: decal });
+    MD.turret({ add, smooth, M, HM, d, oscTop, housing, collar, markDecal: decal });
   } else {
     const tGeo = new THREE.ExtrudeGeometry(tShape, { depth: d.th - 0.08 - collar, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 1, curveSegments: 6 });
     tGeo.rotateX(-Math.PI / 2); tGeo.translate(0, 0.04 + collar, 0);
@@ -564,7 +565,7 @@ function buildModel(spec, team) {
     add(chamferBox(0.3, gr * 3, gz * 2 + gr * 3, 0.02), N.shade, barrel, [bo + 0.08, ay, 0]);   // cradle joining the guns
   } else if (custom) {
     const ay0 = (d.th * (d.gunH ?? 0.45)) - trunY;
-    const mx = MD.gun({ add, smooth, M, HM, d, turret, gun, barrel, gr, gl, tf, ay: ay0 });
+    const mx = MD.gun({ add, smooth, M, HM, d, turret, mant, gun, barrel, gr, gl, tf, bo, trunX, ay: ay0 });
     const muzzle = new THREE.Object3D(); muzzle.position.set(mx ?? gl + 0.1, ay0, 0); barrel.add(muzzle); muzzles.push(muzzle);
   } else {
   add(cylX(gr * 1.35, gr * 1.45, gl * 0.3, 10), paint, barrel, [bo + gl * 0.15, (d.th * (d.gunH ?? 0.45)) - trunY, 0], smooth);

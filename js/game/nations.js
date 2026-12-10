@@ -321,6 +321,17 @@ export const NATIONS = {
       heavy: { type: 'autoloader', mag: 4, intra: 3, reload: 20, pen: 250 },
       td: { type: 'autoloader', mag: 3, intra: 3.5, reload: 17, pen: 290 },
     },
+    perClass: {
+      medium(s) {
+        // its own model (js/game/models/bourrasque.js): a long hull on four big road wheels, an oscillating turret set well
+        // back with the autoloader's magazines on the bustle sides; the turret turns about its middle (tx)
+        Object.assign(s.dims, { model: 'bourrasque', skirts: false, H: 1.33, wheels: 4, wheelsExact: true, wheelR: 0.38, tl: 3.24, tw: 2.1, th: 0.7, tx: -0.63, gunH: 0.7 });
+        // values rescaled for the Bourrasque's shapes so the effective armour is what the old model had (glacis 187,
+        // lower plate 140, turret front 155, side 38, turret side 67); the glacis is kept at 22° so it stays thick
+        // enough not to be overmatched
+        Object.assign(s.armor, { ufp: 67, lfp: 101, side: 35, tfront: 98 });
+      },
+    },
   },
 };
 NATIONS.sweden = {
