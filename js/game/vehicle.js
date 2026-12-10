@@ -18,8 +18,9 @@ import * as GOLIATH from './models/goliath.js';
 import * as LONGBOW from './models/longbow.js';
 import * as AVALANCHE from './models/avalanche.js';
 import * as UDD from './models/udd.js';
+import * as VARG from './models/varg.js';
 /** Tanks with their own hand-built model (spec.dims.model): hull/turret/gun fittings, materials, turret outline. */
-const MODELS = { habicht: HABICHT, greif: GREIF, bollwerk: BOLLWERK, speer: SPEER, donner: DONNER, volkov: VOLKOV, kolos: KOLOS, molot: MOLOT, zarnitsa: ZARNITSA, strizh: STRIZH, liberty: LIBERTY, goliath: GOLIATH, longbow: LONGBOW, avalanche: AVALANCHE, udd: UDD };
+const MODELS = { habicht: HABICHT, greif: GREIF, bollwerk: BOLLWERK, speer: SPEER, donner: DONNER, volkov: VOLKOV, kolos: KOLOS, molot: MOLOT, zarnitsa: ZARNITSA, strizh: STRIZH, liberty: LIBERTY, goliath: GOLIATH, longbow: LONGBOW, avalanche: AVALANCHE, udd: UDD, varg: VARG };
 
 import { SPECS } from './nations.js';
 export { SPECS };
@@ -320,7 +321,8 @@ function buildModel(spec, team) {
   // hull lifts or tilts over its running gear
   const struts = [];
   if (gear) {
-    add(chamferBox(span - 0.2, H - 0.35, innerHalf * 2 - 0.08, 0.04), N.shade, gear, [(tx0 + tx1) / 2, 0.3 + (H - 0.35) / 2, 0]);
+    const hh = MD?.HULL ? Math.min(H - 0.35, 0.5) : H - 0.35;   // a model's own hull may have a low nose: keep the housing under it
+    add(chamferBox(span - 0.2, hh, innerHalf * 2 - 0.08, 0.04), N.shade, gear, [(tx0 + tx1) / 2, 0.3 + hh / 2, 0]);
     const sg = new THREE.Group(); gear.add(sg);
     for (const sx of [-1, 1]) for (const fx of [-0.36, -0.06, 0.24]) {
       const x = (tx0 + tx1) / 2 + fx * span * 1.1, z = sx * (d.W / 2 - tw * 0.5);

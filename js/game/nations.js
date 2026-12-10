@@ -351,6 +351,12 @@ NATIONS.sweden = {
       // very low, long wedge; flat turret far back; extremely sloped thin glacis (bounces, but weak sides; the lower plate gets the 80 mm floor below)
       Object.assign(s.dims, { L: s.dims.L * 1.07, H: s.dims.H * 0.86, ufp: 12, tx: -1.05, th: s.dims.th * 0.78, tw: s.dims.tw * 1.06, tl: s.dims.tl * 1.08 });
       Object.assign(s.armor, { ufp: 50, lfp: 32, side: 38, rear: 28, roof: 18, tfront: Math.round(175 * 1.5), tside: 80, trear: 40, mantlet: Math.round(175 * 1.5) });
+      // its own model (js/game/models/varg.js): a low hull with a long shallow glacis on seven road wheels, an angular
+      // wedge-fronted turret set back with a hydraulic-ram frame behind it, a long gun
+      Object.assign(s.dims, { model: 'varg', turret: 'varg', skirts: false, H: 1.45, W: 3.4, wheels: 7, wheelsExact: true, wheelR: 0.32, trackW: 0.56, tl: 3.2, tw: 2.3, th: 0.72, tx: -0.7, gunH: 0.45 });
+      // values rescaled for the Varg's shapes so the effective armour is what the old model had (glacis 240, lower plate 164,
+      // turret front 307, side 38); the turret sides stay 80 mm (now 158 from the front, was 201; 90 from the side, was 83)
+      Object.assign(s.armor, { ufp: 51, lfp: 127, side: 31, tfront: 184 });
       s.hydro = { mode: 'auto', on: 15, off: 17, time: 0.8, down: 4, up: 3 };
     },
     heavy(s) {
